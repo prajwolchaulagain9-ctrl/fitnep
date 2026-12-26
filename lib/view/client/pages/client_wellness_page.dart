@@ -112,8 +112,8 @@ class ClientWellnessPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
           FitActionCard(
             icon: Icons.water_drop_outlined,
-            title: 'Log water intake',
-            subtitle: 'Track your progress toward your daily target.',
+            title: 'Water Tracker',
+            subtitle: 'Add water and see your last 7 days.',
             onTap: () => context.push(AppRoutes.clientWaterIntake),
           ),
         ],

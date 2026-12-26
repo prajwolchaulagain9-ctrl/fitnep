@@ -1,36 +1,267 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/water_intake.dart';
+import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/client/water_intake_repository.dart';
+import '../../repo/packages/package_repository.dart';
+import 'client_engagement.dart';
 
-/// Tracks water intake for a single day.
-final waterIntakeDayProvider = FutureProvider.autoDispose
-    .family<WaterIntakeDay, ({String clientId, String date})>((ref, arg) async {
-      return ref
-          .read(waterIntakeRepositoryProvider)
-          .readWaterIntake(arg.clientId, arg.date);
-    }, retry: (_, _) => null);
+/// The clock that tells an accidental double tap; overridden in tests.
+final waterTapClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
-/// Tracks water intake history across a date range.
-final waterIntakeHistoryProvider = FutureProvider.autoDispose
-    .family<
-      List<WaterIntakeHistoryDay>,
-      ({String clientId, String fromDate, String toDate})
-    >((ref, arg) async {
-      return ref
-          .read(waterIntakeRepositoryProvider)
-          .readWaterIntakeHistory(arg.clientId, arg.fromDate, arg.toDate);
-    }, retry: (_, _) => null);
+/// Two taps on the same amount closer than this are one tap.
+const waterDoubleTapWindow = Duration(milliseconds: 600);
 
-/// Logs a water intake entry for the current day.
-final logWaterIntakeProvider = Provider((ref) {
-  return ({
-    required String clientId,
-    required String date,
-    required int amountMl,
-  }) {
-    return ref
-        .read(waterIntakeRepositoryProvider)
-        .logWaterIntake(clientId, date, amountMl);
-  };
-});
+/// An amount on its way to the server. Its request ID stays the same when it
+/// is sent again, so it is never added twice.
+typedef WaterAddition = ({String requestId, int amountMl});
+
+enum WaterChangeResult {
+  saved,
+
+  /// Nothing was sent: another change is running, or this was a double tap.
+  ignored,
+
+  /// The server refused it; nothing was saved.
+  refused,
+
+  /// No clear answer. An addition waits as `unsaved`; an undo can be repeated.
+  unconfirmed,
+}
+
+class WaterTrackerState {
+  const WaterTrackerState({
+    required this.today,
+    this.saving,
+    this.unsaved,
+    this.undoing,
+    this.outdated = false,
+  });
+
+  final WaterIntakeToday today;
+
+  /// Shown in the total at once, before the server answers.
+  final WaterAddition? saving;
+
+  /// An addition without a clear answer: not in the total until it is sent
+  /// again or dropped.
+  final WaterAddition? unsaved;
+
+  /// The entry being undone, already left out of the total.
+  final WaterIntakeEntry? undoing;
+
+  /// The last refresh failed, so these may be older amounts.
+  final bool outdated;
+
+  bool get busy => saving != null || undoing != null;
+  bool get canAdd => !busy && unsaved == null;
+
+  int get shownTotalMl =>
+      today.totalMl + (saving?.amountMl ?? 0) - (undoing?.amountMl ?? 0);
+
+  /// The saved entry that can be undone now.
+  WaterIntakeEntry? get latest => today.entries
+      .where((entry) => entry.id == today.latestEntryId)
+      .firstOrNull;
+}
+
+/// Today's water for one client.
+final waterTrackerProvider = AsyncNotifierProvider.autoDispose
+    .family<WaterTracker, WaterTrackerState, String>(
+      WaterTracker.new,
+      retry: (_, _) => null,
+    );
+
+class WaterTracker extends AsyncNotifier<WaterTrackerState> {
+  WaterTracker(this.clientId);
+
+  final String clientId;
+
+  /// Raised by every change, so an older refresh never overwrites it.
+  int _changes = 0;
+  ({int amountMl, DateTime at})? _lastTap;
+
+  WaterIntakeRepository get _repository =>
+      ref.read(waterIntakeRepositoryProvider);
+
+  @override
+  Future<WaterTrackerState> build() async => WaterTrackerState(
+    today: await ref.watch(waterIntakeRepositoryProvider).today(clientId),
+  );
+
+  /// Reads the day again, for a pull, a return to the app or a new day. The
+  /// amounts stay on screen; false means they could not be updated.
+  Future<bool> refresh() async {
+    final before = state.value;
+    if (before == null) {
+      ref.invalidateSelf();
+      return true;
+    }
+    if (before.busy) return true;
+    final changes = _changes;
+    try {
+      final today = await _repository.today(clientId);
+      if (!ref.mounted || changes != _changes) return true;
+      state = AsyncData(
+        WaterTrackerState(today: today, unsaved: state.value?.unsaved),
+      );
+      return true;
+    } catch (error, stack) {
+      if (!ref.mounted || changes != _changes) return true;
+      state = error is AuthorizationRequestFailure && error.isAccessDenied
+          ? AsyncError(error, stack)
+          : AsyncData(
+              WaterTrackerState(
+                today: before.today,
+                unsaved: state.value?.unsaved,
+                outdated: true,
+              ),
+            );
+      return false;
+    }
+  }
+
+  Future<({WaterChangeResult result, Object? error})> add(int amountMl) {
+    final now = ref.read(waterTapClockProvider)();
+    final last = _lastTap;
+    if (state.value?.canAdd != true ||
+        (last != null &&
+            last.amountMl == amountMl &&
+            now.difference(last.at).abs() < waterDoubleTapWindow)) {
+      return Future.value((result: WaterChangeResult.ignored, error: null));
+    }
+    _lastTap = (amountMl: amountMl, at: now);
+    return _send((requestId: newPackageRequestId(), amountMl: amountMl));
+  }
+
+  /// Sends the unsaved addition again with its own request ID.
+  Future<({WaterChangeResult result, Object? error})> retryUnsaved() {
+    final unsaved = state.value?.unsaved;
+    if (unsaved == null || state.value!.busy) {
+      return Future.value((result: WaterChangeResult.ignored, error: null));
+    }
+    return _send(unsaved);
+  }
+
+  /// Drops the unsaved addition, then checks whether it was saved after all.
+  Future<void> dropUnsaved() async {
+    final current = state.value;
+    if (current == null || current.busy) return;
+    state = AsyncData(
+      WaterTrackerState(today: current.today, outdated: current.outdated),
+    );
+    await refresh();
+  }
+
+  Future<({WaterChangeResult result, Object? error})> _send(
+    WaterAddition addition,
+  ) async {
+    final before = state.value!.today;
+    _changes++;
+    state = AsyncData(WaterTrackerState(today: before, saving: addition));
+    try {
+      final change = await _repository.add(
+        clientId,
+        amountMl: addition.amountMl,
+        requestId: addition.requestId,
+      );
+      if (ref.mounted) await _apply(before, change, added: change.entry);
+      return (result: WaterChangeResult.saved, error: null);
+    } catch (error) {
+      final refused = _isRefused(error);
+      if (ref.mounted) {
+        state = AsyncData(
+          WaterTrackerState(today: before, unsaved: refused ? null : addition),
+        );
+      }
+      return (
+        result: refused
+            ? WaterChangeResult.refused
+            : WaterChangeResult.unconfirmed,
+        error: error,
+      );
+    }
+  }
+
+  /// Takes back the latest entry of today.
+  Future<({WaterChangeResult result, Object? error})> undoLatest() async {
+    final current = state.value;
+    final entry = current?.latest;
+    if (current == null || entry == null || current.busy) {
+      return (result: WaterChangeResult.ignored, error: null);
+    }
+    final before = current.today;
+    _changes++;
+    // The same amount may be added again right after an undo.
+    _lastTap = null;
+    state = AsyncData(
+      WaterTrackerState(
+        today: before,
+        undoing: entry,
+        unsaved: current.unsaved,
+      ),
+    );
+    try {
+      final change = await _repository.undo(clientId, entry.id);
+      if (ref.mounted) {
+        await _apply(
+          before,
+          change,
+          removed: entry.id,
+          unsaved: current.unsaved,
+        );
+      }
+      return (result: WaterChangeResult.saved, error: null);
+    } catch (error) {
+      if (ref.mounted) {
+        state = AsyncData(
+          WaterTrackerState(today: before, unsaved: current.unsaved),
+        );
+        // Another phone may have changed the day, or the undo did arrive.
+        await refresh();
+      }
+      return (
+        result: _isRefused(error)
+            ? WaterChangeResult.refused
+            : WaterChangeResult.unconfirmed,
+        error: error,
+      );
+    }
+  }
+
+  /// Shows the server's new totals. When its day or entries are not the ones
+  /// on screen (midnight passed, or another phone added water), reads the day
+  /// again.
+  Future<void> _apply(
+    WaterIntakeToday before,
+    WaterIntakeChange change, {
+    WaterIntakeEntry? added,
+    String? removed,
+    WaterAddition? unsaved,
+  }) async {
+    final entries = [
+      for (final entry in before.entries)
+        if (entry.id != removed && entry.id != added?.id) entry,
+      ?added,
+    ];
+    final total = entries.fold(0, (sum, entry) => sum + entry.amountMl);
+    final known = change.date == before.date && total == change.totalMl;
+    state = AsyncData(
+      WaterTrackerState(
+        today: known ? before.saved(change, entries) : before,
+        unsaved: unsaved,
+      ),
+    );
+    ref.invalidate(clientEngagementProvider(clientId));
+    if (!known) await refresh();
+  }
+
+  static bool _isRefused(Object error) =>
+      error is AuthorizationRequestFailure &&
+      switch (error.statusCode) {
+        null || 408 || 429 => false,
+        final status => status < 500,
+      };
+}

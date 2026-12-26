@@ -32,11 +32,13 @@ import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
+import 'package:fitnep/view/client/pages/client_water_intake_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../support/fake_water_server.dart';
 import '../../../support/offline_hosted_session.dart';
 import '../../../support/support_chat_server.dart';
 
@@ -102,7 +104,11 @@ void main() {
   testWidgets(
     "Given the Progress page, when a client opens water intake and adds entries, then the entries are added",
     (tester) async {
-      final container = _container(_ClientApi());
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = FakeWaterServer();
+      final container = _container(_ClientApi(water: server));
       addTearDown(container.dispose);
       final router = container.read(appRouterProvider);
       router.go(AppRoutes.clientWellness);
@@ -114,21 +120,32 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final shortcut = find.text('Log water intake');
+      final shortcut = find.text('Water Tracker');
       await tester.scrollUntilVisible(shortcut.hitTestable(), 250);
       await tester.tap(shortcut);
       await tester.pumpAndSettle();
-      expect(find.text('0 ml of 2000 ml'), findsOneWidget);
+      Finder total(String amount) => find.descendant(
+        of: find.byType(ClientWaterIntakePage),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.key == ClientWaterIntakePage.totalKey &&
+              widget.data == amount,
+        ),
+      );
+      expect(total('0 ml'), findsOneWidget);
 
-      for (final (amount, total) in [('250', 250), ('300', 550)]) {
-        await tester.enterText(find.byType(TextField), amount);
-        final add = find.widgetWithText(FilledButton, 'Add');
-        await tester.ensureVisible(add);
-        await tester.tap(add);
+      for (final (amount, sum) in [('250', '250 ml'), ('300', '550 ml')]) {
+        final custom = find.byKey(ClientWaterIntakePage.customKey);
+        await tester.ensureVisible(custom);
+        await tester.tap(custom);
         await tester.pumpAndSettle();
-        expect(find.text('$total ml of 2000 ml'), findsOneWidget);
+        await tester.enterText(find.byType(TextFormField), amount);
+        await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+        await tester.pumpAndSettle();
+        expect(total(sum), findsOneWidget);
       }
-      expect(find.text('2 entries today'), findsOneWidget);
+      expect(server.entries.map((entry) => entry['amount_ml']), [250, 300]);
       expect(tester.takeException(), isNull);
     },
   );
@@ -685,7 +702,7 @@ void main() {
   testWidgets(
     "Given the Home page, when it opens, then it shows upcoming consultations and the tab keeps history",
     (tester) async {
-      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.physicalSize = const Size(800, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -1230,11 +1247,12 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     this.consultations = const [],
     this.weights = const [],
     this.paid = true,
-  });
+    FakeWaterServer? water,
+  }) : _water = water ?? FakeWaterServer();
 
   final List<Map<String, dynamic>> consultations;
   final List<Map<String, dynamic>> weights;
-  final _waterEntries = <Map<String, dynamic>>[];
+  final FakeWaterServer _water;
 
   /// False: a registered client who has not paid for a package yet.
   final bool paid;
@@ -1247,7 +1265,9 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
     Map<String, dynamic>? extra,
   }) async => switch (path) {
-    'clients/tab-client/water-intake' => _waterIntake(method, data, query),
+    'clients/tab-client/water-intake' ||
+    'clients/tab-client/water-intake/undo' ||
+    'clients/tab-client/engagement' => await _water.answer(path, method, data),
     'consultations/me' => {'consultations': consultations},
     'onboarding/me' => {
       'onboarding': {
@@ -1281,32 +1301,6 @@ class _ClientApi extends Fake implements AuthorizationRepository {
     },
     _ => <String, dynamic>{},
   };
-
-  Map<String, dynamic> _waterIntake(
-    String method,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? query,
-  ) {
-    final date = (method == 'POST' ? data!['date'] : query!['date']) as String;
-    if (method == 'POST') {
-      _waterEntries.add({
-        'id': 'entry-${_waterEntries.length}',
-        'client_id': 'tab-client',
-        'date': date,
-        'amount_ml': data!['amount_ml'],
-        'recorded_at': '${date}T00:00:00Z',
-      });
-    }
-    return {
-      'date': date,
-      'entries': [..._waterEntries],
-      'total_ml': _waterEntries.fold(
-        0,
-        (total, entry) => total + (entry['amount_ml'] as int),
-      ),
-      'target_ml': 2000,
-    };
-  }
 
   @override
   Future<List<Map<String, dynamic>>> all(

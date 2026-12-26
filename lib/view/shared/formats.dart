@@ -45,3 +45,7 @@ String formatDateRange(DateTime first, DateTime last) {
 String formatMeasurement(double value) => value == value.roundToDouble()
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
+
+/// "750 ml", "2 L" or "2.25 L": an amount of water, never rounded.
+String formatWater(int ml) =>
+    ml < 1000 ? '$ml ml' : '${NumberFormat('0.###').format(ml / 1000)} L';
