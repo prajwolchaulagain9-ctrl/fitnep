@@ -2,6 +2,30 @@
 
 Newest entries first.
 
+## 2026-12-26 — Dietitian profiles
+
+Owner-approved upgrade of the existing "Our dietitians" page. App only: no
+backend or Firestore change, and the Home entry is unchanged.
+
+- Listing: one card per dietitian with photo, name, designation, current
+  hospital role (if any), highest qualification, short introduction and View
+  Profile.
+- New public page `/dietitians/:id`: about, expertise, qualifications,
+  experience, and training and achievements. An unknown address shows "Profile
+  not found".
+- Content comes from the supplied CVs, the owner's brief and Dt. Pratik Ojha's
+  hospital profile. Left out: contact details, addresses, referees, school
+  results, client counts and community awards.
+- Photos are cropped in the app; the files are unchanged. The crop of Dt. Pratik
+  Ojha's photo hides a "Dr." coat badge and an image-editor mark.
+
+Tests:
+
+- Flutter: analysis and formatting clean. Full suite in two shards: 1,504 passed,
+  0 failed. New tests cover photo loading, the right content for each dietitian,
+  back navigation, both themes, and 320 px width at 2× text.
+- Not done: check on a physical device.
+
 ## 2026-12-26 — Client engagement and Water Tracker
 
 Owner-approved. Rules: `docs/rbac.md` (Water, goals and badges); state:

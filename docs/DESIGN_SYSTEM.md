@@ -241,7 +241,8 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - Notifications, Profile and Sign out are at the top right of every Home.
   The avatar menu holds only Profile; Sign out is its own button.
 - Public pages without an app bar (sign-in, About, Our dietitians) place
-  `PublicPageBackButton` at the top right.
+  `PublicPageBackButton` at the top right. A dietitian's profile page has a
+  `FitAppBar`.
   There is no side menu.
 - `FitAppBar` adds the back button (`TopBackButton`) as the last action when
   there is a page to go back to. Tab pages open with `context.go` and have

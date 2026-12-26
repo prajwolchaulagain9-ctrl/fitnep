@@ -147,9 +147,12 @@ consultation, meal plan, plan-ready notification, chat support).
 
 Backend-dependent features that need separate approval (not in Phases 2–5
 unless approved): chat, steps/sleep tracking (water: approved 2026-12-26), client self-booking of
-consultations, PDF download of plans (owner declined for now), a client
-"update weight" action, and full dietitian profiles (only the three
-approved names are shown until profile content is supplied).
+consultations, PDF download of plans (owner declined for now), and a client
+"update weight" action.
+
+Full dietitian profiles are built (2026-12-26; not yet checked on a physical
+device): public cards at `/dietitians` and a profile page for each dietitian at
+`/dietitians/:id`, with bundled content and photos and no backend.
 
 ## UI/UX overview (owner decisions, 2026-12-11)
 
