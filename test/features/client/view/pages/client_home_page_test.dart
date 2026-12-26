@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/diet_plan.dart';
+import 'package:fitnep/model/client/client_engagement.dart';
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/model/client/client_health_measurements.dart';
 import 'package:fitnep/model/onboarding/onboarding_journey.dart';
@@ -13,8 +14,10 @@ import 'package:fitnep/repo/shared/api_client.dart';
 import 'package:fitnep/repo/shared/token_storage.dart';
 import 'package:fitnep/viewmodel/client/client_daily_meals.dart';
 import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
+import 'package:fitnep/viewmodel/client/client_engagement.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 
+import '../../../../support/fake_water_server.dart';
 import '../../../../support/offline_hosted_session.dart';
 
 import 'package:fitnep/view/routes/app_router.dart';
@@ -72,6 +75,9 @@ void main() {
               published: published,
             );
           }),
+          clientEngagementProvider.overrideWith(
+            (ref, uid) async => ClientEngagement.fromJson(engagementJson()),
+          ),
           registrationAcceptedProvider.overrideWith((ref, uid) async => true),
           clientMeasurementHistoryProvider.overrideWith(
             (ref, uid) async => [
@@ -121,6 +127,22 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // The four health cards, then badges, goals and streak, then the rest
+      // (owner decision, 2026-12-26).
+      final tops = [
+        for (final finder in [
+          find.byKey(const Key('client_home_bmi_tile')),
+          find.byKey(const Key('client_home_steps_tile')),
+          find.text('Achievement badges'),
+          find.text('Today’s goals'),
+          find.text('Daily streak'),
+          find.text('Onboarding progress'),
+        ])
+          tester.getTopLeft(finder).dy,
+      ];
+      expect(tops, [...tops]..sort());
+      expect(tops.toSet(), hasLength(tops.length));
+
       final intakeCard = find.text('Health intake');
       await tester.scrollUntilVisible(
         intakeCard.hitTestable(),

@@ -7,6 +7,7 @@ import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/client_engagement.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
@@ -20,6 +21,7 @@ import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_bottom_navigation.dart';
+import '../widgets/client_engagement_sections.dart';
 import '../widgets/client_quick_access.dart';
 
 class ClientHomePage extends ConsumerWidget {
@@ -78,11 +80,13 @@ class ClientHomePage extends ConsumerWidget {
         ref.invalidate(clientOnboardingJourneyProvider(clientId));
         ref.invalidate(clientMeasurementHistoryProvider(clientId));
         ref.invalidate(clientBmiCheckInProvider(clientId));
+        ref.invalidate(clientEngagementProvider(clientId));
         _refreshDashboardRecords(ref);
         await Future.wait<Object?>([
           ref.read(clientOnboardingJourneyProvider(clientId).future),
           ref.read(clientHealthSnapshotProvider(clientId).future),
           ref.read(ownConsultationsProvider(clientId).future),
+          ref.read(clientEngagementProvider(clientId).future),
         ]).then<void>((_) {}, onError: (Object _) {});
       },
       children: [
@@ -97,6 +101,7 @@ class ClientHomePage extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         _HealthSnapshot(clientId: clientId),
+        ClientEngagementSections(clientId: clientId),
         ClientBmiCheckInCard(clientId: clientId, dueOnly: true),
         ClientOnboardingProgressCard(
           clientId: clientId,
@@ -113,8 +118,8 @@ class ClientHomePage extends ConsumerWidget {
         const SectionHeader(title: 'Quick access'),
         const SizedBox(height: 12),
         const ClientQuickAccessCarousel(),
-        // Nutrition and Meals live in My Plan (owner decision,
-        // 2026-12-13), so Home does not repeat them.
+        // The plan itself lives in My Plan. Home only counts today's
+        // recorded meals and water (owner decision, 2026-12-26).
         const SizedBox(height: AppSpacing.section),
         const SectionHeader(title: 'Membership'),
         const SizedBox(height: 12),
