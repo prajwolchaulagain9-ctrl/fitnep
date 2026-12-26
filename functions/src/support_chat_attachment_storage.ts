@@ -14,7 +14,9 @@ const maxImagePixels = 16_000_000;
 const pdfValidationTimeoutMs = 5_000;
 
 export class SupportChatAttachmentError extends Error {
-  constructor(readonly status: 400 | 404 | 413 | 503, message: string) {
+  constructor(readonly status: 400 | 404 | 413 | 503, message: string,
+    readonly code?: "attachment-storage-unavailable" | "attachment-storage-not-configured",
+    readonly providerStatus?: number) {
     super(message);
   }
 }
@@ -35,8 +37,14 @@ export function attachmentNotFound() {
   return new SupportChatAttachmentError(404, "Attachment not found.");
 }
 
-function unavailable() {
-  return new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+function unavailable(providerStatus?: number) {
+  return new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.",
+    "attachment-storage-unavailable", providerStatus);
+}
+
+export function attachmentStorageNotConfigured() {
+  return new SupportChatAttachmentError(503, "Attachment storage is not configured on the FitNep server.",
+    "attachment-storage-not-configured");
 }
 
 export async function prepareSupportChatAttachment(
@@ -163,12 +171,17 @@ export class CloudinarySupportChatAttachmentStorage implements SupportChatAttach
         timeout: 12_000,
         disable_promises: true,
       }, (error, result) => {
-        if (error || !result) reject(unavailable());
+        if (error || !result) {
+          const status = error?.http_code;
+          reject(unavailable(typeof status === "number" && status >= 400 && status <= 599 ? status : undefined));
+        }
         else resolve(result);
       });
       upload.on("error", () => reject(unavailable()));
       upload.end(bytes);
-    }).catch(() => { throw unavailable(); });
+    }).catch(error => {
+      throw error instanceof SupportChatAttachmentError ? error : unavailable();
+    });
     const confirmed = (asset: UploadApiResponse) =>
       asset.public_id === publicId && asset.type === "authenticated" && asset.resource_type === "raw" &&
       Number.isSafeInteger(asset.bytes) && asset.bytes > 0 && asset.bytes <= maxSupportChatAttachmentBytes;

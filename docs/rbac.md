@@ -328,12 +328,19 @@ dietitian of an open escalation can do this.
 escalations as "Escalated requests" and opens them read-only with a search by
 word and date. It gives no access beyond the open escalation.
 
-### Deleting messages
+### Managing messages
 
-No role can delete a Support Chat message, in any app version: the server has no
-route for it and answers 404 to the request older versions send. Firestore rules
-deny direct changes. Messages deleted before this change stay hidden, and their
-audit entries (`chat.message_hidden`, `chat.message_deleted`) are kept.
+In Support Chat, clients and assigned staff can long-press a message to open its
+actions. The sender can edit text for five minutes from the server's send time
+or delete a message for everyone until a recipient's read receipt is recorded.
+Anyone with access to the message can delete it from their own view at any time.
+Staff inbox archive, mute and clear settings are personal. Clear chat hides all
+earlier messages for the caller and leaves later messages visible.
+
+The server checks permissions and receipts in the same transaction as the
+change. It keeps the original message and sequence for auditing and retries.
+Audit entries record identifiers and the action, without message content.
+Legacy delete routes still return 404 and Firestore rules deny direct writes.
 
 ### Ending
 

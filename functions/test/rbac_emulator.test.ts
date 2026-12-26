@@ -4226,7 +4226,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
   });
 
-  it("refuses every deletion of a Support Chat message, also from older app versions", async () => {
+  it("refuses legacy and direct Firestore Support Chat deletion requests", async () => {
     await openEscalationChat();
     const chat = "/support-chat/client";
     const seen = await say("client", "Staff already saw this");
@@ -4254,6 +4254,73 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(await chatIds("client"), ids);
     assert.deepEqual(await chatIds("staff"), ids);
     assert.deepEqual(await chatIds("dietitian"), [seen, reply]);
+  });
+
+  it("enforces edit time and receipt checks, and hides deleted messages only for the requested viewer", async () => {
+    await extraStaff("other-staff");
+    await openChat(["staff", "other-staff"]);
+    const clientMessage = await say("client", "Original text");
+    const otherMessage = await say("staff", "Staff reply");
+    const change = (uid: string, id: string, action: string, text?: string) =>
+      request(api).patch(`/support-chat/client/messages/${id}`).set(bearer(uid)).send({ action, text });
+    const saved = db.doc(`conversations/client/messages/${clientMessage}`);
+    denied(await change("staff", clientMessage, "edit", "Not the sender"));
+    denied(await change("staff", clientMessage, "delete"));
+    denied(await change("other", clientMessage, "hide"));
+    await change("client", clientMessage, "edit", "Updated text").expect(200);
+    const projected = (await chatHistory("staff").expect(200)).body.data.messages[0];
+    assert.equal(projected.text, "Updated text");
+    assert.equal(typeof projected.edited_at, "string");
+    assert.equal((await saved.get()).get("text"), "Original text");
+
+    await saved.update({ created_at: Timestamp.fromMillis(Date.now() - 300_000) });
+    const expiredEdit = await change("client", clientMessage, "edit", "Too late").expect(409);
+    assert.equal(expiredEdit.body.code, "edit-window-closed");
+    await request(api).post("/support-chat/client/receipts").set(bearer("staff"))
+      .send({ read_ids: [clientMessage], outgoing_ids: [] }).expect(200);
+    const seenDelete = await change("client", clientMessage, "delete").expect(409);
+    assert.equal(seenDelete.body.code, "message-already-seen");
+
+    await change("staff", clientMessage, "hide").expect(200);
+    assert.deepEqual(await chatIds("staff"), [otherMessage]);
+    assert.deepEqual(await chatIds("other-staff"), [clientMessage, otherMessage]);
+    assert.deepEqual(await chatIds("client"), [clientMessage, otherMessage]);
+    await change("client", clientMessage, "hide").expect(200);
+    assert.deepEqual(await chatIds("client"), [otherMessage]);
+
+    await change("staff", otherMessage, "delete").expect(200);
+    assert.deepEqual(await chatIds("client"), []);
+    assert.deepEqual(await chatIds("staff"), []);
+    assert.equal((await db.doc(`conversations/client/messages/${otherMessage}`).get()).get("text"), "Staff reply");
+  });
+
+  it("keeps archive, mute, and clear private to the authorized viewer", async () => {
+    await openChat();
+    const first = await say("client", "Before clearing");
+    const prefs = (viewer: string, body: object) => request(api).patch("/support-chat/client/preferences")
+      .set(bearer(viewer)).send(body);
+    const inbox = () => request(api).post("/support-chat/unread").set(bearer("staff"))
+      .send({ client_ids: ["client"], include_summaries: true }).expect(200);
+    denied(await prefs("other", { clear: true }));
+    await prefs("staff", { blocked: true }).expect(400);
+    await prefs("staff", { archived: true }).expect(200);
+    assert.equal((await inbox()).body.data.summaries[0].preferences.archived, true);
+    assert.deepEqual((await inbox()).body.data.unread_client_ids, []);
+    await prefs("staff", { archived: false }).expect(200);
+    await prefs("staff", { muted: true }).expect(200);
+    assert.equal((await inbox()).body.data.summaries[0].unread_count, 0);
+    await prefs("staff", { muted: false }).expect(200);
+    assert.equal((await inbox()).body.data.summaries[0].unread_count, 1);
+
+    await prefs("staff", { clear: true }).expect(200);
+    assert.deepEqual(await chatIds("staff"), []);
+    assert.deepEqual(await chatIds("client"), [first]);
+    assert.equal((await inbox()).body.data.summaries[0].latest, null);
+    const later = await say("client", "After clearing");
+    assert.deepEqual(await chatIds("staff"), [later]);
+    assert.deepEqual(await chatIds("client"), [first, later]);
+    assert.equal((await inbox()).body.data.summaries[0].latest.preview, "After clearing");
+    assert.equal((await inbox()).body.data.summaries[0].unread_count, 1);
   });
 
   it("keeps Support Chat messages hidden that were deleted before deletion was removed", async () => {

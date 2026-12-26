@@ -156,6 +156,8 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/support-chat\/([^/]+)$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/messages$/, "use_support_chat"],
+  ["PATCH", /^\/support-chat\/([^/]+)\/messages\/[^/]+$/, "use_support_chat"],
+  ["PATCH", /^\/support-chat\/([^/]+)\/preferences$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/receipts$/, "use_support_chat"],
   ["POST", /^\/support-chat\/([^/]+)\/attachments$/, "use_support_chat"],
   ["GET", /^\/support-chat\/([^/]+)\/attachments\/[^/]+$/, "use_support_chat"],

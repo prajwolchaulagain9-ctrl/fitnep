@@ -193,6 +193,9 @@ void main() {
       await tester.enterText(find.byType(TextFormField).at(1), 'Password!12');
       await tester.ensureVisible(find.byType(Checkbox));
       await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
       expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
       await tester.ensureVisible(find.widgetWithText(FilledButton, 'Log in'));
       await tester.pumpAndSettle();

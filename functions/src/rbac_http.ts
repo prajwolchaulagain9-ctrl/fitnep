@@ -439,6 +439,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  router.patch("/support-chat/:clientId/messages/:messageId", wrap(async (request, response) => {
+    await supportChat().changeMessage(actor(response), identifier(request.params.clientId),
+      request.params.messageId!, request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data: { updated: true } });
+  }));
+  router.patch("/support-chat/:clientId/preferences", wrap(async (request, response) => {
+    const preferences = await supportChat().changePreferences(actor(response), identifier(request.params.clientId),
+      request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data: preferences });
+  }));
   router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
     const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);
     response.set("Cache-Control", "no-store").json({ data });

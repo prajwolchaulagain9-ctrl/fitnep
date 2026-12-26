@@ -14,8 +14,11 @@ enum ClientPhotoFormat {
 
   final String contentType;
 
-  static ClientPhotoFormat? fromBytes(Uint8List bytes) {
-    if (bytes.length > maxClientPhotoBytes) return null;
+  static ClientPhotoFormat? fromBytes(
+    Uint8List bytes, {
+    int maxBytes = maxClientPhotoBytes,
+  }) {
+    if (bytes.length > maxBytes) return null;
     if (_matches(bytes, 0, const [0xff, 0xd8, 0xff])) return jpeg;
     if (_matches(bytes, 0, const [
       0x89,

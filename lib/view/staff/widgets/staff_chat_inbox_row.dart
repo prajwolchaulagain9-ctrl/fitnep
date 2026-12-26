@@ -8,24 +8,31 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/authorization/assigned_client.dart';
 import '../../../model/support_chat/staff_chat_summary.dart';
+import '../../../repo/shared/friendly_error.dart';
+import '../../../repo/support_chat/support_chat_repository.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../follow_ups.dart';
 import '../../routes/app_routes.dart';
+import '../../support_chat/widgets/support_chat_action_menu.dart';
 import '../../support_chat/widgets/unread_badge.dart';
 
-enum _ChatAction { open, records, followUp }
+enum _ChatAction { open, archive, mute, clear, records, followUp }
 
 class StaffChatInboxRow extends ConsumerWidget {
   const StaffChatInboxRow({
     required this.client,
     required this.summary,
     required this.onOpen,
+    required this.viewerId,
+    required this.onChanged,
     super.key,
   });
 
   final AssignedClient client;
   final StaffChatSummary? summary;
   final VoidCallback onOpen;
+  final String? viewerId;
+  final Future<void> Function() onChanged;
 
   String get _name {
     final name = client.fullName.trim();
@@ -33,66 +40,78 @@ class StaffChatInboxRow extends ConsumerWidget {
   }
 
   Future<void> _more(BuildContext context, WidgetRef ref) async {
-    final action = await showFitSheet<_ChatAction>(
+    final archived = summary?.archived == true;
+    final muted = summary?.muted == true;
+    final action = await showSupportChatActionMenu<_ChatAction>(
       context,
-      builder: (sheetContext) => FitSheetBody(
-        title: _name,
-        trailing: IconButton(
-          tooltip: 'Close',
-          onPressed: () => Navigator.pop(sheetContext),
-          icon: const Icon(Icons.close_rounded),
-        ),
-        children: [
-          if (summary?.latest case final preview?) ...[
-            FitCard(
-              color: Theme.of(sheetContext).colorScheme.surfaceContainerHigh,
-              padding: const EdgeInsets.all(AppSpacing.md),
+      label: 'Conversation actions for $_name',
+      items: [
+        if (summary?.latest case final preview?)
+          PopupMenuItem<_ChatAction>(
+            enabled: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: AppSpacing.xs,
+                spacing: AppSpacing.xxs,
                 children: [
                   Text(
                     'Latest from ${preview.senderRole}',
-                    style: Theme.of(sheetContext).textTheme.labelMedium,
+                    style: Theme.of(context).textTheme.labelMedium,
                   ),
                   Text(
                     preview.text,
+                    style: Theme.of(context).textTheme.bodyMedium,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          FitCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                FitSettingsTile(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  title: 'Open conversation',
-                  onTap: () => Navigator.pop(sheetContext, _ChatAction.open),
-                ),
-                const Divider(),
-                FitSettingsTile(
-                  icon: Icons.folder_open_rounded,
-                  title: 'Client records',
-                  onTap: () => Navigator.pop(sheetContext, _ChatAction.records),
-                ),
-                const Divider(),
-                FitSettingsTile(
-                  icon: Icons.event_note_outlined,
-                  title: 'Create follow-up',
-                  tone: FitTone.review,
-                  onTap: () =>
-                      Navigator.pop(sheetContext, _ChatAction.followUp),
-                ),
-              ],
-            ),
+          ),
+        supportChatAction(
+          context,
+          _ChatAction.open,
+          'Open conversation',
+          Icons.chat_bubble_outline_rounded,
+        ),
+        if (viewerId != null) ...[
+          supportChatAction(
+            context,
+            _ChatAction.archive,
+            archived ? 'Unarchive' : 'Archive',
+            archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+          ),
+          supportChatAction(
+            context,
+            _ChatAction.mute,
+            muted ? 'Unmute' : 'Mute',
+            muted
+                ? Icons.notifications_outlined
+                : Icons.notifications_off_outlined,
+          ),
+          supportChatAction(
+            context,
+            _ChatAction.clear,
+            'Clear chat',
+            Icons.clear_all_rounded,
+            destructive: true,
           ),
         ],
-      ),
+        const PopupMenuDivider(),
+        supportChatAction(
+          context,
+          _ChatAction.records,
+          'Client records',
+          Icons.folder_open_outlined,
+        ),
+        supportChatAction(
+          context,
+          _ChatAction.followUp,
+          'Create follow-up',
+          Icons.event_note_outlined,
+        ),
+      ],
     );
     if (!context.mounted) return;
     switch (action) {
@@ -106,8 +125,50 @@ class StaffChatInboxRow extends ConsumerWidget {
         );
       case _ChatAction.followUp:
         await showAddFollowUp(context, ref, client.id);
+      case _ChatAction.archive:
+        await _change(context, ref, 'archived', !archived);
+      case _ChatAction.mute:
+        await _change(context, ref, 'muted', !muted);
+      case _ChatAction.clear:
+        final confirmed = await confirmAction(
+          context,
+          title: 'Clear this chat?',
+          message: 'This removes earlier messages from your view. Other participants keep their history.',
+          confirmLabel: 'Clear chat',
+          destructive: true,
+        );
+        if (context.mounted && confirmed) {
+          await _change(context, ref, 'clear', true);
+        }
       case null:
         break;
+    }
+  }
+
+  Future<void> _change(
+    BuildContext context,
+    WidgetRef ref,
+    String setting,
+    bool value,
+  ) async {
+    final account = viewerId;
+    if (account == null) return;
+    try {
+      await ref
+          .read(supportChatRepositoryProvider)
+          .changePreferences(
+            client.id,
+            viewerId: account,
+            setting: setting,
+            value: value,
+          );
+      if (context.mounted) await onChanged();
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'update this conversation'),
+        tone: FitTone.danger,
+      );
     }
   }
 
@@ -118,6 +179,7 @@ class StaffChatInboxRow extends ConsumerWidget {
     final preview = summary?.latest;
     final unread = summary?.unreadCount;
     final hasUnread = summary != null && (unread == null || unread > 0);
+    final isMuted = summary?.muted == true;
     final subtitle = preview != null
         ? switch (preview.senderRole) {
             'staff' => 'Staff: ${preview.text}',
@@ -200,6 +262,15 @@ class StaffChatInboxRow extends ConsumerWidget {
                           ],
                         ),
                       ),
+                      if (isMuted)
+                        Tooltip(
+                          message: 'Muted conversation',
+                          child: Icon(
+                            Icons.notifications_off_outlined,
+                            size: AppSizes.iconSmall,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
                       if (preview != null || hasUnread)
                         ConstrainedBox(
                           constraints: BoxConstraints(

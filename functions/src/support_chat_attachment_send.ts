@@ -5,15 +5,15 @@ import { FieldValue, Firestore, Timestamp } from "firebase-admin/firestore";
 import type { AuditWriter } from "./audit";
 import type { AuthenticatedUser } from "./domain";
 import {
-  runSupportChatTransaction, supportChatCollection, supportChatErrors, SupportChatService, SupportChatUnavailableError,
+  chatPreferences, runSupportChatTransaction, supportChatCollection, supportChatErrors, SupportChatService, SupportChatUnavailableError,
 } from "./support_chat";
 import {
-  maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage,
+  attachmentStorageNotConfigured, maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage,
 } from "./support_chat_attachment_storage";
 import {
   attachmentMessageType, fallbackSenderNames, messageCount, nextRateLog, parseMessageRequestId,
   readSupportChatAttachmentDetails, supportChatMessageId, supportChatMessageKind, supportChatRateLimitCollection,
-  toSupportChatTimelineMessage,
+  toSupportChatTimelineMessage, visibleSupportChatMessage,
 } from "./support_chat_messages";
 
 const uploadLeaseMillis = 45_000;
@@ -57,11 +57,14 @@ export class SupportChatAttachmentSendService {
     const leaseToken = randomUUID();
     const { storage } = this;
 
-    const readMessage = (data: Record<string, unknown> | undefined) => {
+    const readMessage = (data: Record<string, unknown> | undefined, clearedThrough: number) => {
       if (data?.deleted_for_everyone === true || data?.hidden_by_sender === true) throw supportChatErrors.messageRemoved();
       const message = toSupportChatTimelineMessage(messageId, clientId, data);
       if (message?.type !== attachmentMessageType || message.sender_id !== actor.uid) {
         throw new SupportChatUnavailableError();
+      }
+      if (!visibleSupportChatMessage(messageId, clientId, data, actor.uid, clearedThrough)) {
+        throw supportChatErrors.messageRemoved();
       }
       if (data?.request_fingerprint !== fingerprint) throw supportChatErrors.requestConflict("attachment");
       return message;
@@ -71,9 +74,10 @@ export class SupportChatAttachmentSendService {
     const previous = await runSupportChatTransaction(this.db, async transaction => {
       await this.chat.authorize(transaction, actor, clientId, "send");
       const existing = await transaction.get(messageRef);
-      if (!await this.chat.prepareConversation(transaction, clientId)) throw supportChatErrors.locked();
-      if (existing.exists) return readMessage(existing.data());
-      if (!storage) throw new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+      const prepared = await this.chat.prepareConversation(transaction, clientId);
+      if (!prepared) throw supportChatErrors.locked();
+      if (existing.exists) return readMessage(existing.data(), chatPreferences(prepared.data, actor.uid).cleared_through);
+      if (!storage) throw attachmentStorageNotConfigured();
 
       const upload = await transaction.get(uploadRef);
       let now = upload.readTime;
@@ -96,7 +100,7 @@ export class SupportChatAttachmentSendService {
     });
 
     if (previous) return { message: previous, created: false };
-    if (!storage) throw new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+    if (!storage) throw attachmentStorageNotConfigured();
 
     try {
       const attachment = await storage.write(storageId, details.file_name, details.content_type, bytes);
@@ -109,7 +113,7 @@ export class SupportChatAttachmentSendService {
         const existing = await transaction.get(messageRef);
         const prepared = await this.chat.prepareConversation(transaction, clientId);
         if (!prepared) throw supportChatErrors.locked();
-        if (existing.exists) return readMessage(existing.data());
+        if (existing.exists) return readMessage(existing.data(), chatPreferences(prepared.data, actor.uid).cleared_through);
         const upload = await transaction.get(uploadRef);
         if (upload.get("lease_token") !== leaseToken) throw supportChatErrors.busy();
 
@@ -150,6 +154,10 @@ export class SupportChatAttachmentSendService {
       throw error;
     }
 
-    return { message: readMessage((await messageRef.get()).data()), created: true };
+    const [message, conversation] = await this.db.getAll(messageRef, conversationRef);
+    return {
+      message: readMessage(message?.data(), chatPreferences(conversation?.data(), actor.uid).cleared_through),
+      created: true,
+    };
   }
 }

@@ -105,17 +105,46 @@ class SupportChatRepository {
     return SupportChatMessage.fromJson(_data(response.data)['message']);
   }, action: 'send your message');
 
+  Future<void> changeMessage(
+    String clientId, {
+    required String viewerId,
+    required String messageId,
+    required String action,
+    String? text,
+  }) => _request(clientId, viewerId, () async {
+    await _dio.patch<Object?>(
+      '${_path(clientId)}/messages/$messageId',
+      data: {'action': action, 'text': ?text},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: 'update this message');
+
+  Future<void> changePreferences(
+    String clientId, {
+    required String viewerId,
+    required String setting,
+    required bool value,
+  }) => _request(clientId, viewerId, () async {
+    await _dio.patch<Object?>(
+      '${_path(clientId)}/preferences',
+      data: {setting: value},
+      options: Options(extra: {ApiClient.expectedAccountUid: viewerId}),
+    );
+  }, action: 'update this conversation');
+
   Future<SupportChatMessage> sendAttachment(
     String clientId, {
     required String viewerId,
     required SupportChatAttachmentDraft draft,
     void Function(double)? onProgress,
   }) => _request(clientId, viewerId, () async {
-    final response = await _dio.post<Object?>(
+    Future<Response<Object?>> upload() => _dio.post<Object?>(
       '${_path(clientId)}/attachments',
       data: draft.bytes,
       options: Options(
         contentType: draft.details.contentType,
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 35),
         extra: {ApiClient.expectedAccountUid: viewerId},
         headers: {
           'X-FitNep-Upload-Id': draft.requestId,
@@ -126,6 +155,25 @@ class SupportChatRepository {
         if (total > 0) onProgress?.call((sent / total).clamp(0.0, 1.0));
       },
     );
+    Response<Object?> response;
+    try {
+      response = await upload();
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final body = error.response?.data;
+      final code = body is Map ? body['code'] : null;
+      final timedOut =
+          connectionFailureKind(error) == ConnectionFailureKind.timeout;
+      final serviceFailure = status == 502 || status == 503 || status == 504;
+      if ((!timedOut && !serviceFailure) ||
+          code == 'attachment-storage-not-configured' ||
+          code == 'support-chat-busy') {
+        rethrow;
+      }
+      // This upload reuses the draft's ID and bytes even if the first response was lost.
+      await Future<void>.delayed(readRetryDelays.first);
+      response = await upload();
+    }
     final message = SupportChatMessage.fromJson(
       _data(response.data)['message'],
     );
@@ -411,6 +459,16 @@ SupportChatFailure _failure(
       SupportChatFailureKind.other,
       'The chat is busy. Try again in a moment.',
     ),
+    503 when code == 'attachment-storage-not-configured' =>
+      const SupportChatFailure(
+        SupportChatFailureKind.other,
+        'Chat attachment storage is not set up on the FitNep server.',
+      ),
+    503 when code == 'attachment-storage-unavailable' =>
+      const SupportChatFailure(
+        SupportChatFailureKind.other,
+        'Chat attachment storage is temporarily unavailable. Please try again.',
+      ),
     _ => SupportChatFailure(
       SupportChatFailureKind.other,
       connectionFailureMessage(error, action: action),
