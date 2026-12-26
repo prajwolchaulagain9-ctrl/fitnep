@@ -133,6 +133,9 @@ abstract final class AppRoutes {
   static const clientWellnessName = 'client-wellness';
   static const dietitiansPath = '/dietitians';
   static const dietitians = 'dietitians';
+
+  /// One dietitian's public profile, with the path parameter `id`.
+  static const dietitianProfile = 'dietitian-profile';
   static const clientPrivacyPreferences = '/client/privacy-preferences';
   static const clientOnboarding = '/client/onboarding';
   static const clientOnboardingName = 'client-onboarding';

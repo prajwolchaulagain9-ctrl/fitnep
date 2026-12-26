@@ -24,6 +24,7 @@ import '../authentication/pages/privacy_policy_page.dart';
 import '../authentication/pages/terms_and_conditions_page.dart';
 import '../authentication/pages/privacy_preferences_page.dart';
 import '../onboarding/pages/about_page.dart';
+import '../onboarding/pages/dietitian_profile_page.dart';
 import '../onboarding/pages/dietitians_page.dart';
 import '../onboarding/pages/client_onboarding_page.dart';
 import '../onboarding/pages/welcome_page.dart';
@@ -151,17 +152,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final isAuthenticated = authentication.value != null;
       final path = state.uri.path;
-      final isPublicRoute = const {
-        AppRoutes.welcomePath,
-        AppRoutes.aboutPath,
-        AppRoutes.dietitiansPath,
-        AppRoutes.privacyPolicyPath,
-        AppRoutes.termsPath,
-        AppRoutes.loginPath,
-        AppRoutes.signupPath,
-        AppRoutes.forgotPasswordPath,
-        AppRoutes.resetPasswordPath,
-      }.contains(path);
+      final isPublicRoute =
+          path.startsWith('${AppRoutes.dietitiansPath}/') ||
+          const {
+            AppRoutes.welcomePath,
+            AppRoutes.aboutPath,
+            AppRoutes.dietitiansPath,
+            AppRoutes.privacyPolicyPath,
+            AppRoutes.termsPath,
+            AppRoutes.loginPath,
+            AppRoutes.signupPath,
+            AppRoutes.forgotPasswordPath,
+            AppRoutes.resetPasswordPath,
+          }.contains(path);
 
       if (!isAuthenticated && !isPublicRoute) return AppRoutes.loginPath;
       if (isAuthenticated) {
@@ -759,6 +762,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.dietitians,
         path: AppRoutes.dietitiansPath,
         builder: (context, state) => const DietitiansPage(),
+        routes: [
+          GoRoute(
+            name: AppRoutes.dietitianProfile,
+            path: ':id',
+            builder: (context, state) =>
+                DietitianProfilePage(dietitianId: state.pathParameters['id']),
+          ),
+        ],
       ),
       GoRoute(
         name: AppRoutes.login,
