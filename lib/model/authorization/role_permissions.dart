@@ -69,6 +69,7 @@ abstract final class FitNepPermissions {
       'manage_meal_library',
       'manage_exchange_lists',
       'manage_plan_templates',
+      'manage_client_water_targets',
       'discuss_diet_plans',
       'use_support_chat',
       'manage_own_quick_replies',

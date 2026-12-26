@@ -32,6 +32,7 @@ it("each of the four roles has a distinct dashboard and least-privilege permissi
     assert.equal(hasPermission(role, "manage_own_quick_replies"), role === "staff" || role === "dietitian");
     assert.equal(hasPermission(role, "view_own_water_intake"), role === "client");
     assert.equal(hasPermission(role, "log_own_water_intake"), role === "client");
+    assert.equal(hasPermission(role, "manage_client_water_targets"), role === "dietitian");
     assert.equal(hasPermission(role, "unknown_permission"), false);
   }
   assert.equal(hasPermission("staff", "view_client_records"), true);
@@ -59,6 +60,9 @@ it("existing and new protected endpoints have centralized permissions", () => {
     ["GET", "/admin/audit-logs"], ["PUT", "/admin/clients/client/assignment"],
     ["POST", "/clients/client/diet-plans"], ["GET", "/clients/client/records/nutrition-records"],
     ["GET", "/clients/client/water-intake"], ["POST", "/clients/client/water-intake"],
+    ["POST", "/clients/client/water-intake/undo"], ["GET", "/clients/client/engagement"],
+    ["GET", "/dietitian/assigned-clients/client/water-target"],
+    ["PUT", "/dietitian/assigned-clients/client/water-target"],
     ["GET", "/dietitian/assigned-clients/client/intake"],
     ["PATCH", "/dietitian/assigned-clients/client/intake/review"],
     ["GET", "/dietitian/assigned-clients/client/meal-adherence"],

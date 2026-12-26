@@ -26,7 +26,9 @@ import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealR
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
-import { logWaterIntake, readWaterIntake } from "./water_intake";
+import { readClientEngagement } from "./client_engagement_read";
+import { isWaterDate, logWaterIntake, readWaterIntake, undoWaterIntake } from "./water_intake";
+import { readWaterTargetSettings, setWaterTarget } from "./water_targets";
 import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence_summary";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
@@ -603,24 +605,50 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     response.json({ data });
   }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
-    const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
+    const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request),
+      response.locals.correlationId);
     response.json({ data });
   }));
   router.get("/clients/:id/water-intake", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const date = request.query.date;
-    if (date !== undefined && typeof date !== "string") {
+    if (date !== undefined && !isWaterDate(date)) {
       throw new AccountInputError("Choose a valid date (YYYY-MM-DD).");
     }
     const data = await readHealth(response, { clientId, category: "water-intake", ownerOnly: true }, async transaction => {
       return { data: await readWaterIntake(store().firestore, transaction, actor(response), clientId, date) };
     });
-    response.json({ data });
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.post("/clients/:id/water-intake", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
-    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request));
-    response.status(201).json({ data });
+    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request),
+      response.locals.correlationId);
+    response.status(data.already_recorded ? 200 : 201).json({ data });
+  }));
+  router.post("/clients/:id/water-intake/undo", wrap(async (request, response) => {
+    const data = await undoWaterIntake(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data });
+  }));
+  router.get("/clients/:id/engagement", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "engagement", ownerOnly: true }, async transaction =>
+      ({ data: await readClientEngagement(store().firestore, transaction, actor(response), clientId,
+        response.locals.correlationId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // The assigned dietitian sets the target and sees only the target, never the water the client logged.
+  router.get("/dietitian/assigned-clients/:id/water-target", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "water-target" }, async transaction =>
+      ({ data: await readWaterTargetSettings(store().firestore, transaction, clientId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/dietitian/assigned-clients/:id/water-target", wrap(async (request, response) => {
+    const data = await setWaterTarget(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data });
   }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);

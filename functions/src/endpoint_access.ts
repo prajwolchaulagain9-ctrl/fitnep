@@ -22,6 +22,7 @@ const resources: Partial<Record<Permission, string>> = {
   view_staff_dashboard: "staff_team_schedule",
   record_own_attendance: "own_staff_attendance", review_staff_attendance: "staff_attendance_review",
   log_own_water_intake: "own_water_intake", view_own_water_intake: "own_water_intake",
+  manage_client_water_targets: "client_water_target",
 };
 const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
@@ -79,6 +80,11 @@ const endpoints: [string, RegExp, Permission][] = [
   ["PUT", /^\/clients\/([^/]+)\/daily-meals$/, "collect_own_records"],
   ["GET", /^\/clients\/([^/]+)\/water-intake$/, "view_own_water_intake"],
   ["POST", /^\/clients\/([^/]+)\/water-intake$/, "log_own_water_intake"],
+  ["POST", /^\/clients\/([^/]+)\/water-intake\/undo$/, "log_own_water_intake"],
+  // The client's own goals, streak and badges.
+  ["GET", /^\/clients\/([^/]+)\/engagement$/, "view_client_dashboard"],
+  ["GET", /^\/dietitian\/assigned-clients\/([^/]+)\/water-target$/, "manage_client_water_targets"],
+  ["PUT", /^\/dietitian\/assigned-clients\/([^/]+)\/water-target$/, "manage_client_water_targets"],
   ["GET", /^\/food-catalogue$/, "manage_diet_plans"],
   ["POST", /^\/food-catalogue\/custom$/, "manage_diet_plans"],
   ["GET", /^\/meal-library$/, "manage_meal_library"],

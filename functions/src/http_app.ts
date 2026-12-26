@@ -18,6 +18,7 @@ import { StaffAccountError, StaffAccountRepository } from "./staff_account_repos
 import { StaffAccount } from "./domain";
 import { AuthVerifier, AuthenticationError } from "./auth";
 import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from "./account_service";
+import { WaterIntakeError } from "./water_intake_error";
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
@@ -963,6 +964,10 @@ export function createNotificationApp(
         return;
       }
       if (error instanceof StaffShiftError || error instanceof StaffAttendanceError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof WaterIntakeError) {
         response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }
