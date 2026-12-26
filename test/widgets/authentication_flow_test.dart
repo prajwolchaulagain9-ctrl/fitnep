@@ -46,6 +46,9 @@ class _Auth extends Fake implements FirebaseAuth {
   int signOuts = 0;
   final changes = StreamController<User?>.broadcast();
 
+  /// Every account the session that opens protected pages was given.
+  final routeUsers = <User?>[];
+
   @override
   User? get currentUser => user;
 
@@ -97,6 +100,7 @@ Future<ProviderContainer> _open(
         sessionPreferenceStoreProvider.overrideWithValue(preferences),
         routeSessionProvider.overrideWith((ref) async {
           final user = await ref.watch(authenticationStateProvider.future);
+          auth.routeUsers.add(user);
           return user == null
               ? null
               : (
@@ -123,6 +127,10 @@ Future<void> _close(WidgetTester tester, _Auth auth) async {
 }
 
 void main() {
+  // Signing out first clears the saved plan from this storage. Without a fake
+  // one, that never finishes in a widget test and the sign-out never starts.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets(
     "Given a signed-out user, when they open a protected route, then they are redirected away",
     (tester) async {
@@ -174,7 +182,6 @@ void main() {
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       addTearDown(() => FlutterSecureStorage.setMockInitialValues({}));
-      SharedPreferences.setMockInitialValues({});
       final auth = _Auth();
       final preferences = MemorySessionPreferenceStore();
       final container = await _open(tester, auth, preferences);
@@ -295,8 +302,11 @@ void main() {
       );
 
       expect(find.text('App Under Development'), findsNothing);
+      expect(find.byType(ClientHomePage), findsNothing);
       expect(find.text('Learn about FitNep'), findsOneWidget);
       expect(auth.signOuts, 1);
+      // Protected pages were never given the old account, not even briefly.
+      expect(auth.routeUsers, everyElement(isNull));
       await _close(tester, auth);
     },
   );
