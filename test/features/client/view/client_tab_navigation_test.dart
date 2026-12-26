@@ -15,6 +15,8 @@ import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
 import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
 import 'package:fitnep/view/consultations/widgets/consultation_card.dart';
+import 'package:fitnep/view/onboarding/pages/dietitian_profile_page.dart';
+import 'package:fitnep/view/onboarding/pages/dietitians_page.dart';
 import 'package:fitnep/view/onboarding/widgets/onboarding_progress_panel.dart';
 import 'package:fitnep/view/client/pages/client_support_chat_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_essentials_page.dart';
@@ -1044,6 +1046,53 @@ void main() {
         expect(find.textContaining(' kg'), findsNothing);
         // Without data the cards do not pretend to open anything.
         await tester.tap(find.byKey(tileKeys[0]));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientHomePage), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "Given the Home page, when a client opens Our dietitians and a profile, then back leads to the listing and then Home",
+      (tester) async {
+        await pumpHome(tester);
+        final link = find.byKey(const Key('client_home_dietitians_link'));
+        await tester.scrollUntilVisible(
+          link,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        for (final text in [
+          'Our dietitians',
+          'Meet the FitNep nutrition team',
+        ]) {
+          expect(
+            find.descendant(of: link, matching: find.text(text)),
+            findsOneWidget,
+          );
+        }
+        await tester.ensureVisible(link);
+        await tester.pumpAndSettle();
+        await tester.tap(link);
+        await tester.pumpAndSettle();
+        expect(find.byType(DietitiansPage), findsOneWidget);
+
+        final profile = find.byKey(
+          const Key('dietitian_view_profile_pratik-ojha'),
+        );
+        await tester.ensureVisible(profile);
+        await tester.pumpAndSettle();
+        await tester.tap(profile);
+        await tester.pumpAndSettle();
+        expect(find.byType(DietitianProfilePage), findsOneWidget);
+        expect(find.text('Dt. Pratik Ojha'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+        expect(find.byType(DietitianProfilePage), findsNothing);
+        final back = find.byTooltip('Back');
+        await tester.ensureVisible(back);
+        await tester.pumpAndSettle();
+        await tester.tap(back);
         await tester.pumpAndSettle();
         expect(find.byType(ClientHomePage), findsOneWidget);
       },
