@@ -355,6 +355,18 @@ class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
               ),
             ],
           ),
+        if (widget.showStatus &&
+            meals.any(
+              (meal) =>
+                  widget.day.recordedBefore.contains(meal.key) &&
+                  _adherenceFor(meal.key) == null,
+            ))
+          const FitNotice(
+            key: Key('meals_recorded_before_notice'),
+            message:
+                'Your plan was updated today. Meals you had already recorded '
+                'still count for today’s goals.',
+          ),
         if (widget.editWindowMessage case final message?)
           Text(
             message,
@@ -369,6 +381,7 @@ class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
             meal: meal,
             showStatus: widget.showStatus,
             adherence: _adherenceFor(meal.key),
+            recordedBefore: widget.day.recordedBefore.contains(meal.key),
             note: _recordFor(meal.key)?.note,
             readOnlyMessage: widget.editWindowMessage,
             photoPicker: MealPhotoPickerButton(
@@ -413,6 +426,7 @@ class _MealDetails extends StatelessWidget {
     required this.photoPicker,
     required this.showStatus,
     required this.adherence,
+    required this.recordedBefore,
     required this.note,
     required this.readOnlyMessage,
     required this.canMark,
@@ -424,6 +438,9 @@ class _MealDetails extends StatelessWidget {
   final MealPhotoPickerButton photoPicker;
   final bool showStatus;
   final MealAdherenceStatus? adherence;
+
+  /// Recorded today in the plan version this one replaced.
+  final bool recordedBefore;
   final String? note;
   final String? readOnlyMessage;
   final bool canMark;
@@ -485,7 +502,13 @@ class _MealDetails extends StatelessWidget {
                     if (showStatus)
                       Semantics(
                         liveRegion: true,
-                        child: _AdherenceChip(adherence: adherence),
+                        child: recordedBefore && adherence == null
+                            ? const StatusChip(
+                                label: 'Recorded before plan update',
+                                tone: FitTone.neutral,
+                                icon: Icons.history_rounded,
+                              )
+                            : _AdherenceChip(adherence: adherence),
                       ),
                   ],
                 ),

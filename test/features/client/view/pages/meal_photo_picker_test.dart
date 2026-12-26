@@ -42,6 +42,7 @@ const _day = (
     'meal-1': ClientMealStatus.skipped,
   },
   records: <String, ClientMealRecord>{},
+  recordedBefore: <String>{},
 );
 
 final _png = base64Decode(

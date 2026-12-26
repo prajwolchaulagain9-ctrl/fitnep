@@ -399,6 +399,55 @@ void main() {
   );
 
   testWidgets(
+    'Given a plan updated today, when meals open, then a meal recorded before the update is not shown as pending',
+    (tester) async {
+      ClientMeal meal(String key, String name) =>
+          (key: key, reminderKey: null, name: name, time: null, foods: []);
+      await _open(
+        tester,
+        _Photos(),
+        ThemeMode.light,
+        schedule: (
+          date: '2026-12-10',
+          today: '2026-12-10',
+          period: null,
+          planDay: 1,
+          startUnavailable: false,
+          planNotStarted: false,
+          day: (
+            planId: 'plan-1',
+            version: 2,
+            date: '2026-12-10',
+            meals: [meal('meal-0', 'Breakfast'), meal('meal-1', 'Dinner')],
+            statuses: {},
+            records: {},
+            recordedBefore: {'meal-0'},
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const Key('meals_recorded_before_notice')),
+        findsOneWidget,
+      );
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Recorded before plan update'),
+        200,
+        scrollable: list,
+      );
+      expect(find.text('Recorded before plan update'), findsOneWidget);
+      // Only the other meal still waits.
+      await tester.scrollUntilVisible(
+        find.text('Pending'),
+        200,
+        scrollable: list,
+      );
+      expect(find.text('Pending'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'refresh shows newly published feedback beside its meal and on the photo',
     (tester) async {
       final repository = _Photos();
@@ -428,6 +477,7 @@ void main() {
             ],
             statuses: {},
             records: {},
+            recordedBefore: <String>{},
           ),
         ),
       );

@@ -35,6 +35,10 @@ typedef ClientMealDay = ({
   List<ClientMeal> meals,
   Map<String, ClientMealStatus> statuses,
   Map<String, ClientMealRecord> records,
+
+  /// Meals recorded earlier the same day, before this plan version replaced
+  /// the one they were recorded in.
+  Set<String> recordedBefore,
 });
 
 typedef ScheduledMealIdentity = ({
@@ -115,6 +119,7 @@ List<MealReminder> upcomingMealReminders(
   }
   final loggedDate = json['scheduled_date'];
   final statuses = json['statuses'] as Map<String, dynamic>?;
+  final carried = json['carried_statuses'] as Map<String, dynamic>?;
   final today = json['today'] == null ? null : _readMealDate(json['today']);
 
   return [
@@ -127,7 +132,8 @@ List<MealReminder> upcomingMealReminders(
               when reminder.mealAt.isAfter(now) &&
                   (today == null || reminder.date.compareTo(today) >= 0) &&
                   (reminder.date != loggedDate ||
-                      statuses?[meal.key] != 'logged'))
+                      (statuses?[meal.key] != 'logged' &&
+                          carried?[meal.key] != 'logged')))
             reminder,
   ];
 }
@@ -256,6 +262,9 @@ ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
       if (rawRecords != null)
         for (final entry in rawRecords.entries)
           entry.key: ClientMealRecord.fromJson(entry.value),
+    },
+    recordedBefore: {
+      ...?(json['carried_statuses'] as Map<String, dynamic>?)?.keys,
     },
   );
 }

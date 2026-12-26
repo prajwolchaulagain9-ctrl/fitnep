@@ -324,6 +324,7 @@ void main() {
       ],
       statuses: <String, ClientMealStatus>{},
       records: <String, ClientMealRecord>{},
+      recordedBefore: <String>{},
     );
     const service = MealAdherenceService();
     final first = service.calculateForDay(

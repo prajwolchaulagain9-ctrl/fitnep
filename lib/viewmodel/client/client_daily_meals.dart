@@ -8,6 +8,7 @@ import '../../model/client/client_meals.dart';
 import '../../repo/authentication/hosted_session_service.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/authorization/published_diet_plan_cache.dart';
+import 'client_engagement.dart';
 
 final clientMealDateProvider = NotifierProvider.autoDispose
     .family<ClientMealDate, String?, String>(ClientMealDate.new);
@@ -92,6 +93,7 @@ final clientDailyMealsProvider = FutureProvider.autoDispose
               meals: day.meals,
               statuses: day.statuses,
               records: records,
+              recordedBefore: day.recordedBefore,
             ),
           );
         }
@@ -231,6 +233,7 @@ final saveClientMealStatusProvider = Provider((ref) {
           ? ClientMealRecord.fromJson(rawRecord)
           : null;
       if (ref.mounted) {
+        ref.invalidate(clientEngagementProvider(clientId));
         final selected = ref.read(clientMealDateProvider(clientId));
         if (selected == null || selected == day.date) {
           ref.invalidate(clientDailyMealsProvider(clientId));
