@@ -43,12 +43,54 @@ Dark mode surfaces, from back to front:
 | --- | --- | --- |
 | Background | `#141615` | Pages, app bars |
 | Card | `#1E2120` | Cards, dialogs, sheets, the bottom bar |
-| Featured | `#262B29` | Header panels, panels in a card, fields, menus |
-| Raised | `#2F3533` | Snack bars, chips, tracks; also card borders and dividers |
+| Featured | `#262B29` | Header panels, panels in a card, fields, menus and dropdowns, the active membership |
+| Raised | `#2F3533` | Snack bars, chips, tracks; also dividers and other subtle borders |
 
-- Field and button outlines are `#7C8682`; the card border is too faint for them.
-- Chosen chips and periods are sage green in dark mode. Purple is for diet plans
-  and other `review` content.
+A card is normal unless it must stand out from its surroundings:
+
+- `FitPanelTile` and the meal nutrition summary are featured, so they do not
+  blend into the card around them. The daily summary is sage green.
+- The active membership card is featured. Pending, scheduled and expired ones
+  stay on the card surface, and the status badge still says which is which.
+- In the person's own blue chat bubble, files and quotes use the background
+  colour, because the featured surface blends into the blue.
+
+Dark mode text, borders and greens:
+
+| Role | Value | Use for |
+| --- | --- | --- |
+| Primary text | `#E6EAE8` | Titles, normal text, quick replies in the chat |
+| Secondary text | `#9FA8A4` | Captions, helper text, chips that are not chosen |
+| Card border | `#363D3A` | The edge of a card, and nothing else |
+| Subtle border | `#2F3533` | Dividers, chip and header panel edges, chat bubbles |
+| Control outline | `#7C8682` | Fields, outlined buttons, the handle of a sheet |
+| Accent | `#6FCF97` | Green text, icons, charts, progress, counts |
+| Filled button | `#5FB584` | The background of a filled or floating button, with `#10261A` text |
+| Selection | `#263D32` | The selected tab, chosen chips and periods, selected rows |
+| Selected content | `#82D9AE` | Text and icons on the selected tab, chosen chips and periods |
+
+- The card border is a little clearer than the other subtle borders, so a card
+  separates from the page without a stronger line. `FitCard` has it already; a
+  card with its own shape uses `fitCardBorder(context)`. It is too faint for a
+  field or button.
+- The accent is too bright on a large area, so filled buttons have a calmer
+  green. A button with its own style uses `AppTheme.filledButton(colors)`.
+  Never use that green for text, icons or charts.
+- The title of a selected row is the accent on the selection colour.
+
+Dark mode tones, as text on its tint:
+
+| Colour | Text | Tint | Tone |
+| --- | --- | --- | --- |
+| Blue | `#8FBCE6` | `#1C2B39` | `info` |
+| Purple | `#BBA9EC` | `#2B2540` | `review` |
+| Amber | `#E6B566` | `#352A18` | `warning` |
+| Red | `#F2A0A6` | `#3A2226` | `danger` |
+| Green | `#8ED3A8` | `#1F3228` | `success` |
+
+- These colours always carry their meaning. Selections and controls such as the
+  play button of a voice message are sage green; purple is for diet plans and
+  other `review` content.
 - Light and dark values are separate. `light_theme_lock_test.dart` fails when a
   dark mode change alters light mode; `dark_theme_test.dart` holds the dark
   palette.

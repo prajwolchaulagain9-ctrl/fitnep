@@ -2,6 +2,77 @@
 
 Newest entries first.
 
+## 2026-12-26 — Dark mode phase 2: surfaces and components
+
+Six small refinements after a read-only audit, each with its own commit. All
+apply to dark mode only: `light_theme_lock_test.dart` still passes, and the light
+mode images compared before and after each task were identical. The palette of
+phase 1 stays; the only additions are the two approved values `#363D3A` (card
+border) and `#5FB584` (filled buttons). Layouts, routes, permissions and behaviour
+are unchanged. Analysis and formatting were clean after every task.
+
+**1. Nutrition panels** (`5b728b2`)
+
+- The meal nutrition summary (`DietPlanNutritionSummary`) uses the featured
+  surface instead of the card colour, in My Plan, the plan views, the meal library
+  and the plan editors. The green daily summary is unchanged.
+- Tests: new `nutrition_panel_surface_test.dart`. The 723 related tests passed;
+  the full suite was not run for this task.
+
+**2. Menus, selected rows and the sheet handle** (`ebe8ca0`)
+
+- Changed in the theme: dropdown menus are `#262B29`, selected rows (training
+  place, current dietitian) sage green instead of blue, and the handle of a bottom
+  sheet `#7C8682`. The pull-to-refresh circle follows the dropdown colour.
+- Tests: new `menu_and_selection_colors_test.dart` and the helpers in
+  `test/support/theme_colors.dart`; `client_assignment_test.dart` and
+  `light_theme_lock_test.dart` extended. Full suite: 1,430 passed.
+
+**3. Support Chat contrast** (`c06ee4e`)
+
+- Quick replies have primary text, files and quotes in the person's own bubble the
+  background colour `#141615`, and the voice play button is sage green instead of
+  purple. Other people's messages and the reply preview are unchanged.
+- Tests: new `support_chat_dark_contrast_test.dart`, which also plays, pauses and
+  fails a recording with a simulated audio player. Full suite: 1,435 passed.
+
+**4. Card borders** (`9695e03`)
+
+- Cards have the slightly clearer border `#363D3A`: every `FitCard`, the follow-up
+  panel and the filled meal cards of the plan editor (empty ones keep their
+  stronger outline). Chips, dividers, tracks, snack bars, header panels, the
+  training options and the chat borders keep `#2F3533`. Files and quotes in the
+  person's own chat bubble are separate: they have the `#141615` background of
+  task 3.
+- Tests: new `card_border_test.dart`. Full suite: 1,442 of 1,443 passed. The one
+  failure, in `theme_and_signin_boundary_test.dart`, still expected the old border.
+  It now expects the approved one, and that file and the other theme tests passed
+  when run again. The full suite was not repeated.
+
+**5. Filled buttons** (`a7e5f56`)
+
+- Filled and floating buttons, the main button of the follow-up form and the chat
+  send and record button are the calmer `#5FB584` with `#10261A` text. Text, icons,
+  charts, progress and counts keep the accent `#6FCF97`.
+- Tests: new `filled_button_color_test.dart`; `dark_theme_test.dart` updated. Full
+  suite: 1,448 of 1,449 passed. The one failure, in `client_support_chat_test.dart`,
+  still expected the old send button. It now expects the approved colour, and the
+  chat and button tests passed when run again. The full suite was not repeated.
+
+**6. Active membership** (`12aeb54`)
+
+- `MembershipCard` uses the featured surface for the active membership, on My
+  membership and the packages page. Pending, scheduled and expired cards, the
+  badges and the layout are unchanged.
+- Tests: new `membership_card_surface_test.dart`. Full suite: all 1,455 passed.
+
+Still open:
+
+- No phone test of phase 2 has been reported.
+- The area around a photo in the person's own chat bubble is still `#262B29`.
+- `friendlyErrorMessage` does not recognise a `ProviderException`, so its technical
+  text can be shown. Seen only in a test set-up without Firebase.
+
 ## 2026-12-25 — Dark mode phase 1: shared palette
 
 - Dark mode uses the approved "Neutral Charcoal & Soft Sage" palette, set centrally
