@@ -24,7 +24,7 @@ import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/progress_photo_card.dart';
 import '../widgets/meal_adherence_section.dart';
 
-/// BMI, plan-based check-ins and measurements from submitted intake versions.
+/// BMI, plan-based check-ins and measurement history.
 class ClientWellnessPage extends ConsumerWidget {
   const ClientWellnessPage({required this.clientId, super.key});
 

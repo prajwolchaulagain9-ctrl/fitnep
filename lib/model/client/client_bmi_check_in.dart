@@ -6,6 +6,7 @@ class ClientBmiCheckIn {
   const ClientBmiCheckIn({
     required this.firstDueAt,
     required this.everyDays,
+    this.heightRequired = false,
     this.reading,
   });
 
@@ -23,6 +24,7 @@ class ClientBmiCheckIn {
         return ClientBmiCheckIn(
           firstDueAt: firstDueAt,
           everyDays: days,
+          heightRequired: json['height_required'] == true,
           reading: current == null ? null : _readCheckIn(current),
         );
       }
@@ -57,6 +59,7 @@ class ClientBmiCheckIn {
 
   final DateTime firstDueAt;
   final int everyDays;
+  final bool heightRequired;
   final ({DateTime cycleStart, DateTime recordedAt, double bmi})? reading;
 
   WeightUpdatePeriod periodAt(DateTime now) => (

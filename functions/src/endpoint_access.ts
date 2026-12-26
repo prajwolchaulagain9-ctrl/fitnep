@@ -104,6 +104,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/diet-plans\/([^/]+)\/versions\/[^/]+\/restore$/, "manage_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/weight-history$/, "view_client_records"],
   ["GET", /^\/clients\/([^/]+)\/bmi-check-in-schedule$/, "view_own_client_records"],
+  ["PUT", /^\/clients\/([^/]+)\/bmi-check-ins\/[^/]+$/, "collect_own_records"],
   ["GET", /^\/clients\/([^/]+)\/meal-adherence$/, "view_client_records"],
   ["PUT", /^\/clients\/([^/]+)\/weight-reminder-schedule$/, "collect_own_records"],
   ["POST", /^\/clients\/([^/]+)\/diet-plans$/, "manage_diet_plans"],

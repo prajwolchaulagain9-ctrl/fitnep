@@ -14,10 +14,10 @@ import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
     show greetingName;
-import 'package:fitnep/viewmodel/client/client_dashboard_providers.dart';
 import 'package:fitnep/viewmodel/client/meal_adherence_provider.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:flutter/material.dart';
@@ -808,35 +808,75 @@ void main() {
     },
   );
 
-  testWidgets(
-    "Given a due BMI check-in, when the page refreshes, then it shows the saved reading",
-    (tester) async {
-      final now = DateTime.now();
-      final today = nepalWallClock(now).toIso8601String().substring(0, 10);
-      final api = _HistoryApi(const [])
-        ..bmiSchedule = {'every_days': 15, 'first_due_date': today};
-      await tester.pumpWidget(_app(api));
+  for (final (minor, mode, size, scale) in [
+    (false, ThemeMode.light, const Size(800, 750), 1.0),
+    (true, ThemeMode.dark, const Size(320, 600), 1.5),
+  ]) {
+    testWidgets('BMI check-in saves measurements in ${mode.name} mode', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final today = nepalWallClock(DateTime.now())
+          .toIso8601String()
+          .substring(0, 10);
+      final api = _HistoryApi([])
+        ..bmiSchedule = {'every_days': 15, 'first_due_date': today}
+        ..bmiHeightRequired = minor;
+      await tester.pumpWidget(_app(api, mode: mode, textScale: scale));
       await tester.pumpAndSettle();
 
-      expect(find.text('Due today'), findsOneWidget);
-      expect(find.text('Record check-in'), findsOneWidget);
-      api.currentCheckIn = {
-        'cycle_start_date': today,
-        'recorded_at': now.toUtc().toIso8601String(),
-        'bmi': 21.7,
-      };
-      final context = tester.element(find.byType(ClientWellnessPage));
-      final loaded = await ProviderScope.containerOf(context)
-          .refresh(clientBmiCheckInProvider('wellness-client').future);
-      expect(loaded?.periodAt(now).status, WeightUpdateStatus.completed);
+      final open = find.text('Record check-in');
+      await tester.scrollUntilVisible(
+        open,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(open);
       await tester.pumpAndSettle();
 
+      final dialog = find.byType(AlertDialog);
+      final fields = find.descendant(
+        of: dialog,
+        matching: find.byType(TextFormField),
+      );
+      final save = find.text('Save check-in');
+      expect(dialog, findsOneWidget);
+      expect(fields, findsNWidgets(minor ? 2 : 1));
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.text('Weight (kg) is required.'), findsOneWidget);
+      expect(api.bmiSaves, isEmpty);
+      await tester.ensureVisible(fields.first);
+      await tester.enterText(fields.first, '68.5');
+      if (minor) {
+        await tester.ensureVisible(fields.last);
+        await tester.enterText(fields.last, '172.5');
+      }
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+
+      expect(api.bmiSaves, [
+        {'weight_kg': 68.5, if (minor) 'height_cm': 172.5},
+      ]);
+      expect(api.paths.length, greaterThan(1));
+      expect(dialog, findsNothing);
       expect(find.text('Recorded'), findsOneWidget);
-      expect(find.textContaining('21.7 kg/m² recorded'), findsOneWidget);
       expect(find.textContaining('Next check-in'), findsOneWidget);
-      expect(find.text('Record check-in'), findsNothing);
-    },
-  );
+      expect(open, findsNothing);
+      final savedWeight = find.text('Weight · 68.5 kg');
+      await tester.scrollUntilVisible(
+        savedWeight,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(savedWeight, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     "Given a saved BMI completion and reminders off, when the next date is set, then the next date advances",
@@ -1010,6 +1050,8 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
   final paths = <String>[];
   Map<String, dynamic>? bmiSchedule;
   Map<String, dynamic>? currentCheckIn;
+  bool bmiHeightRequired = false;
+  final bmiSaves = <Map<String, dynamic>>[];
 
   /// The meal-adherence `data` for a request; by default no plan on any day.
   final Map<String, dynamic> Function(String from, String to)? adherence;
@@ -1037,9 +1079,31 @@ class _HistoryApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
     Map<String, dynamic>? extra,
   }) async {
+    if (path.startsWith('clients/wellness-client/bmi-check-ins/')) {
+      expect(method, 'PUT');
+      final cycle = path.split('/').last;
+      expect(cycle, bmiSchedule!['first_due_date']);
+      final recordedAt = DateTime.now().toUtc().toIso8601String();
+      bmiSaves.add(data!);
+      currentCheckIn = {
+        'cycle_start_date': cycle,
+        'recorded_at': recordedAt,
+        'bmi': 23.0,
+      };
+      records.add({
+        'id': 'bmi-$cycle',
+        'recorded_at': recordedAt,
+        'details': data,
+      });
+      return {'saved': true};
+    }
     expect(method, 'GET');
     if (path == 'clients/wellness-client/bmi-check-in-schedule') {
-      return {'schedule': bmiSchedule, 'current_check_in': currentCheckIn};
+      return {
+        'schedule': bmiSchedule,
+        'current_check_in': currentCheckIn,
+        'height_required': bmiHeightRequired,
+      };
     }
     if (path == 'clients/wellness-client/meal-adherence') {
       adherenceQueries.add(query);

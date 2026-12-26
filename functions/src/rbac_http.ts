@@ -6,7 +6,7 @@ import { checkIn, checkOut, createAttendanceException, decideExtraHours, listAtt
 import { FollowUps } from "./follow_ups";
 import { listClientFlags } from "./client_flags";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
-import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
+import { PrivateRecordsStore } from "./private_records";
 import { HealthReadTarget, healthAuditTarget } from "./audited_health_reads";
 import { AuthenticatedUser, isUserRole } from "./domain";
 import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStore, identifier, accountFrom,
@@ -18,13 +18,13 @@ import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { dietitianTaskSummary } from "./dietitian_task_summary";
 import { listPendingIntakeReviews } from "./pending_intake_reviews";
 import { listAuditEvents } from "./audit_reader";
-import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
   saveDailyMealStatus } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
-import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
+import { readBmiCheckIn, recordBmiCheckIn } from "./client_bmi_check_ins";
+import { readMeasurementHistory } from "./client_measurement_history";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
 import { logWaterIntake, readWaterIntake } from "./water_intake";
 import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence_summary";
@@ -649,39 +649,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const after = cursor(request);
-    const data = await readHealth(response, { clientId, category: "weight-history" }, async transaction => {
-      const versions = store().firestore.collection(`client_intakes/${clientId}/versions`);
-      let query = versions.orderBy("submitted_at", "desc");
-      if (after) {
-        const previous = await transaction.get(versions.doc(after));
-        if (!previous.exists || previous.get("client_id") !== clientId) {
-          throw new PrivateRecordsError(400, "Invalid weight history cursor.");
-        }
-        query = query.startAfter(previous);
-      }
-      const rows = await transaction.get(query.limit(50));
-      const records = rows.docs.flatMap(doc => {
-        const weight = doc.get("health_information.weight_kg");
-        const recordedAt = doc.get("submitted_at");
-        if (doc.get("client_id") !== clientId || !(recordedAt instanceof Timestamp)) return [];
-        const height = doc.get("health_information.height_cm");
-        const validWeight = Number.isFinite(weight) &&
-          weight >= intakeFields.weight_kg.minValue && weight <= intakeFields.weight_kg.maxValue;
-        const validHeight = Number.isFinite(height) &&
-          height >= intakeFields.height_cm.minValue && height <= intakeFields.height_cm.maxValue;
-        if (!validWeight && !validHeight) return [];
-        return [{
-          id: doc.id,
-          details: {
-            ...(validWeight ? { weight_kg: weight } : {}),
-            ...(validHeight ? { height_cm: height } : {}),
-          },
-          recorded_at: recordedAt.toDate().toISOString(),
-        }];
-      });
-      return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
-        recordIds: records.map(record => record.id) };
-    });
+    const data = await readHealth(response, { clientId, category: "weight-history" }, transaction =>
+      readMeasurementHistory(store().firestore, transaction, clientId, after));
     response.json({ data });
   }));
   router.get("/clients/:id/meal-adherence", wrap(async (request, response) => {
@@ -705,11 +674,20 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/bmi-check-in-schedule", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
-    const db = store().firestore;
     const data = await readHealth(response, { clientId, category: "bmi-check-ins", ownerOnly: true }, async transaction => {
-      const schedule = await readBmiCheckInSchedule(db, clientId, transaction);
-      const checkIn = schedule ? await readCurrentBmiCheckIn(db, transaction, clientId, schedule) : null;
-      return { data: { schedule, current_check_in: checkIn }, recordIds: schedule ? [schedule.plan_id] : [] };
+      const data = await readBmiCheckIn(store().firestore, transaction, clientId);
+      return { data, recordIds: data.schedule ? [data.schedule.plan_id] : [] };
+    });
+    response.json({ data });
+  }));
+  router.put("/clients/:id/bmi-check-ins/:cycle", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const cycle = identifier(request.params.cycle);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle)) throw new AccountInputError("Invalid BMI check-in date.");
+    const input = body(request);
+    const data = await readHealth(response, { clientId, category: "bmi-check-ins", recordId: cycle, ownerOnly: true }, async transaction => {
+      await recordBmiCheckIn(store().firestore, transaction, actor(response), cycle, input, response.locals.correlationId);
+      return { data: { saved: true } };
     });
     response.json({ data });
   }));

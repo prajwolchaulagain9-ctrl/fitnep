@@ -38,7 +38,7 @@ class ClientHealthSnapshot {
   );
 }
 
-/// Measurements recorded together in one submitted intake version.
+/// Measurements taken together during an intake or BMI check-in.
 class MeasurementEntry {
   const MeasurementEntry({
     required this.recordedAt,

@@ -1951,13 +1951,13 @@ void main() {
       );
       await tester.tap(checkIn);
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'BMI check-in'), findsOneWidget);
-      expect(
-        find.textContaining('Confirm or update your height'),
-        findsOneWidget,
-      );
-      await tester.pageBack();
+      final dialog = find.widgetWithText(AlertDialog, 'BMI check-in');
+      expect(dialog, findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Weight (kg)'), findsOneWidget);
+      expect(find.text('Height (cm)'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
 
       final entry = find.widgetWithText(ListTile, 'Weight · 68.4 kg');
       await tester.scrollUntilVisible(entry, 200);
