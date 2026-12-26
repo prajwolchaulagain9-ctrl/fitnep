@@ -92,7 +92,7 @@ class _DashboardState extends ConsumerState<FollowUpDashboard> {
       padding: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadius.followUpPanel,
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
+        side: fitCardBorder(context),
       ),
       child: Column(
         children: [

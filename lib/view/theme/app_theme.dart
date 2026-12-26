@@ -58,6 +58,9 @@ class AppColors {
   static const darkOutline = Color(0xFF7C8682);
   static const divider = Color(0xFFDADDCF);
   static const darkDivider = Color(0xFF2F3533);
+
+  /// The edge of a card in dark mode, a little clearer than [darkDivider].
+  static const darkCardBorder = Color(0xFF363D3A);
   static const textPrimary = Color(0xFF242A20);
   static const textSecondary = Color(0xFF565F52);
   static const darkTextPrimary = Color(0xFFE6EAE8);
@@ -352,7 +355,9 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.card,
-          side: BorderSide(color: scheme.outlineVariant),
+          side: BorderSide(
+            color: isLight ? scheme.outlineVariant : AppColors.darkCardBorder,
+          ),
         ),
       ),
       textSelectionTheme: TextSelectionThemeData(

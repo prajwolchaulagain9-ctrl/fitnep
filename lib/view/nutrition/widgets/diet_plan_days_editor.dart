@@ -968,9 +968,10 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: AppRadius.large,
-        border: Border.all(
-          color: empty ? colors.outline : colors.outlineVariant,
-          width: empty ? 1.5 : 1,
+        border: Border.fromBorderSide(
+          empty
+              ? BorderSide(color: colors.outline, width: 1.5)
+              : fitCardBorder(context),
         ),
       ),
       child: Column(

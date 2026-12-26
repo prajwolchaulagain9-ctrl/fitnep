@@ -2,6 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../view/theme/app_tokens.dart';
 
+/// The themed card border, for a card that needs its own shape.
+BorderSide fitCardBorder(BuildContext context) {
+  final theme = Theme.of(context);
+  return switch (theme.cardTheme.shape) {
+    OutlinedBorder(:final side) => side,
+    _ => BorderSide(color: theme.colorScheme.outlineVariant),
+  };
+}
+
 /// The standard FitNEP content card: rounded, softly outlined and optionally
 /// tappable. It follows the app's [CardThemeData], so light and dark mode and
 /// future theme changes apply automatically.

@@ -127,7 +127,12 @@ void main() {
       final c = theme.colorScheme;
       final cardShape = theme.cardTheme.shape! as RoundedRectangleBorder;
       expect(cardShape.borderRadius, AppRadius.card);
-      expect(cardShape.side.color, c.outlineVariant);
+      expect(
+        cardShape.side.color,
+        theme.brightness == Brightness.dark
+            ? const Color(0xFF363D3A)
+            : c.outlineVariant,
+      );
       expect(
         contrast(cardShape.side.color, theme.cardTheme.color!),
         lessThan(1.5),
