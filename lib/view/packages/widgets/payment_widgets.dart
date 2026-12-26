@@ -77,7 +77,12 @@ class MembershipCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final status = member.status;
+    // Dark mode: the active membership is on the featured surface.
+    final featured =
+        status == MembershipStatus.active &&
+        theme.brightness == Brightness.dark;
     return FitCard(
+      color: featured ? theme.colorScheme.surfaceContainerHigh : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
