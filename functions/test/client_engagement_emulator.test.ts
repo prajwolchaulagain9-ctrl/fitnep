@@ -429,6 +429,97 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     assert.equal((await db.doc("client_engagement/client/badges/hydration_hero").get()).get("status"), "reversed");
   });
 
+  it("takes Comeback Champion back on a same-day undo, restores the last tracked date and can earn it again", async context => {
+    await at(context, nepal(-4, "12:00:00"), () => water(250, "start").expect(201));
+    const head = async () => (await db.doc("client_engagement/client").get()).get("last_tracked_date");
+    const stored = async () => (await db.doc("client_engagement/client/badges/comeback_champion").get()).data()!;
+    const entry = (await water(250, "comeback").expect(201)).body.data.entry.id;
+    assert.deepEqual([(await badge("comeback_champion")).earned_on, await head()], [today, today]);
+    // The stored record holds dates and identifiers only.
+    const first = await stored();
+    assert.deepEqual(Object.keys(first).sort(), ["badge", "client_id", "earned_at", "earned_on", "status"]);
+    assert.deepEqual([first.badge, first.client_id, first.earned_on, first.status],
+      ["comeback_champion", "client", today, "earned"]);
+    assert.ok(first.earned_at instanceof Timestamp);
+
+    await undo(entry).expect(200);
+    // The same undo arriving twice changes nothing more.
+    await undo(entry).expect(200);
+    assert.deepEqual(await badge("comeback_champion"),
+      { id: "comeback_champion", available: true, earned: false, earned_on: null });
+    assert.equal(await head(), dateAt(-4));
+    const reversed = await stored();
+    assert.deepEqual([reversed.status, reversed.earned_on], ["reversed", today]);
+    assert.ok(reversed.reversed_at instanceof Timestamp);
+
+    await water(250, "comeback-again").expect(201);
+    assert.equal((await badge("comeback_champion")).earned_on, today);
+    assert.equal((await stored()).status, "earned");
+    const audits = (await db.collection("audit_events")
+      .where("target_id", "==", "client/achievements/comeback_champion").get()).docs.map(event => event.data());
+    assert.deepEqual(audits.map(event => event.action).sort(),
+      ["achievement.awarded", "achievement.awarded", "achievement.reversed"]);
+    for (const event of audits) {
+      assert.deepEqual([event.actor_id, event.client_id, event.outcome], ["client", "client", "succeeded"]);
+      assert.ok(!Object.keys(event).some(key => /amount|total|_ml|water/.test(key)), JSON.stringify(Object.keys(event)));
+    }
+  });
+
+  it("keeps Meal Champion and its first date through undone water, a larger plan and later days", async context => {
+    tenDaysAgo(context);
+    await seedOnboarding(nepal(-3, "08:00:00"));
+    await publish(1, nepal(-2, "08:00:00"), ["Breakfast", "Dinner"]);
+    const entry = (await water(250, "w").expect(201)).body.data.entry.id;
+    await meal(0).expect(200);
+    assert.equal((await badge("meal_champion")).earned, false);
+    await meal(1, 1, "skipped").expect(200);
+    const earned = { id: "meal_champion", available: true, earned: true, earned_on: today };
+    assert.deepEqual(await badge("meal_champion"), earned);
+    await undo(entry).expect(200);
+    assert.equal((await engagement()).streak.current_days, 0);
+    assert.deepEqual(await badge("meal_champion"), earned);
+    await publish(2, Date.now() - 500, ["Breakfast", "Dinner", "Snack"]);
+    assert.deepEqual(await badge("meal_champion"), earned);
+    // Completing another day neither moves the date nor adds a second record.
+    const next = await at(context, nepal(1, "20:00:00"), async () => {
+      for (const index of [0, 1, 2]) await meal(index, 2, "followed", dateAt(1)).expect(200);
+      return engagement();
+    });
+    assert.equal(next.goals.meals.percent, 100);
+    assert.equal(next.badges.find((given: { id: string }) => given.id === "meal_champion").earned_on, today);
+    assert.equal((await db.collection("audit_events")
+      .where("target_id", "==", "client/achievements/meal_champion").get()).size, 1);
+  });
+
+  it("awards Meal Champion on the next read when a revised plan leaves every meal recorded", async () => {
+    await seedOnboarding(nepal(-3, "08:00:00"));
+    await publish(1, nepal(-2, "08:00:00"), ["Breakfast", "Lunch", "Dinner"]);
+    await meal(0).expect(200);
+    await meal(1).expect(200);
+    assert.equal((await badge("meal_champion")).earned, false);
+    await publish(2, Date.now() - 500, ["Breakfast", "Lunch"]);
+    // Two reads at once still save one badge.
+    const reads = await Promise.all([engagement(), engagement()]);
+    for (const read of reads) {
+      assert.equal(read.badges.find((given: { id: string }) => given.id === "meal_champion").earned_on, today);
+    }
+    assert.equal((await db.collection("audit_events").where("action", "==", "achievement.awarded").get()).size, 1);
+  });
+
+  it("changes no badge for a refused undo or a repeated addition", async () => {
+    await activeTarget(500);
+    const first = (await water(500, "first").expect(201)).body.data.entry.id;
+    await water(250, "second").expect(201);
+    await undo(first).expect(409);
+    await water(500, "first").expect(200);
+    assert.equal((await badge("hydration_hero")).earned_on, today);
+    // Undoing the newer entry leaves the target reached.
+    await undo((await tracker()).latest_entry_id).expect(200);
+    assert.equal((await badge("hydration_hero")).earned_on, today);
+    assert.equal((await db.collection("audit_events")
+      .where("target_id", "==", "client/achievements/hydration_hero").get()).size, 1);
+  });
+
   it("stops at 100 entries a day", async () => {
     const batch = db.batch();
     for (let index = 0; index < 100; index++) {

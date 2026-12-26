@@ -4,7 +4,9 @@ import { Timestamp } from "firebase-admin/firestore";
 
 import { AccountInputError } from "../src/account_service";
 import { hasPermission } from "../src/authorization_policy";
-import { badgeIds, DayFacts, engagementView, EngagementState, evaluateDay } from "../src/client_engagement";
+import {
+  badgeIds, comebackMissedDays, DayFacts, engagementView, EngagementState, evaluateDay, streakBadgeDays,
+} from "../src/client_engagement";
 import { userRoles } from "../src/domain";
 import { endpointAccess } from "../src/endpoint_access";
 import { waterTotalUntil } from "../src/water_day";
@@ -80,6 +82,83 @@ it("awards once, and only a same-day undo takes a badge back", () => {
   // A reversed badge can be earned again.
   const reversed = state({ badges: { hydration_hero: { status: "reversed", earned_on: today } } });
   assert.deepEqual(evaluateDay(reversed, facts(1, 0, 2500, personal)).awarded, ["hydration_hero"]);
+});
+
+it("keeps the five badges, their order and their limits", () => {
+  assert.deepEqual([...badgeIds],
+    ["hydration_hero", "meal_champion", "consistency_star", "comeback_champion", "workout_warrior"]);
+  assert.deepEqual([streakBadgeDays, comebackMissedDays], [7, 3]);
+  // The best possible day still never earns Workout Warrior.
+  const best = evaluateDay(state({ yesterdayStreak: 30 }), facts(4, 4, 9000, personal));
+  assert.deepEqual(best.awarded, ["hydration_hero", "meal_champion", "consistency_star"]);
+  // One change can earn several badges; Comeback Champion counts across a new year.
+  const newYear = (lastTrackedDate: string) =>
+    evaluateDay(state({ today: "2027-01-02", lastTrackedDate }), facts(2, 2, 2500, personal)).awarded;
+  assert.deepEqual(newYear("2026-12-29"), ["hydration_hero", "meal_champion", "comeback_champion"]);
+  assert.deepEqual(newYear("2026-12-30"), ["hydration_hero", "meal_champion"]);
+});
+
+it("never awards an earned badge again or moves its date", () => {
+  const earned_on = "2026-11-30";
+  const badges = Object.fromEntries(badgeIds.map(id => [id, { status: "earned", earned_on }])) as EngagementState["badges"];
+  for (const held of [state({ badges, yesterdayStreak: 13 }), state({ badges, lastTrackedDate: "2026-12-10" })]) {
+    const given = facts(3, 3, 3000, personal);
+    const outcome = evaluateDay(held, given);
+    assert.deepEqual([outcome.awarded, outcome.reversed], [[], []]);
+    for (const badge of engagementView(held, [], given, outcome).badges) {
+      assert.deepEqual([badge.earned, badge.earned_on], [true, earned_on], badge.id);
+    }
+  }
+});
+
+it("takes back Consistency Star and Comeback Champion only when undoing leaves no water", () => {
+  const cases = [
+    { id: "consistency_star", yesterdayStreak: 6, previous: "2026-12-25" },
+    { id: "comeback_champion", yesterdayStreak: 0, previous: "2026-12-22" },
+  ] as const;
+  for (const { id, yesterdayStreak, previous } of cases) {
+    const held = (earned_on: string) => state({ yesterdayStreak, lastTrackedDate: today,
+      day: { tracked: true, meals_complete: true, streak: yesterdayStreak + 1, previous_tracked_date: previous },
+      badges: { [id]: { status: "earned", earned_on } } });
+    assert.deepEqual(evaluateDay(held(today), facts(0, 0, 250), true).reversed, [], id);
+    assert.deepEqual(evaluateDay(held(today), facts(0, 0, 0)).reversed, [], id);
+    assert.deepEqual(evaluateDay(held("2026-12-20"), facts(0, 0, 0), true).reversed, [], id);
+    const undone = evaluateDay(held(today), facts(0, 0, 0), true);
+    assert.deepEqual([undone.reversed, undone.tracked, undone.lastTrackedDate], [[id], false, previous], id);
+    // Water added again the same day earns it again.
+    const again = state({ yesterdayStreak, lastTrackedDate: undone.lastTrackedDate, day: undone,
+      badges: { [id]: { status: "reversed", earned_on: today } } });
+    assert.deepEqual(evaluateDay(again, facts(0, 0, 250)).awarded, [id]);
+  }
+  // One undo can take back more than one badge, never the meals badge.
+  const all = state({ yesterdayStreak: 6, badges: Object.fromEntries(
+    ["hydration_hero", "meal_champion", "consistency_star"].map(id => [id, { status: "earned", earned_on: today }])) });
+  assert.deepEqual(evaluateDay(all, facts(2, 2, 0, personal), true).reversed, ["hydration_hero", "consistency_star"]);
+});
+
+it("shows earned dates, hides reversed badges and keeps the week as it was stored", () => {
+  const stored = (tracked: boolean) => ({ tracked, meals_complete: true, streak: 1, previous_tracked_date: null });
+  const days = [{ date: "2026-12-24", stored: stored(true) }, { date: "2026-12-25", stored: null },
+    { date: today, stored: stored(false) }];
+  const held = state({ badges: { meal_champion: { status: "earned", earned_on: "2026-12-01" },
+    consistency_star: { status: "reversed", earned_on: today } } });
+  const given = facts(3, 1, 2500, personal);
+  const view = engagementView(held, days, given, evaluateDay(held, given));
+  assert.deepEqual(view.badges, [
+    { id: "hydration_hero", available: true, earned: true, earned_on: today },
+    { id: "meal_champion", available: true, earned: true, earned_on: "2026-12-01" },
+    { id: "consistency_star", available: true, earned: false, earned_on: null },
+    { id: "comeback_champion", available: true, earned: false, earned_on: null },
+    { id: "workout_warrior", available: false, earned: false, earned_on: null },
+  ]);
+  // Yesterday was missed and today is unfinished.
+  assert.deepEqual(view.streak, { current_days: 0, days: [
+    { date: "2026-12-24", today: false, tracked: true }, { date: "2026-12-25", today: false, tracked: false },
+    { date: today, today: true, tracked: false }] });
+  // Today comes from the current figures, not from what was stored earlier.
+  const done = facts(3, 3, 250);
+  const finished = engagementView(held, days, done, evaluateDay(held, done)).streak;
+  assert.deepEqual([finished.current_days, finished.days.at(-1)!.tracked], [1, true]);
 });
 
 it("shows goals without an unassigned workout and never rounds up to 100%", () => {
