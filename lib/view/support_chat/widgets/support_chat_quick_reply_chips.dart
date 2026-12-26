@@ -114,21 +114,29 @@ class _PromptChips extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    crossAxisAlignment: WrapCrossAlignment.center,
-    spacing: AppSpacing.sm,
-    children: [
-      for (final prompt in prompts)
-        ActionChip(
-          tooltip: 'Insert ${prompt.title}',
-          label: Text(
-            prompt.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Dark mode: the chip theme's quieter grey is hard to read here.
+    final labelStyle = theme.brightness == Brightness.dark
+        ? TextStyle(color: theme.colorScheme.onSurface)
+        : null;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      children: [
+        for (final prompt in prompts)
+          ActionChip(
+            tooltip: 'Insert ${prompt.title}',
+            label: Text(
+              prompt.title,
+              style: labelStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onPressed: onInsert == null ? null : () => onInsert!(prompt.text),
           ),
-          onPressed: onInsert == null ? null : () => onInsert!(prompt.text),
-        ),
-      ?trailing,
-    ],
-  );
+        ?trailing,
+      ],
+    );
+  }
 }

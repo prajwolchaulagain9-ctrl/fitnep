@@ -5,10 +5,26 @@ import 'package:flutter/semantics.dart';
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
+/// The surface of a quote or file inside a message. In dark mode it is the
+/// page background in the person's own blue bubble, where the featured surface
+/// would blend in.
+Color supportChatPanelColor(BuildContext context, {required bool inOwnBubble}) {
+  final theme = Theme.of(context);
+  return inOwnBubble && theme.brightness == Brightness.dark
+      ? theme.colorScheme.surface
+      : theme.colorScheme.surfaceContainerHigh;
+}
+
 class SupportChatQuote extends StatelessWidget {
-  const SupportChatQuote({required this.quote, this.onClear, super.key});
+  const SupportChatQuote({
+    required this.quote,
+    this.inOwnBubble = false,
+    this.onClear,
+    super.key,
+  });
 
   final SupportChatReplyQuote quote;
+  final bool inOwnBubble;
   final VoidCallback? onClear;
 
   @override
@@ -19,7 +35,7 @@ class SupportChatQuote extends StatelessWidget {
       borderRadius: AppRadius.small,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.surfaceContainerHigh,
+          color: supportChatPanelColor(context, inOwnBubble: inOwnBubble),
           border: BorderDirectional(
             start: BorderSide(
               color: colors.primary,

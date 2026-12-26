@@ -1114,7 +1114,8 @@ class _SendingMessage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: AppSpacing.xxs,
         children: [
-          if (replyTo case final quote?) SupportChatQuote(quote: quote),
+          if (replyTo case final quote?)
+            SupportChatQuote(quote: quote, inOwnBubble: true),
           _MessageText(
             text: text,
             color: foreground,
@@ -1361,7 +1362,8 @@ class _Bubble extends StatelessWidget {
                 color: own ? colors.tertiary : colors.secondary,
               ),
             ),
-          if (message.replyTo case final quote?) SupportChatQuote(quote: quote),
+          if (message.replyTo case final quote?)
+            SupportChatQuote(quote: quote, inOwnBubble: own),
           if (text != null)
             _MessageText(
               text: text,
@@ -1391,6 +1393,7 @@ class _Bubble extends StatelessWidget {
             else
               SupportChatFileCard(
                 attachment: attachment,
+                inOwnBubble: own,
                 onOpen: () => onOpenAttachment(message.id, attachment),
               ),
           if (message.photoRecordId case final recordId?)

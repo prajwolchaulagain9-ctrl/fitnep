@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../../model/support_chat/support_chat_message.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'support_chat_reply.dart';
 
 IconData supportChatAttachmentIcon(SupportChatAttachment attachment) =>
     switch (attachment.contentType) {
@@ -22,16 +23,17 @@ class SupportChatFileCard extends StatelessWidget {
   const SupportChatFileCard({
     required this.attachment,
     required this.onOpen,
+    this.inOwnBubble = false,
     super.key,
   });
 
   final SupportChatAttachment attachment;
   final VoidCallback onOpen;
+  final bool inOwnBubble;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final bytes = attachment.sizeBytes;
     final format = NumberFormat('0.#');
     final size = switch (bytes) {
@@ -40,7 +42,7 @@ class SupportChatFileCard extends StatelessWidget {
       _ => '${format.format(bytes / (1024 * 1024))} MiB',
     };
     return Material(
-      color: colors.surfaceContainerHigh,
+      color: supportChatPanelColor(context, inOwnBubble: inOwnBubble),
       borderRadius: AppRadius.medium,
       clipBehavior: Clip.antiAlias,
       child: InkWell(

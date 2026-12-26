@@ -110,6 +110,21 @@ class _SupportChatVoicePlayerState extends State<SupportChatVoicePlayer> {
   String _time(Duration duration) =>
       '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
 
+  /// Sage green in dark mode, where purple marks a category. Null for a disabled
+  /// button keeps the standard disabled colours, as while loading.
+  ButtonStyle? _buttonStyle(BuildContext context) {
+    if (Theme.of(context).brightness == Brightness.light) return null;
+    final sage = fitToneColors(context, FitTone.brand);
+    WidgetStateProperty<Color?> enabled(Color color) =>
+        WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? null : color,
+        );
+    return ButtonStyle(
+      backgroundColor: enabled(sage.background),
+      foregroundColor: enabled(sage.foreground),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final progress = _duration.inMilliseconds == 0
@@ -126,6 +141,7 @@ class _SupportChatVoicePlayerState extends State<SupportChatVoicePlayer> {
               spacing: AppSpacing.md,
               children: [
                 IconButton.filledTonal(
+                  style: _buttonStyle(context),
                   onPressed: _loading ? null : _toggle,
                   tooltip: _playing ? 'Pause recording' : 'Play recording',
                   icon: Icon(
