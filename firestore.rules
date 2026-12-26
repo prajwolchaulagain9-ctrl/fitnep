@@ -131,6 +131,14 @@ service cloud.firestore {
     match /client_water_intake/{document=**} {
       allow read, write: if false;
     }
+    // Water targets (set by the assigned dietitian), daily tracking, streaks
+    // and badges are written only by the API, never by any app.
+    match /client_water_targets/{document=**} {
+      allow read, write: if false;
+    }
+    match /client_engagement/{document=**} {
+      allow read, write: if false;
+    }
     // Support Chat messages are immutable once sent. Direct client SDK
     // access is denied; all reads and writes go through the authenticated
     // REST API which enforces append-only semantics.

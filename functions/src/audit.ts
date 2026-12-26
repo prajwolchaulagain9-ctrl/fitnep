@@ -33,6 +33,8 @@ export const auditActions = [
   "attendance.checked_in", "attendance.checked_out", "attendance.checkout_resolved",
   "attendance.extra_hours_approved", "attendance.extra_hours_rejected",
   "attendance_exception.created", "attendance_exception.revoked",
+  // Water tracking and badges: identifiers only, never amounts.
+  "water_target.updated", "water_intake.undone", "achievement.awarded", "achievement.reversed",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
