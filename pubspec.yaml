@@ -70,6 +70,9 @@ flutter:
     - lib/view/assets/images/training.webp
     - lib/view/assets/images/nutrition.webp
     - lib/view/assets/fonts/Inter-LICENSE.txt
+    - assets/images/dietitians/pratik_ojha.jpg
+    - assets/images/dietitians/anjana_gautam.jpg
+    - assets/images/dietitians/karuna_baruwal.jpg
   fonts:
     - family: Inter
       fonts:
