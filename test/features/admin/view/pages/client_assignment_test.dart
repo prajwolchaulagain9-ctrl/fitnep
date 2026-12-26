@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../../support/admin_local_datasource.dart';
+import '../../../../support/theme_colors.dart';
 
 import 'package:fitnep/repo/admin/client_assignment_repository.dart';
 import 'package:fitnep/model/admin/client_entity.dart';
@@ -8,6 +9,7 @@ import 'package:fitnep/model/admin/staff_account_entity.dart';
 import 'package:fitnep/viewmodel/admin/client_profile_controller.dart';
 import 'package:fitnep/viewmodel/admin/client_list_controller.dart';
 import 'package:fitnep/view/admin/pages/client_profile_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,9 +44,10 @@ void main() {
     expect(counts, {'dietitian-1': 4, 'dietitian-2': 1});
   });
 
-  for (final (clientId, isActive) in [
-    ('client_001', true),
-    ('client_005', false),
+  // The selected row is blue in light mode and sage green in dark mode.
+  for (final (clientId, isActive, theme, selectedRow) in [
+    ('client_001', true, AppTheme.light, const Color(0xFFE8F0F6)),
+    ('client_005', false, AppTheme.dark, const Color(0xFF263D32)),
   ]) {
     testWidgets(
       "Given a narrow screen without a package, when the admin assigns $clientId, then the assignment succeeds",
@@ -80,7 +83,10 @@ void main() {
                 ],
               ),
             ],
-            child: MaterialApp(home: ClientProfilePage(clientId: clientId)),
+            child: MaterialApp(
+              theme: theme,
+              home: ClientProfilePage(clientId: clientId),
+            ),
           ),
         );
         await tester.pump(const Duration(seconds: 1));
@@ -104,6 +110,11 @@ void main() {
         await tester.tap(button);
         await tester.pumpAndSettle();
         expect(find.text('7 active clients'), findsOneWidget);
+        final option = find.widgetWithText(
+          ListTile,
+          'Dr. Alexandrina Long Dietitian Name',
+        );
+        expect(rowFill(tester, option), Colors.transparent);
         await tester.tap(find.text('Dr. Alexandrina Long Dietitian Name'));
         await tester.pumpAndSettle();
 
@@ -137,6 +148,11 @@ void main() {
         await tester.tap(changeDietitian);
         await tester.pumpAndSettle();
         expect(find.text('8 active clients'), findsOneWidget);
+        expect(rowFill(tester, option.last), selectedRow);
+        expect(
+          contrast(theme.listTileTheme.selectedColor!, selectedRow),
+          greaterThanOrEqualTo(4.5),
+        );
       },
     );
   }

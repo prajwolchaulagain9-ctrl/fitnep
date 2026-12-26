@@ -197,7 +197,8 @@ abstract final class AppTheme {
         );
     final background = isLight ? AppColors.background : scheme.surface;
     final cardSurface = isLight ? scheme.surface : scheme.surfaceContainerLow;
-    // Chosen chips and segments. Purple stays a category colour in dark mode.
+    // Chosen chips and segments, and list rows in dark mode, where purple and
+    // blue stay category colours.
     final selectedFill = isLight
         ? scheme.secondaryContainer
         : AppColors.darkSelectedFill;
@@ -240,6 +241,8 @@ abstract final class AppTheme {
       colorScheme: scheme,
       fontFamily: 'Inter',
       scaffoldBackgroundColor: background,
+      // Dropdown menus: the same surface as the other menus in dark mode.
+      canvasColor: isLight ? scheme.surface : scheme.surfaceContainer,
     );
     final text = base.textTheme.apply(
       bodyColor: scheme.onSurface,
@@ -536,12 +539,12 @@ abstract final class AppTheme {
         backgroundColor: cardSurface,
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
         clipBehavior: Clip.antiAlias,
-        dragHandleColor: scheme.outlineVariant,
+        dragHandleColor: isLight ? scheme.outlineVariant : scheme.outline,
       ),
       listTileTheme: ListTileThemeData(
         iconColor: scheme.onSurfaceVariant,
         selectedColor: scheme.primary,
-        selectedTileColor: scheme.tertiaryContainer,
+        selectedTileColor: isLight ? scheme.tertiaryContainer : selectedFill,
         // Smaller than the 16 px title, so a row reads title first.
         subtitleTextStyle: textTheme.bodyMedium?.copyWith(
           fontSize: 14,
