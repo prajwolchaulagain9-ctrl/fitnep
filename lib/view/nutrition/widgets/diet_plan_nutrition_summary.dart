@@ -34,7 +34,12 @@ class DietPlanNutritionSummary extends StatelessWidget {
     final manual = total.manualPortions;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: isDaily ? colors.primaryContainer : colors.surfaceContainerLow,
+        color: isDaily
+            ? colors.primaryContainer
+            // The featured surface in dark mode, where the card has the low one.
+            : theme.brightness == Brightness.dark
+            ? colors.surfaceContainerHigh
+            : colors.surfaceContainerLow,
         borderRadius: AppRadius.medium,
       ),
       child: Padding(
