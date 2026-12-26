@@ -1,0 +1,64 @@
+import 'package:flutter/material.dart';
+
+import '../../../model/dietitians/dietitian_profile.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+
+/// A dietitian's photograph as a rounded square. The picture is only cropped
+/// and scaled evenly, never stretched. If it cannot be shown, the initials
+/// take its place.
+class DietitianPhotoView extends StatelessWidget {
+  const DietitianPhotoView({
+    required this.dietitian,
+    required this.size,
+    super.key,
+  });
+
+  /// On the listing cards.
+  static const double cardSize = 96;
+
+  /// On the profile page.
+  static const double profileSize = 200;
+
+  final DietitianProfile dietitian;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = dietitian.photo;
+    // The same point for the crop and the zoom keeps the square inside the
+    // picture.
+    final focus = Alignment(photo.focusX, photo.focusY);
+    return ClipRRect(
+      borderRadius: AppRadius.large,
+      child: SizedBox.square(
+        dimension: size,
+        child: ColoredBox(
+          color: Theme.of(context).colorScheme.primaryContainer,
+          child: Transform.scale(
+            scale: photo.zoom,
+            alignment: focus,
+            child: Image.asset(
+              photo.asset,
+              fit: BoxFit.cover,
+              alignment: focus,
+              filterQuality: FilterQuality.medium,
+              semanticLabel: 'Photo of ${dietitian.name}',
+              errorBuilder: (_, _, _) => Transform.scale(
+                // Undoes the zoom, which is meant for the picture only.
+                scale: 1 / photo.zoom,
+                alignment: focus,
+                child: Center(
+                  child: FitAvatar(
+                    name: dietitian.name,
+                    initials: dietitian.initials,
+                    size: AppSizes.badgeLarge,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
