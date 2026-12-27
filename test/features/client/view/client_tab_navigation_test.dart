@@ -765,6 +765,41 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Given the Home page, when it is pulled down, then the goals are read again once and updated',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _ClientApi();
+      final container = _container(api);
+      addTearDown(container.dispose);
+      container.read(appRouterProvider).goNamed(AppRoutes.clientHomeName);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: container.read(appRouterProvider),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      int reads() => api._water.requests
+          .where((request) => request.endsWith('/engagement'))
+          .length;
+      expect(reads(), 1);
+      expect(find.text('0% done today'), findsOneWidget);
+
+      api._water.engagement = engagementJson(percent: 55);
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator).first)
+          .onRefresh();
+      await tester.pumpAndSettle();
+      expect(reads(), 2);
+      expect(find.text('55% done today'), findsOneWidget);
+    },
+  );
+
   group('Support Chat tab', () {
     Future<GoRouter> pumpAt(
       WidgetTester tester,

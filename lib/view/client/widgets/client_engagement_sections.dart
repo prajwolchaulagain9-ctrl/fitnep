@@ -12,13 +12,15 @@ import 'nepal_day_refresher.dart';
 
 /// Badges, today's goals and the streak on the client Home, in that order.
 /// Everything shown is the server's answer: while it loads or when it fails
-/// there are no figures at all.
-class ClientEngagementSections extends ConsumerWidget {
+/// there are no figures, except that a failed update keeps today's last ones
+/// and says that they may be old.
+class ClientEngagementSections extends ConsumerStatefulWidget {
   const ClientEngagementSections({required this.clientId, super.key});
 
   final String clientId;
 
   static const errorKey = Key('client_home_engagement_error');
+  static const outdatedKey = Key('client_home_engagement_outdated');
   static Key badgeKey(AchievementBadge badge) =>
       Key('client_home_badge_${badge.id}');
   static const mealsGoalKey = Key('client_home_goal_meals');
@@ -27,27 +29,61 @@ class ClientEngagementSections extends ConsumerWidget {
   static const streakKey = Key('client_home_streak');
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = clientEngagementProvider(clientId);
-    final state = ref.watch(provider);
-    final engagement = state.value;
+  ConsumerState<ClientEngagementSections> createState() =>
+      _ClientEngagementSectionsState();
+}
+
+class _ClientEngagementSectionsState
+    extends ConsumerState<ClientEngagementSections>
+    with AutomaticKeepAliveClientMixin {
+  /// Scrolling down Home and back does not read the goals again.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final state = ref.watch(clientEngagementProvider(widget.clientId));
+    // Figures from before an error are never shown, and yesterday's are not
+    // shown while the new day loads.
+    final engagement =
+        state.hasError ||
+            state.isLoading && state.value?.today != engagementDay(ref)
+        ? null
+        : state.value;
+    void refresh() => refreshClientEngagement(ref, widget.clientId);
     return NepalDayRefresher(
-      onRefresh: () => ref.invalidate(provider),
+      onRefresh: refresh,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: AppSpacing.sm),
           if (state.hasError && !state.isLoading)
             FitCard(
-              key: errorKey,
+              key: ClientEngagementSections.errorKey,
               child: FitInlineError(
                 message: 'Your badges, goals and streak could not be loaded.',
-                onRetry: () => ref.invalidate(provider),
+                onRetry: refresh,
               ),
             )
           else if (engagement == null)
             const FitCard(child: Text('Loading your badges and goals…'))
           else ...[
+            if (engagement.outdated) ...[
+              FitNotice(
+                key: ClientEngagementSections.outdatedKey,
+                tone: FitTone.warning,
+                icon: Icons.cloud_off_outlined,
+                message:
+                    'Not updated. Your badges, goals and streak may be out of '
+                    'date.',
+                action: TextButton(
+                  onPressed: refresh,
+                  child: const Text('Try again'),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             const SectionHeader(title: 'Achievement badges'),
             const SizedBox(height: AppSpacing.md),
             FitCardStrip(

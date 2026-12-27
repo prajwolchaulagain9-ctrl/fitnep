@@ -50,6 +50,7 @@ typedef StreakDay = ({String date, bool today, bool tracked});
 /// `GET /clients/:id/engagement`. Every figure and percentage is the server's.
 class ClientEngagement {
   const ClientEngagement({
+    required this.today,
     required this.hasMeals,
     required this.plannedMeals,
     required this.recordedMeals,
@@ -60,6 +61,7 @@ class ClientEngagement {
     required this.streakDays,
     required this.week,
     required this.badges,
+    this.outdated = false,
   });
 
   factory ClientEngagement.fromJson(Map<String, dynamic> json) {
@@ -69,6 +71,7 @@ class ClientEngagement {
           _ => throw FormatException('Invalid engagement figure: $key.'),
         };
     if (json case {
+      'today': final String today,
       'goals': {
         'meals': final Map<dynamic, dynamic> meals,
         'water': final Map<dynamic, dynamic> water,
@@ -82,6 +85,7 @@ class ClientEngagement {
       }
       final byId = {for (final badge in badges) (badge as Map)['id']: badge};
       return ClientEngagement(
+        today: today,
         hasMeals: meals['active'] == true,
         plannedMeals: count(meals, 'planned'),
         recordedMeals: count(meals, 'recorded'),
@@ -111,6 +115,28 @@ class ClientEngagement {
     }
     throw const FormatException('Invalid engagement summary.');
   }
+
+  /// The same figures after a later read failed.
+  ClientEngagement asOutdated() => ClientEngagement(
+    today: today,
+    hasMeals: hasMeals,
+    plannedMeals: plannedMeals,
+    recordedMeals: recordedMeals,
+    waterMl: waterMl,
+    waterTargetMl: waterTargetMl,
+    hasDietitianTarget: hasDietitianTarget,
+    overallPercent: overallPercent,
+    streakDays: streakDays,
+    week: week,
+    badges: badges,
+    outdated: true,
+  );
+
+  /// The server's Nepal date, `YYYY-MM-DD`, these figures are for.
+  final String today;
+
+  /// The last read failed, so these are the last known figures.
+  final bool outdated;
 
   /// False on a day without planned meals; they then count for nothing.
   final bool hasMeals;

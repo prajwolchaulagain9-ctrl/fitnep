@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fitnep/model/client/client_engagement.dart';
 import 'package:fitnep/model/client/client_meals.dart';
+import 'package:fitnep/model/shared/nepal_time.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/client/widgets/client_engagement_sections.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
@@ -590,6 +591,313 @@ void main() {
       expect(find.text('Daily streak'), findsOneWidget);
     },
   );
+
+  group('Refreshing', () {
+    const read = 'GET clients/client/engagement';
+    int reads(FakeWaterServer server) =>
+        server.requests.where((request) => request == read).length;
+    void resume(WidgetTester tester) => tester.binding
+      ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+      ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final outdated = find.byKey(ClientEngagementSections.outdatedKey);
+    final error = find.byKey(ClientEngagementSections.errorKey);
+    const loading = 'Loading your badges and goals…';
+    Map<String, dynamic> figures(int percent, {String? today}) => {
+      ...engagementJson(
+        percent: percent,
+        streak: 4,
+        earned: {'meal_champion': FakeWaterServer.nepalDate()},
+      ),
+      'today': ?today,
+    };
+
+    testWidgets(
+      'Given Home, when the client scrolls far down and back, then the goals are not read again',
+      (tester) async {
+        final server = FakeWaterServer()..engagement = figures(40);
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authorizationRepositoryProvider.overrideWithValue(server),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              home: Scaffold(
+                body: ListView(
+                  children: [
+                    const ClientEngagementSections(clientId: 'client'),
+                    for (var i = 0; i < 20; i++) const SizedBox(height: 300),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        position.jumpTo(4000);
+        await tester.pumpAndSettle();
+        expect(find.text('40% done today').hitTestable(), findsNothing);
+        position.jumpTo(0);
+        await tester.pump();
+        expect(find.text('40% done today'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(reads(server), 1);
+      },
+    );
+
+    testWidgets(
+      'Given loaded goals, when an update fails, then today’s figures stay with a notice until Try again works',
+      (tester) async {
+        final server = FakeWaterServer()..engagement = figures(40);
+        await open(tester, server);
+        expect(outdated, findsNothing);
+        for (final failure in [
+          FakeWaterServer.failure(),
+          FakeWaterServer.failure(503),
+        ]) {
+          server.nextError = failure;
+          resume(tester);
+          await tester.pumpAndSettle();
+          expect(outdated, findsOneWidget);
+          expect(error, findsNothing);
+          expect(find.text('40% done today'), findsOneWidget);
+          expect(find.text('4 days'), findsOneWidget);
+          expect(
+            inside(
+              ClientEngagementSections.badgeKey(AchievementBadge.mealChampion),
+              'Earned',
+            ),
+            findsOneWidget,
+          );
+        }
+        server.engagement = figures(70);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        expect(outdated, findsNothing);
+        expect(find.text('70% done today'), findsOneWidget);
+        expect(reads(server), 4);
+      },
+    );
+
+    testWidgets(
+      'Given an update on its way, when the app is resumed and Try again is tapped, then they share one request',
+      (tester) async {
+        final server = FakeWaterServer()..engagement = figures(40);
+        await open(tester, server);
+        server.nextError = FakeWaterServer.failure();
+        resume(tester);
+        await tester.pumpAndSettle();
+        expect(reads(server), 2);
+
+        server.gate = Completer();
+        resume(tester);
+        await tester.pump();
+        resume(tester);
+        await tester.tap(find.text('Try again'));
+        await tester.pump();
+        // The figures stay on screen meanwhile.
+        expect(find.text('40% done today'), findsOneWidget);
+        server.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(reads(server), 3);
+        expect(outdated, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Given an update on its way, when water is saved, then the goals are read again and the older answer is dropped',
+      (tester) async {
+        final server = FakeWaterServer();
+        await open(tester, server);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(ClientEngagementSections)),
+        );
+        scope.listen(waterTrackerProvider('client'), (_, _) {});
+        await tester.pumpAndSettle();
+        final late = server.gate = Completer();
+        resume(tester);
+        await tester.pump();
+        server.gate = null;
+        await scope.read(waterTrackerProvider('client').notifier).add(500);
+        await tester.pumpAndSettle();
+        expect(find.text('500 ml of 2 L (default target)'), findsOneWidget);
+        expect(reads(server), 3);
+
+        // The older read ends in lost access: it no longer matters.
+        server.nextError = FakeWaterServer.failure(403);
+        late.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('500 ml of 2 L (default target)'), findsOneWidget);
+        server.nextError = FakeWaterServer.failure();
+        resume(tester);
+        await tester.pumpAndSettle();
+        expect(outdated, findsOneWidget);
+        expect(find.text('500 ml of 2 L (default target)'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Given access lost in an older read, when the newer read finds no connection, then no figures come back',
+      (tester) async {
+        final server = FakeWaterServer()..engagement = figures(40);
+        await open(tester, server);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(ClientEngagementSections)),
+        );
+        final older = server.gate = Completer();
+        resume(tester);
+        await tester.pump();
+        final newer = server.gate = Completer();
+        scope.invalidate(clientEngagementProvider('client'));
+        await tester.pump();
+        expect(reads(server), 3);
+        server.nextError = FakeWaterServer.failure(403);
+        older.complete();
+        await tester.pump();
+        server.nextError = FakeWaterServer.failure();
+        newer.complete();
+        await tester.pumpAndSettle();
+        expect(error, findsOneWidget);
+        expect(find.textContaining('%'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Given lost access, when later updates fail too, then no figure comes back until the server answers',
+      (tester) async {
+        for (final status in [401, 403]) {
+          final server = FakeWaterServer()..engagement = figures(40);
+          await open(tester, server);
+          server.nextError = FakeWaterServer.failure(status);
+          resume(tester);
+          await tester.pumpAndSettle();
+          void hidden() {
+            expect(find.textContaining('%'), findsNothing);
+            expect(find.text('Daily streak'), findsNothing);
+            expect(find.text('Achievement badges'), findsNothing);
+          }
+
+          expect(error, findsOneWidget);
+          hidden();
+          server
+            ..nextError = FakeWaterServer.failure()
+            ..gate = Completer();
+          await tester.tap(find.text('Try again'));
+          await tester.pump();
+          await tester.pump();
+          expect(find.text(loading), findsOneWidget);
+          hidden();
+          server.gate!.complete();
+          server.gate = null;
+          await tester.pumpAndSettle();
+          expect(error, findsOneWidget);
+          hidden();
+          await tester.tap(find.text('Try again'));
+          await tester.pumpAndSettle();
+          expect(find.text('40% done today'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+    );
+
+    testWidgets(
+      'Given yesterday’s goals, when the new day loads slowly and then fails, then yesterday’s figures are hidden',
+      (tester) async {
+        final server = FakeWaterServer()
+          ..engagement = figures(90, today: FakeWaterServer.nepalDate(-1));
+        await open(tester, server);
+        server
+          ..nextError = FakeWaterServer.failure()
+          ..gate = Completer();
+        // Midnight in Nepal comes while Home is open.
+        final now = nepalWallClock(DateTime.now());
+        final midnight = DateTime.utc(now.year, now.month, now.day + 1);
+        await tester.pump(
+          midnight.difference(now) + const Duration(seconds: 6),
+        );
+        await tester.pump();
+        expect(reads(server), 2);
+        expect(find.text(loading), findsOneWidget);
+        expect(find.textContaining('%'), findsNothing);
+        server.gate!.complete();
+        server.gate = null;
+        await tester.pumpAndSettle();
+        expect(error, findsOneWidget);
+        expect(outdated, findsNothing);
+        expect(find.textContaining('%'), findsNothing);
+
+        server.engagement = figures(0);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        expect(find.text('0% done today'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Given a read from before midnight, when the new day starts, then it is not shared',
+      (tester) async {
+        var now = DateTime.now();
+        final server = FakeWaterServer()..gate = Completer();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authorizationRepositoryProvider.overrideWithValue(server),
+              engagementClockProvider.overrideWithValue(() => now),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              home: const Scaffold(
+                body: SingleChildScrollView(
+                  child: ClientEngagementSections(clientId: 'client'),
+                ),
+              ),
+            ),
+          ),
+        );
+        resume(tester);
+        await tester.pump();
+        expect(reads(server), 1);
+        now = now.add(const Duration(days: 1));
+        resume(tester);
+        await tester.pump();
+        expect(reads(server), 2);
+        server.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('0% done today'), findsOneWidget);
+      },
+    );
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'Given a 320 px phone with 2x text in $mode, when an update fails, then the notice fits and is readable',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final server = FakeWaterServer()..engagement = figures(40);
+          await open(
+            tester,
+            server,
+            mode: mode,
+            textScale: 2,
+            size: const Size(320, 2400),
+          );
+          server.nextError = FakeWaterServer.failure();
+          resume(tester);
+          await tester.pumpAndSettle();
+          expect(outdated, findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          semantics.dispose();
+        },
+      );
+    }
+  });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets(

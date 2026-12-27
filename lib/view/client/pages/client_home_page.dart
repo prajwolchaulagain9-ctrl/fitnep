@@ -84,7 +84,7 @@ class ClientHomePage extends ConsumerWidget {
         ref.invalidate(clientOnboardingJourneyProvider(clientId));
         ref.invalidate(clientMeasurementHistoryProvider(clientId));
         ref.invalidate(clientBmiCheckInProvider(clientId));
-        ref.invalidate(clientEngagementProvider(clientId));
+        refreshClientEngagement(ref, clientId);
         _refreshDashboardRecords(ref);
         await Future.wait<Object?>([
           ref.read(clientOnboardingJourneyProvider(clientId).future),
