@@ -1,18 +1,24 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/water_intake.dart';
+import '../../model/shared/nepal_time.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/client/water_intake_repository.dart';
 import '../../repo/packages/package_repository.dart';
 import 'client_engagement.dart';
 
-/// The clock that tells an accidental double tap; overridden in tests.
+/// The clock that tells an accidental double tap and how old the amounts are;
+/// overridden in tests.
 final waterTapClockProvider = Provider<DateTime Function()>(
   (ref) => DateTime.now,
 );
 
 /// Two taps on the same amount closer than this are one tap.
 const waterDoubleTapWindow = Duration(milliseconds: 600);
+
+/// Amounts read or saved within this time are not read again when the tracker
+/// opens.
+const waterFreshFor = Duration(minutes: 1);
 
 /// An amount on its way to the server. Its request ID stays the same when it
 /// is sent again, so it is never added twice.
@@ -83,17 +89,71 @@ class WaterTracker extends AsyncNotifier<WaterTrackerState> {
   int _changes = 0;
   ({int amountMl, DateTime at})? _lastTap;
 
+  /// When the server last confirmed the amounts on screen.
+  DateTime? _confirmedAt;
+
+  /// The read on its way, shared by everyone who asks before it is answered.
+  /// One from before a change is not shared: it may miss that change.
+  ({int changes, Future<bool> done})? _refreshing;
+
   WaterIntakeRepository get _repository =>
       ref.read(waterIntakeRepositoryProvider);
 
   @override
-  Future<WaterTrackerState> build() async => WaterTrackerState(
-    today: await ref.watch(waterIntakeRepositoryProvider).today(clientId),
-  );
+  Future<WaterTrackerState> build() async {
+    // An older refresh must not overwrite this read.
+    _changes++;
+    final today = await ref
+        .watch(waterIntakeRepositoryProvider)
+        .today(clientId);
+    if (ref.mounted) _confirmedAt = _now();
+    return WaterTrackerState(today: today);
+  }
+
+  DateTime _now() => ref.read(waterTapClockProvider)();
+
+  /// Reads the day again when the amounts are old, from another day or could
+  /// not be loaded. For opening the tracker while Home already shows them.
+  Future<bool> refreshIfStale() {
+    final current = state.value;
+    final confirmed = _confirmedAt;
+    final now = _now();
+    final fresh =
+        current != null &&
+        !state.hasError &&
+        !current.outdated &&
+        confirmed != null &&
+        now.difference(confirmed).abs() < waterFreshFor &&
+        nepalWallClock(now).toIso8601String().startsWith(current.today.date);
+    return fresh ? Future.value(true) : refresh();
+  }
 
   /// Reads the day again, for a pull, a return to the app or a new day. The
-  /// amounts stay on screen; false means they could not be updated.
-  Future<bool> refresh() async {
+  /// amounts stay on screen; false means they could not be updated. Calls made
+  /// while one is running share it.
+  Future<bool> refresh() {
+    final running = _refreshing;
+    if (running != null && running.changes == _changes) return running.done;
+    late final ({int changes, Future<bool> done}) started;
+    started = (
+      changes: _changes,
+      done: _read().whenComplete(() {
+        if (identical(_refreshing, started)) _refreshing = null;
+      }),
+    );
+    return (_refreshing = started).done;
+  }
+
+  Future<bool> _read() async {
+    if (state.isLoading) {
+      // The first load, or Try again after a failed one.
+      try {
+        await future;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
     final before = state.value;
     if (before == null) {
       ref.invalidateSelf();
@@ -104,6 +164,7 @@ class WaterTracker extends AsyncNotifier<WaterTrackerState> {
     try {
       final today = await _repository.today(clientId);
       if (!ref.mounted || changes != _changes) return true;
+      _confirmedAt = _now();
       state = AsyncData(
         WaterTrackerState(today: today, unsaved: state.value?.unsaved),
       );
@@ -124,7 +185,7 @@ class WaterTracker extends AsyncNotifier<WaterTrackerState> {
   }
 
   Future<({WaterChangeResult result, Object? error})> add(int amountMl) {
-    final now = ref.read(waterTapClockProvider)();
+    final now = _now();
     final last = _lastTap;
     if (state.value?.canAdd != true ||
         (last != null &&
@@ -149,6 +210,8 @@ class WaterTracker extends AsyncNotifier<WaterTrackerState> {
   Future<void> dropUnsaved() async {
     final current = state.value;
     if (current == null || current.busy) return;
+    // A read from before this may miss it, so it is read once more.
+    _changes++;
     state = AsyncData(
       WaterTrackerState(today: current.today, outdated: current.outdated),
     );
@@ -248,6 +311,7 @@ class WaterTracker extends AsyncNotifier<WaterTrackerState> {
     ];
     final total = entries.fold(0, (sum, entry) => sum + entry.amountMl);
     final known = change.date == before.date && total == change.totalMl;
+    if (known) _confirmedAt = _now();
     state = AsyncData(
       WaterTrackerState(
         today: known ? before.saved(change, entries) : before,

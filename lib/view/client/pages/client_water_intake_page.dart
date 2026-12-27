@@ -41,6 +41,16 @@ class _ClientWaterIntakePageState extends ConsumerState<ClientWaterIntakePage> {
   WaterTracker get _tracker =>
       ref.read(waterTrackerProvider(widget.clientId).notifier);
 
+  @override
+  void initState() {
+    super.initState();
+    // Amounts already loaded for another page show at once and are brought up
+    // to date here. A first load that is still running is shared.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_tracker.refreshIfStale());
+    });
+  }
+
   Future<void> _run(
     Future<({WaterChangeResult result, Object? error})> Function() change, {
     required String done,

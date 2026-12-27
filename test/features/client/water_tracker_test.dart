@@ -318,6 +318,274 @@ void main() {
     },
   );
 
+  group('Refreshing', () {
+    const read = 'GET clients/client/water-intake';
+    final provider = waterTrackerProvider('client');
+    int reads(FakeWaterServer server) =>
+        server.requests.where((request) => request == read).length;
+
+    // The amounts are from today, as on a real phone.
+    setUp(() => clock = DateTime.now());
+
+    /// Loads the tracker the way another page would, and keeps it.
+    Future<(ProviderContainer, WaterTracker)> loaded(
+      FakeWaterServer server,
+    ) async {
+      final scope = container(server);
+      scope.listen(provider, (_, _) {});
+      await scope.read(provider.future);
+      return (scope, scope.read(provider.notifier));
+    }
+
+    /// Water from another phone; the request list is left alone.
+    Future<void> drinkElsewhere(FakeWaterServer server, String id) async {
+      await server.answer('clients/client/water-intake', 'POST', {
+        'amount_ml': 500,
+        'request_id': 'another-phone-$id',
+      });
+      server.requests.removeLast();
+    }
+
+    test('Given a running refresh, when more are asked for, then they share its request and answer', () async {
+      final server = FakeWaterServer();
+      final (scope, tracker) = await loaded(server);
+      await drinkElsewhere(server, 'a');
+      server.gate = Completer();
+      final answers = Future.wait([
+        tracker.refresh(),
+        tracker.refresh(),
+        tracker.refreshIfStale(),
+        tracker.refresh(),
+      ]);
+      server.gate!.complete();
+      server.gate = null;
+      expect(await answers, [true, true, true, true]);
+      expect(reads(server), 2);
+      expect(scope.read(provider).requireValue.today.totalMl, 500);
+
+      // A failure is shared too, and the next call sends a new request.
+      server
+        ..nextError = FakeWaterServer.failure()
+        ..gate = Completer();
+      final failed = Future.wait([tracker.refresh(), tracker.refresh()]);
+      server.gate!.complete();
+      server.gate = null;
+      expect(await failed, [false, false]);
+      expect(reads(server), 3);
+      expect(scope.read(provider).requireValue.outdated, isTrue);
+      expect(await tracker.refresh(), isTrue);
+      expect(reads(server), 4);
+      expect(scope.read(provider).requireValue.outdated, isFalse);
+    });
+
+    test('Given the first load or its retry is running, when a refresh is asked for, then it waits for that answer', () async {
+      final server = FakeWaterServer()..gate = Completer();
+      final scope = container(server);
+      scope.listen(provider, (_, _) {}, onError: (_, _) {});
+      final tracker = scope.read(provider.notifier);
+      final first = Future.wait([tracker.refresh(), tracker.refresh()]);
+      server.nextError = FakeWaterServer.failure(503);
+      server.gate!.complete();
+      server.gate = null;
+      expect(await first, [false, false]);
+      expect(reads(server), 1);
+      expect(scope.read(provider).hasError, isTrue);
+
+      await tracker.refresh();
+      await scope.read(provider.future);
+      expect(reads(server), 2);
+      scope.invalidate(provider);
+      expect(await tracker.refresh(), isTrue);
+      expect(reads(server), 3);
+    });
+
+    test('Given a refresh from before a change, when water is added or undone, then the older answer is dropped and not shared', () async {
+      final server = FakeWaterServer();
+      final (scope, tracker) = await loaded(server);
+      // The read is answered with the day before the change.
+      final late = Completer<void>();
+      server.gate = late;
+      final older = tracker.refresh();
+      server.gate = null;
+      await tracker.add(250);
+      expect(reads(server), 2);
+      await drinkElsewhere(server, 'b');
+      final newer = tracker.refresh();
+      expect(reads(server), 3, reason: 'an older read may miss the change');
+      expect(await newer, isTrue);
+      expect(scope.read(provider).requireValue.shownTotalMl, 750);
+      late.complete();
+      expect(await older, isTrue);
+      expect(scope.read(provider).requireValue.shownTotalMl, 750);
+
+      await tracker.undoLatest();
+      expect(scope.read(provider).requireValue.shownTotalMl, 250);
+      expect(reads(server), 3, reason: 'a saved change needs no read');
+    });
+
+    test('Given loaded amounts, when their age is checked, then only old, outdated or other-day ones are read again', () async {
+      final server = FakeWaterServer();
+      final (scope, tracker) = await loaded(server);
+      await tracker.refreshIfStale();
+      clock = clock.add(waterFreshFor - const Duration(seconds: 1));
+      await tracker.refreshIfStale();
+      expect(reads(server), 1);
+      clock = clock.add(const Duration(seconds: 1));
+      await tracker.refreshIfStale();
+      expect(reads(server), 2);
+      // A saved amount brings the server's totals with it.
+      clock = clock.add(waterFreshFor);
+      await tracker.add(250);
+      await tracker.refreshIfStale();
+      expect(reads(server), 2);
+
+      server.nextError = FakeWaterServer.failure();
+      await tracker.refresh();
+      expect(await tracker.refreshIfStale(), isTrue);
+      expect(reads(server), 4);
+      server.date = FakeWaterServer.nepalDate(-1);
+      await tracker.refresh();
+      await tracker.refreshIfStale();
+      expect(reads(server), 6);
+      expect(scope.read(provider).requireValue.today.totalMl, 250);
+    });
+
+    /// A page that shows the total, with the tracker one tap away.
+    Future<ProviderContainer> openHome(
+      WidgetTester tester,
+      FakeWaterServer server,
+    ) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final scope = container(server);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Consumer(
+              builder: (context, ref, _) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          const ClientWaterIntakePage(clientId: 'client'),
+                    ),
+                  ),
+                  child: Text(
+                    'Home ${ref.watch(provider).value?.shownTotalMl}',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return scope;
+    }
+
+    testWidgets(
+      'Given old amounts on another page, when the tracker opens, then they show at once and are updated with one request',
+      (tester) async {
+        final server = FakeWaterServer();
+        await openHome(tester, server);
+        await drinkElsewhere(server, 'c');
+        clock = clock.add(waterFreshFor);
+        server.gate = Completer();
+        await tester.tap(find.byType(TextButton));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(total(tester), '0 ml');
+        expect(find.text('Loading your water…'), findsNothing);
+        server.gate!.complete();
+        server.gate = null;
+        await tester.pumpAndSettle();
+        expect(total(tester), '500 ml');
+        expect(reads(server), 2);
+
+        // Back and in again right away: nothing is read.
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Home 500'), findsOneWidget);
+        await tester.tap(find.byType(TextButton));
+        await tester.pumpAndSettle();
+        expect(total(tester), '500 ml');
+        expect(reads(server), 2);
+
+        // Adding and undoing still works, and the other page follows.
+        await tester.tap(quick(250));
+        await tester.pumpAndSettle();
+        expect(find.text('250 ml added'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Home 750'), findsOneWidget);
+        expect(reads(server), 2);
+      },
+    );
+
+    testWidgets(
+      'Given no connection or lost access, when the tracker opens with old amounts, then it says so and can be tried again',
+      (tester) async {
+        final server = FakeWaterServer();
+        await openHome(tester, server);
+        clock = clock.add(waterFreshFor);
+        server.nextError = FakeWaterServer.failure();
+        await tester.tap(find.byType(TextButton));
+        await tester.pumpAndSettle();
+        expect(total(tester), '0 ml');
+        expect(find.textContaining('Not updated.'), findsOneWidget);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Not updated.'), findsNothing);
+        expect(reads(server), 3);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        clock = clock.add(waterFreshFor);
+        server.nextError = FakeWaterServer.failure(403);
+        await tester.tap(find.byType(TextButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(ClientWaterIntakePage.totalKey), findsNothing);
+        await tester.tap(find.byKey(const Key('fit_error_retry')));
+        await tester.pumpAndSettle();
+        expect(total(tester), '0 ml');
+        expect(reads(server), 5);
+      },
+    );
+
+    test('Given a first load, when the tracker closes before the answer, then nothing fails and it loads again later', () async {
+      final server = FakeWaterServer();
+      final gate = server.gate = Completer();
+      final scope = container(server);
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        final page = scope.listen(provider, (_, _) {});
+        unawaited(scope.read(provider.notifier).refreshIfStale());
+        page.close();
+        await scope.pump();
+        gate.complete();
+        server.gate = null;
+        await pumpEventQueue();
+      }, (error, _) => errors.add(error));
+      expect(errors, isEmpty);
+      scope.listen(provider, (_, _) {});
+      expect((await scope.read(provider.future)).today.totalMl, 0);
+      expect(reads(server), 2);
+    });
+
+    testWidgets(
+      'Given nothing loaded yet, when the tracker opens, then it loads once',
+      (tester) async {
+        final server = FakeWaterServer();
+        await open(tester, server);
+        expect(reads(server), 1);
+        expect(find.byType(WaterWeekChart), findsOneWidget);
+      },
+    );
+  });
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets(
       'Given a 320 px phone with 2x text in $mode, when the tracker is used, then everything fits and is labelled',
