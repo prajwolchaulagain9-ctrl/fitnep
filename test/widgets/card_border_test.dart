@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 // keeps. In light mode both are the same.
 const _colors = {
   Brightness.light: (card: Color(0xFFDADDCF), other: Color(0xFFDADDCF)),
-  Brightness.dark: (card: Color(0xFF363D3A), other: Color(0xFF2F3533)),
+  Brightness.dark: (card: Color(0xFF313540), other: Color(0xFF2E323A)),
 };
 
 BorderSide _cardSide(WidgetTester tester, Finder card) {

@@ -246,7 +246,7 @@ void _expectSettledOn(
 /// The approved pill and label colours of each mode.
 ({Color fill, Color ink}) _selectedColors(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-    ? (fill: const Color(0xFF263D32), ink: const Color(0xFF82D9AE))
+    ? (fill: const Color(0xFF25302C), ink: const Color(0xFF9BD7B8))
     : (fill: const Color(0xFF52613B), ink: const Color(0xFFF9FAF3));
 
 void main() {

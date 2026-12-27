@@ -104,20 +104,20 @@ void main() {
   test('FitNep palettes keep text and controls readable in both modes', () {
     expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF5F5EC));
     expect(AppTheme.light.colorScheme.primary, const Color(0xFF52613B));
-    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF141615));
-    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF6FCF97));
+    expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF0B0C0F));
+    expect(AppTheme.dark.colorScheme.primary, const Color(0xFF83C9A5));
     expect(
       AppTheme.light.colorScheme.primaryContainer,
       const Color(0xFFE9EDDC),
     );
-    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF263D32));
+    expect(AppTheme.dark.colorScheme.primaryContainer, const Color(0xFF25302C));
     expect(AppTheme.light.cardTheme.color, const Color(0xFFFBFAF5));
-    expect(AppTheme.dark.cardTheme.color, const Color(0xFF1E2120));
+    expect(AppTheme.dark.cardTheme.color, const Color(0xFF17191E));
     expect(
       AppTheme.dark.bottomSheetTheme.backgroundColor,
-      const Color(0xFF1E2120),
+      const Color(0xFF17191E),
     );
-    expect(AppTheme.dark.dialogTheme.backgroundColor, const Color(0xFF1E2120));
+    expect(AppTheme.dark.dialogTheme.backgroundColor, const Color(0xFF17191E));
     double contrast(Color a, Color b) {
       final x = a.computeLuminance(), y = b.computeLuminance();
       return (x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05));
@@ -130,7 +130,7 @@ void main() {
       expect(
         cardShape.side.color,
         theme.brightness == Brightness.dark
-            ? const Color(0xFF363D3A)
+            ? const Color(0xFF313540)
             : c.outlineVariant,
       );
       expect(

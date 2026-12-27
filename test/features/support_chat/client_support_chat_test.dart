@@ -520,7 +520,7 @@ void main() {
         final colors = Theme.of(tester.element(input)).colorScheme;
         expect(
           send.style!.backgroundColor!.resolve({}),
-          mode == ThemeMode.dark ? const Color(0xFF5FB584) : colors.primary,
+          mode == ThemeMode.dark ? const Color(0xFF6FB591) : colors.primary,
         );
 
         await tester.enterText(input, '');

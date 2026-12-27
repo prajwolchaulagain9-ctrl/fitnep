@@ -11,35 +11,37 @@ import 'app_tokens.dart';
 class AppColors {
   AppColors._();
 
-  // Linen & Olive (light) and Neutral Charcoal & Soft Sage (dark). A value
+  // Linen & Olive (light) and Charcoal & Soft Pastels (dark). A value
   // belongs to one mode only, so one mode can change without the other.
   static const primary = Color(0xFF52613B);
   static const onPrimary = Color(0xFFF9FAF3);
-  static const darkPrimary = Color(0xFF6FCF97);
+  static const darkPrimary = Color(0xFF83C9A5);
   static const primaryContainer = Color(0xFFE9EDDC);
   static const darkOnPrimary = Color(0xFF10261A);
 
   /// Filled buttons in dark mode: calmer than [darkPrimary] on a large area.
-  static const darkFilledButton = Color(0xFF5FB584);
+  static const darkFilledButton = Color(0xFF6FB591);
 
-  /// The selected tab, chip or period in dark mode, and tinted brand surfaces.
-  static const darkSelectedFill = Color(0xFF263D32);
-  static const darkSelectedForeground = Color(0xFF82D9AE);
+  /// The selected tab, chip or period in dark mode, and tinted brand surfaces:
+  /// charcoal with a hint of sage.
+  static const darkSelectedFill = Color(0xFF25302C);
+  static const darkSelectedForeground = Color(0xFF9BD7B8);
 
   /// The light green on dark fills in light mode: the action of a snack bar and
   /// the count on the selected tab.
   static const inversePrimary = Color(0xFFB1C5B5);
 
-  /// Accent for large graphics such as rings and charts.
-  static const accent = Color(0xFF6C7F45);
-  static const darkAccent = Color(0xFF6FCF97);
+  /// Accent for large graphics such as rings and charts: blue in light mode,
+  /// so a trend stands apart from the olive buttons.
+  static const accent = chartInfo;
+  static const darkAccent = Color(0xFF83C9A5);
 
   /// Light mode chart segments: the success, info, warning and review colours,
   /// brighter than their text versions. Dark mode uses the text versions.
   static const chartSuccess = Color(0xFF3E8A5E);
-  static const chartInfo = Color(0xFF4B80B0);
+  static const chartInfo = Color(0xFF4A7FCB);
   static const chartWarning = Color(0xFFBF7D1A);
-  static const chartReview = Color(0xFF8468BE);
+  static const chartReview = Color(0xFF8669C9);
 
   // Match the existing light and dark launcher artwork.
   static const logoBackground = Color(0xFFE7EBD7);
@@ -49,49 +51,65 @@ class AppColors {
 
   // Backgrounds and text
   static const background = Color(0xFFF5F5EC);
-  static const darkBackground = Color(0xFF141615);
+  static const darkBackground = Color(0xFF0B0C0F);
   static const surface = Color(0xFFFBFAF5);
-  static const darkCard = Color(0xFF1E2120);
+  static const darkCard = Color(0xFF17191E);
 
   /// Headers, panels inside a card, fields and menus in dark mode.
-  static const darkFeatured = Color(0xFF262B29);
+  static const darkFeatured = Color(0xFF22252C);
 
   /// Field and button outlines in dark mode. [darkDivider] is too faint for a
   /// control.
-  static const darkOutline = Color(0xFF7C8682);
+  static const darkOutline = Color(0xFF848A96);
   static const divider = Color(0xFFDADDCF);
-  static const darkDivider = Color(0xFF2F3533);
+  static const darkDivider = Color(0xFF2E323A);
 
   /// The edge of a card in dark mode, a little clearer than [darkDivider].
-  static const darkCardBorder = Color(0xFF363D3A);
+  static const darkCardBorder = Color(0xFF313540);
   static const textPrimary = Color(0xFF242A20);
   static const textSecondary = Color(0xFF565F52);
-  static const darkTextPrimary = Color(0xFFE6EAE8);
-  static const darkTextSecondary = Color(0xFF9FA8A4);
+  static const darkTextPrimary = Color(0xFFE9EAEE);
+  static const darkTextSecondary = Color(0xFFA6ABB6);
 
   /// Soft top-to-bottom wash used behind headers and hero sections. Dark mode
   /// uses the plain [darkFeatured] surface.
   static const heroGradientStart = primaryContainer;
   static const heroGradientEnd = Color(0xFFF1F2E7);
 
-  // Purple for diet plans and reviews, blue for information.
-  static const darkReview = Color(0xFFBBA9EC);
-  static const darkReviewContainer = Color(0xFF2B2540);
-  static const darkInfo = Color(0xFF8FBCE6);
-  static const darkInfoContainer = Color(0xFF1C2B39);
+  // Purple for diet plans and reviews, blue for information. Light mode puts
+  // a dark shade on a soft pastel of the same colour.
+  static const review = Color(0xFF674D9A);
+  static const reviewContainer = Color(0xFFEBE4FA);
+  static const info = Color(0xFF2F5C94);
+  static const infoContainer = Color(0xFFE0EBFC);
+  static const darkReview = Color(0xFFB9A2ED);
+  static const darkReviewContainer = Color(0xFF272338);
+  static const darkInfo = Color(0xFF91B9F5);
+  static const darkInfoContainer = Color(0xFF1D2634);
+
+  /// Accents for topics without a status, such as products and progress. They
+  /// never carry a meaning of their own.
+  static const pink = Color(0xFF93386A);
+  static const pinkContainer = Color(0xFFFBE5EF);
+  static const cyan = Color(0xFF1F626C);
+  static const cyanContainer = Color(0xFFDCF1F3);
+  static const darkPink = Color(0xFFE9A0C1);
+  static const darkPinkContainer = Color(0xFF33242C);
+  static const darkCyan = Color(0xFF83CDD5);
+  static const darkCyanContainer = Color(0xFF1B2C30);
 
   static const success = Color(0xFF276744);
-  static const darkSuccess = Color(0xFF8ED3A8);
-  static const statusActiveContainer = Color(0xFFE5F1E7);
-  static const darkStatusActiveContainer = Color(0xFF1F3228);
-  static const warning = Color(0xFF80521F);
-  static const darkWarning = Color(0xFFE6B566);
-  static const statusPendingContainer = Color(0xFFF4E7D3);
-  static const darkStatusPendingContainer = Color(0xFF352A18);
+  static const darkSuccess = Color(0xFF83C9A5);
+  static const statusActiveContainer = Color(0xFFDDF0E5);
+  static const darkStatusActiveContainer = Color(0xFF1D2B25);
+  static const warning = Color(0xFF7A5212);
+  static const darkWarning = Color(0xFFEBC875);
+  static const statusPendingContainer = Color(0xFFFAEECB);
+  static const darkStatusPendingContainer = Color(0xFF312A1B);
   static const error = Color(0xFF8E303C);
   static const darkError = Color(0xFFF2A0A6);
   static const statusInactiveContainer = Color(0xFFF9E8E8);
-  static const darkStatusInactiveContainer = Color(0xFF3A2226);
+  static const darkStatusInactiveContainer = Color(0xFF352327);
 }
 
 /// The one FitNep theme, in light and dark mode, for every role and for both
@@ -150,22 +168,20 @@ abstract final class AppTheme {
           onPrimaryContainer: isLight
               ? AppColors.textPrimary
               : AppColors.darkTextPrimary,
-          secondary: isLight ? const Color(0xFF674D9A) : AppColors.darkReview,
+          secondary: isLight ? AppColors.review : AppColors.darkReview,
           onSecondary: isLight ? Colors.white : const Color(0xFF281F3B),
           secondaryContainer: isLight
-              ? const Color(0xFFEEE8F5)
+              ? AppColors.reviewContainer
               : AppColors.darkReviewContainer,
           onSecondaryContainer: isLight
-              ? const Color(0xFF674D9A)
+              ? AppColors.review
               : AppColors.darkReview,
-          tertiary: isLight ? const Color(0xFF365E7F) : AppColors.darkInfo,
+          tertiary: isLight ? AppColors.info : AppColors.darkInfo,
           onTertiary: isLight ? Colors.white : const Color(0xFF14283B),
           tertiaryContainer: isLight
-              ? const Color(0xFFE8F0F6)
+              ? AppColors.infoContainer
               : AppColors.darkInfoContainer,
-          onTertiaryContainer: isLight
-              ? const Color(0xFF365E7F)
-              : AppColors.darkInfo,
+          onTertiaryContainer: isLight ? AppColors.info : AppColors.darkInfo,
           surface: isLight ? AppColors.surface : AppColors.darkBackground,
           onSurface: isLight
               ? AppColors.textPrimary
@@ -573,7 +589,7 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: AppRadius.medium),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
+        color: isLight ? AppColors.chartSuccess : scheme.primary,
         linearTrackColor: scheme.surfaceContainerHighest,
         borderRadius: AppRadius.bar,
       ),

@@ -20,17 +20,17 @@ typedef _Expected = ({
 const Map<Brightness, _Expected> _colors = {
   Brightness.light: (
     menu: Color(0xFFFBFAF5),
-    row: Color(0xFFE8F0F6),
+    row: Color(0xFFE0EBFC),
     rowText: Color(0xFF52613B),
     otherRow: Color(0xFFF5F5EC),
     handle: Color(0xFFDADDCF),
   ),
   Brightness.dark: (
-    menu: Color(0xFF262B29),
-    row: Color(0xFF263D32),
-    rowText: Color(0xFF6FCF97),
-    otherRow: Color(0xFF1E2120),
-    handle: Color(0xFF7C8682),
+    menu: Color(0xFF22252C),
+    row: Color(0xFF25302C),
+    rowText: Color(0xFF83C9A5),
+    otherRow: Color(0xFF17191E),
+    handle: Color(0xFF848A96),
   ),
 };
 

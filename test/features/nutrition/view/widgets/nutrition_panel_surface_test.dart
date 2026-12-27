@@ -44,9 +44,9 @@ const Map<Brightness, _Surfaces> _surfaces = {
     daily: Color(0xFFE9EDDC),
   ),
   Brightness.dark: (
-    card: Color(0xFF1E2120),
-    meal: Color(0xFF262B29),
-    daily: Color(0xFF263D32),
+    card: Color(0xFF17191E),
+    meal: Color(0xFF22252C),
+    daily: Color(0xFF25302C),
   ),
 };
 

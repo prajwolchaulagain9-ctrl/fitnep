@@ -46,8 +46,8 @@ void main() {
 
   // The selected row is blue in light mode and sage green in dark mode.
   for (final (clientId, isActive, theme, selectedRow) in [
-    ('client_001', true, AppTheme.light, const Color(0xFFE8F0F6)),
-    ('client_005', false, AppTheme.dark, const Color(0xFF263D32)),
+    ('client_001', true, AppTheme.light, const Color(0xFFE0EBFC)),
+    ('client_005', false, AppTheme.dark, const Color(0xFF25302C)),
   ]) {
     testWidgets(
       "Given a narrow screen without a package, when the admin assigns $clientId, then the assignment succeeds",

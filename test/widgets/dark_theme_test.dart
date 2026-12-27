@@ -33,26 +33,26 @@ Widget _dark(Widget child) => MaterialApp(
   home: Scaffold(body: child),
 );
 
-const _background = Color(0xFF141615);
-const _card = Color(0xFF1E2120);
-const _featured = Color(0xFF262B29);
-const _border = Color(0xFF2F3533);
-const _text = Color(0xFFE6EAE8);
-const _mutedText = Color(0xFF9FA8A4);
-const _accent = Color(0xFF6FCF97);
-const _filledButton = Color(0xFF5FB584);
+const _background = Color(0xFF0B0C0F);
+const _card = Color(0xFF17191E);
+const _featured = Color(0xFF22252C);
+const _border = Color(0xFF2E323A);
+const _text = Color(0xFFE9EAEE);
+const _mutedText = Color(0xFFA6ABB6);
+const _accent = Color(0xFF83C9A5);
+const _filledButton = Color(0xFF6FB591);
 const _onAccent = Color(0xFF10261A);
-const _outline = Color(0xFF7C8682);
-const _selectedFill = Color(0xFF263D32);
-const _selectedText = Color(0xFF82D9AE);
-const _purple = Color(0xFFBBA9EC);
+const _outline = Color(0xFF848A96);
+const _selectedFill = Color(0xFF25302C);
+const _selectedText = Color(0xFF9BD7B8);
+const _purple = Color(0xFFB9A2ED);
 
 const _tones = {
-  FitTone.info: (Color(0xFF8FBCE6), Color(0xFF1C2B39)),
-  FitTone.review: (_purple, Color(0xFF2B2540)),
-  FitTone.warning: (Color(0xFFE6B566), Color(0xFF352A18)),
-  FitTone.danger: (Color(0xFFF2A0A6), Color(0xFF3A2226)),
-  FitTone.success: (Color(0xFF8ED3A8), Color(0xFF1F3228)),
+  FitTone.info: (Color(0xFF91B9F5), Color(0xFF1D2634)),
+  FitTone.review: (_purple, Color(0xFF272338)),
+  FitTone.warning: (Color(0xFFEBC875), Color(0xFF312A1B)),
+  FitTone.danger: (Color(0xFFF2A0A6), Color(0xFF352327)),
+  FitTone.success: (Color(0xFF83C9A5), Color(0xFF1D2B25)),
   FitTone.brand: (_accent, _selectedFill),
   FitTone.neutral: (_mutedText, _border),
 };

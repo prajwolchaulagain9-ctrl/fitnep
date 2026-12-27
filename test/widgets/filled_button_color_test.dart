@@ -30,10 +30,10 @@ const Map<Brightness, _Expected> _colors = {
     followUpText: Color(0xFFFFFFFF),
   ),
   Brightness.dark: (
-    fill: Color(0xFF5FB584),
+    fill: Color(0xFF6FB591),
     text: Color(0xFF10261A),
-    accent: Color(0xFF6FCF97),
-    followUp: Color(0xFF5FB584),
+    accent: Color(0xFF83C9A5),
+    followUp: Color(0xFF6FB591),
     followUpText: Color(0xFF10261A),
   ),
 };
@@ -129,9 +129,15 @@ void main() {
           theme.colorScheme.error,
         );
 
-        // Text, icons, charts, progress and counts keep the accent.
+        // Text, icons and counts keep the accent, and in dark mode charts and
+        // progress too; light mode has its own pastels for those.
         expect(theme.colorScheme.primary, expected.accent);
-        expect(theme.progressIndicatorTheme.color, expected.accent);
+        expect(
+          theme.progressIndicatorTheme.color,
+          brightness == Brightness.dark
+              ? expected.accent
+              : const Color(0xFF3E8A5E),
+        );
         expect(theme.badgeTheme.backgroundColor, expected.accent);
         expect(theme.listTileTheme.selectedColor, expected.accent);
         final brand = fitToneColors(context, FitTone.brand).foreground;

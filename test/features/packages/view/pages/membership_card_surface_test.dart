@@ -32,11 +32,11 @@ const Map<Brightness, _Expected> _colors = {
     activeTint: AppColors.statusActiveContainer,
   ),
   Brightness.dark: (
-    normal: Color(0xFF1E2120),
-    active: Color(0xFF262B29),
-    border: Color(0xFF363D3A),
-    activeText: Color(0xFF8ED3A8),
-    activeTint: Color(0xFF1F3228),
+    normal: Color(0xFF17191E),
+    active: Color(0xFF22252C),
+    border: Color(0xFF313540),
+    activeText: Color(0xFF83C9A5),
+    activeTint: Color(0xFF1D2B25),
   ),
 };
 
