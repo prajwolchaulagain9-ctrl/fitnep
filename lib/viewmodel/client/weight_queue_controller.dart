@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,11 +17,40 @@ typedef WeightQueueState = ({
   Set<String> sending,
 });
 
+/// How long one server request may take before it counts as a failed attempt.
+const weightSyncTimeout = Duration(seconds: 30);
+
+/// Whether [error] only means the server could not be reached. The weight is
+/// then kept on this device and sent later.
+bool isWeightConnectionFailure(Object error) =>
+    error is TimeoutException ||
+    error is FirebaseException &&
+        const {
+          'network-request-failed',
+          'unavailable',
+          'deadline-exceeded',
+        }.contains(error.code);
+
+/// Whether sending can simply be tried again: no connection, an expired
+/// sign-in or a busy server. Anything else means this weight was refused.
+bool _isTemporaryFailure(Object error) =>
+    isWeightConnectionFailure(error) ||
+    error is FirebaseException &&
+        (error.plugin == 'firebase_auth' ||
+            const {
+              'unauthenticated',
+              'aborted',
+              'cancelled',
+              'resource-exhausted',
+              'internal',
+              'unknown',
+            }.contains(error.code));
+
 /// Controller for the offline weight record queue.
 ///
 /// Manages locally queued weight records and synchronizes them to Firestore
-/// when the connection returns. Uses a Firestore transaction for atomic
-/// replacement to prevent race conditions.
+/// when the connection returns. An entry leaves the queue only after the
+/// server saved it or already had a newer weight for that day.
 final weightQueueControllerProvider = AsyncNotifierProvider.autoDispose
     .family<WeightQueueController, WeightQueueState, String>(
       WeightQueueController.new,
@@ -31,8 +61,9 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   WeightQueueController(this._uid);
 
   final String _uid;
-  final _sending = <String, Future<void>>{};
-  bool _flushing = false;
+  final _sending = <String>{};
+  final _refusedAt = <String, DateTime>{};
+  Future<void>? _flush;
 
   WeightQueueStore get _store => ref.read(weightQueueStoreProvider);
 
@@ -45,147 +76,141 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   /// If a record for the same date is already queued, it is replaced. The
   /// record is persisted immediately so it survives app restarts.
   Future<void> queue(WeightRecord record) async {
-    await _change((entries) {
-      final existingIndex = entries.indexWhere(
-        (entry) => entry.record.measurementDate == record.measurementDate,
-      );
-      if (existingIndex >= 0) {
-        return entries.asMap().entries.map((e) {
-          if (e.key == existingIndex) {
-            return QueuedWeightRecord(
-              record: record.copyWith(
-                syncStatus: WeightRecordSyncStatus.pending,
-              ),
-              queuedAt: DateTime.now().toUtc(),
-              retryCount: e.value.retryCount,
-              lastError: null,
-            );
-          }
-          return e.value;
-        }).toList();
-      }
-      return [
-        ...entries,
-        QueuedWeightRecord(
-          record: record.copyWith(syncStatus: WeightRecordSyncStatus.pending),
-          queuedAt: DateTime.now().toUtc(),
-        ),
-      ];
-    });
+    final queued = QueuedWeightRecord(
+      record: record.copyWith(syncStatus: WeightRecordSyncStatus.pending),
+      queuedAt: DateTime.now().toUtc(),
+    );
+    await _change(
+      (entries) => [
+        for (final entry in entries)
+          if (entry.record.measurementDate != record.measurementDate) entry,
+        queued,
+      ],
+    );
     // Attempt immediate sync if online.
-    if (ref.read(connectionStatusProvider) == ConnectionStatus.online &&
-        ref.mounted) {
-      // Fire-and-forget; errors are handled inside flush().
-      // ignore: unawaited_futures
-      flush();
+    if (ref.mounted &&
+        ref.read(connectionStatusProvider) == ConnectionStatus.online) {
+      unawaited(flush());
     }
   }
 
   /// Synchronizes all pending weight records to Firestore.
   ///
-  /// Safe to call repeatedly; concurrent flushes are deduplicated. Each
-  /// record is written atomically using a Firestore transaction to prevent
-  /// duplicates and preserve original creation timestamps.
-  Future<void> flush() async {
-    if (_flushing) return;
-    _flushing = true;
-    try {
-      final pending = state.asData?.value.entries ?? const [];
-      for (final entry in pending) {
-        if (!ref.mounted) return;
-        if (entry.isExhausted) continue;
-        final hasError = entry.lastError != null;
-        if (hasError && !_shouldRetry(entry)) continue;
-        try {
-          await _syncEntry(entry);
-        } catch (_) {
-          // Keep in queue; will retry on next flush.
-        }
+  /// Safe to call repeatedly: calls made while one is running share it. Never
+  /// throws; a weight that could not be sent stays in the queue.
+  Future<void> flush() =>
+      _flush ??= _sendAll().whenComplete(() => _flush = null);
+
+  Future<void> _sendAll() async {
+    for (final QueuedWeightRecord(:record)
+        in state.value?.entries ?? const <QueuedWeightRecord>[]) {
+      if (!ref.mounted) return;
+      final date = record.measurementDate;
+      try {
+        // Read again: the client may have changed this day in the meantime.
+        final entry = (await _store.read(_uid))
+            .where((entry) => entry.record.measurementDate == date)
+            .firstOrNull;
+        if (entry == null || !ref.mounted || !_isDue(entry)) continue;
+        _sending.add(date);
+        _publish(state.requireValue.entries);
+        await _sync(entry);
+      } catch (error) {
+        // The other weights would fail in the same way: wait for the next try.
+        if (_isTemporaryFailure(error)) return;
+        await _keepRefused(date, error);
+      } finally {
+        _sending.remove(date);
+        if (ref.mounted) _publish(state.requireValue.entries);
       }
-    } finally {
-      _flushing = false;
     }
   }
 
-  bool _shouldRetry(QueuedWeightRecord entry) {
-    // Retry after increasing backoff: 1min, 5min, 30min.
-    final delays = <Duration>[
-      const Duration(minutes: 1),
-      const Duration(minutes: 5),
-      const Duration(minutes: 30),
+  /// A refused weight is tried again after 1, 5 and then every 30 minutes, and
+  /// whenever the app starts.
+  bool _isDue(QueuedWeightRecord entry) {
+    final refusedAt = _refusedAt[entry.record.measurementDate];
+    if (entry.lastError == null || refusedAt == null) return true;
+    const delays = [
+      Duration(minutes: 1),
+      Duration(minutes: 5),
+      Duration(minutes: 30),
     ];
-    if (entry.retryCount >= delays.length) return false;
-    final nextRetry = entry.queuedAt.add(delays[entry.retryCount]);
-    return DateTime.now().toUtc().isAfter(nextRetry);
+    final delay = delays[(entry.retryCount - 1).clamp(0, delays.length - 1)];
+    return !DateTime.now().isBefore(refusedAt.add(delay));
   }
 
-  Future<void> _syncEntry(QueuedWeightRecord entry) async {
-    final id = entry.record.measurementDate;
-    if (_sending.containsKey(id)) return;
-    final completer = Completer<void>();
-    _sending[id] = completer.future;
+  Future<void> _keepRefused(String date, Object error) async {
+    _refusedAt[date] = DateTime.now();
     try {
-      await _doSync(id, entry);
-      completer.complete();
-    } catch (error) {
-      completer.completeError(error);
-    } finally {
-      _sending.remove(id);
-      if (ref.mounted) {
-        if (state.value case final current?) {
-          _publish(current.entries);
-        }
-      }
+      await _change(
+        (entries) => [
+          for (final entry in entries)
+            if (entry.record.measurementDate == date)
+              entry.copyWith(
+                retryCount: entry.retryCount + 1,
+                lastError: error is FirebaseException ? error.code : 'failed',
+              )
+            else
+              entry,
+        ],
+      );
+    } on WeightQueueFailure {
+      // The entry itself is still stored.
     }
+    if (ref.mounted) ref.invalidate(weightHistoryProvider(_uid));
   }
 
-  Future<void> _doSync(String date, QueuedWeightRecord entry) async {
+  Future<void> _sync(QueuedWeightRecord entry) async {
     final record = entry.record.copyWith(
       syncStatus: WeightRecordSyncStatus.synced,
     );
     final repository = ref.read(weightRepositoryProvider);
 
     // Check whether the server already has a record for this date.
-    final existing = await repository.getWeightForDate(
-      record.clientId,
-      record.measurementDate,
-    );
+    final existing = await repository
+        .getWeightForDate(record.clientId, record.measurementDate)
+        .timeout(weightSyncTimeout);
+    if (!ref.mounted) return;
 
-    if (existing != null) {
-      // A server record exists. Do not silently overwrite newer server data.
-      // If our queued record is newer (by updatedAt), replace it; otherwise
-      // the server wins and we remove the queued entry.
-      final ourUpdated = record.updatedAt;
-      final serverUpdated = existing.updatedAt;
-      if (ourUpdated.isAfter(serverUpdated)) {
-        await repository.replaceWeightRecord(
-          record.copyWith(createdAt: existing.createdAt),
-        );
-      } else {
-        // Server record is newer or equal: keep server, drop our queue entry.
-        await _removeEntry(date);
-        return;
-      }
-    } else {
-      await repository.addWeightRecord(record);
+    // Do not overwrite newer server data. An equal time is this same weight,
+    // saved by an attempt whose answer was lost.
+    final send =
+        existing == null || record.updatedAt.isAfter(existing.updatedAt);
+    if (existing == null) {
+      await repository.addWeightRecord(record).timeout(weightSyncTimeout);
+    } else if (send) {
+      await repository
+          .replaceWeightRecord(record.copyWith(createdAt: existing.createdAt))
+          .timeout(weightSyncTimeout);
     }
 
-    // Success: remove from queue and invalidate history.
-    await _removeEntry(date);
-    ref.invalidate(weightHistoryProvider(record.clientId));
-    ref.invalidate(latestWeightProvider(record.clientId));
-  }
-
-  Future<void> _removeEntry(String date) async {
     await _change(
-      (entries) =>
-          entries.where((e) => e.record.measurementDate != date).toList(),
+      (entries) => [
+        for (final item in entries)
+          if (item.record.measurementDate != record.measurementDate)
+            item
+          else if (item.record.updatedAt != record.updatedAt ||
+              item.record.weightKg != record.weightKg)
+            // Entered while this one was being sent, so it is still waiting. A
+            // replacement gets the time it was sent: stay newer than that.
+            send
+                ? item.copyWith(
+                    record: item.record.copyWith(
+                      updatedAt: DateTime.now().toUtc(),
+                    ),
+                  )
+                : item,
+      ],
     );
+    if (!ref.mounted) return;
+    _refusedAt.remove(record.measurementDate);
+    ref.invalidate(weightHistoryProvider(_uid));
   }
 
   /// Retries a specific failed queue entry.
   Future<void> retry(String date) async {
-    final entries = state.asData?.value.entries ?? const [];
+    final entries = state.value?.entries ?? const [];
     if (!entries.any((e) => e.record.measurementDate == date)) {
       throw const WeightQueueFailure(
         WeightQueueFailureKind.sync,
@@ -207,6 +232,7 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
   Future<void> _change(
     List<QueuedWeightRecord> Function(List<QueuedWeightRecord>) update,
   ) async {
+    await future;
     if (!ref.mounted) return;
     final entries = await _store.update(_uid, update);
     if (ref.mounted) _publish(entries);
@@ -214,12 +240,13 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
 
   void _publish(List<QueuedWeightRecord> entries) => state = AsyncData((
     entries: entries,
-    sending: Set.unmodifiable(_sending.keys),
+    sending: Set.unmodifiable(_sending),
   ));
 }
 
-/// Weight queue sync provider: auto-syncs when the connection returns and the
-/// app is resumed.
+/// Sends queued weights while it is watched, which `FitNepApp` does for a
+/// signed-in client: when the app starts or is resumed, when the server can be
+/// reached again, and every 30 seconds while a weight is waiting.
 final weightQueueSyncProvider = Provider.autoDispose.family<void, String>((
   ref,
   uid,
@@ -234,7 +261,7 @@ final weightQueueSyncProvider = Provider.autoDispose.family<void, String>((
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
-    ref.read(queue.notifier).flush();
+    unawaited(ref.read(queue.notifier).flush());
   }
 
   void stopTimer() {
@@ -243,9 +270,7 @@ final weightQueueSyncProvider = Provider.autoDispose.family<void, String>((
   }
 
   void updateTimer(AsyncValue<WeightQueueState> value) {
-    final pending =
-        value.value?.entries.any((entry) => entry.lastError == null) == true;
-    if (active && pending) {
+    if (active && value.value?.entries.isNotEmpty == true) {
       timer ??= Timer.periodic(const Duration(seconds: 30), (_) => sync());
     } else {
       stopTimer();

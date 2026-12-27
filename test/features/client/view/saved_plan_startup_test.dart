@@ -15,6 +15,8 @@ import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
 import 'package:fitnep/repo/client/meal_photo_picker.dart';
 import 'package:fitnep/repo/client/meal_photo_queue_store.dart';
 import 'package:fitnep/repo/client/meal_photo_repository.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/client/widgets/client_dashboard_cards.dart';
@@ -34,6 +36,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/empty_notifications.dart';
 import '../../../support/memory_session_preference_store.dart';
+import '../../../support/weight_sources.dart';
 
 void main() {
   testWidgets(
@@ -173,6 +176,45 @@ void main() {
       await tester.pumpAndSettle();
       expect(photos.requests, [upload.id, upload.id]);
       expect(await queue.read('client'), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    },
+  );
+
+  testWidgets(
+    "Given a weight queued before the app started offline, when the server can be reached, then the open app sends it once",
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final setup = await _prepare(tester, seedSaved: false);
+      final queue = MemoryWeightQueueStore([
+        weightRecord('2026-12-10', 64, clientId: 'client'),
+      ]);
+      final weights = MemoryWeightRepository()
+        ..error = FirebaseException(
+          plugin: 'cloud_firestore',
+          code: 'unavailable',
+        );
+      final fixture = await _open(
+        tester,
+        setup: setup,
+        weights: weights,
+        weightQueue: queue,
+      );
+      expect(weights.requests, ['read 2026-12-10']);
+      expect(queue.entries, hasLength(1));
+
+      setup.api.online = true;
+      weights.error = null;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(weights.records['2026-12-10']!.weightKg, 64);
+      expect(queue.entries, isEmpty);
+      await tester.pump(const Duration(minutes: 2));
+      expect(weights.requests, [
+        'read 2026-12-10',
+        'read 2026-12-10',
+        'add 2026-12-10',
+      ]);
       await tester.pumpWidget(const SizedBox.shrink());
       fixture.container.dispose();
     },
@@ -377,6 +419,8 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
   bool openMeals = false,
   _Setup? setup,
   MealPhotoRepository? photos,
+  MemoryWeightRepository? weights,
+  MemoryWeightQueueStore? weightQueue,
 }) async {
   final fixture = setup ?? await _prepare(tester, variant: variant);
   final (auth: auth, api: api, store: store) = fixture;
@@ -441,6 +485,9 @@ Future<({ProviderContainer container, _PlansApi api})> _open(
       }),
       connectionProbeProvider.overrideWithValue(() async => api.online),
       if (photos != null) mealPhotoRepositoryProvider.overrideWithValue(photos),
+      if (weights != null) weightRepositoryProvider.overrideWithValue(weights),
+      if (weightQueue != null)
+        weightQueueStoreProvider.overrideWithValue(weightQueue),
     ],
   );
   addTearDown(container.dispose);

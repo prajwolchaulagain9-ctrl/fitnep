@@ -36,14 +36,11 @@ class QueuedWeightRecord {
   /// When the record was first queued locally.
   final DateTime queuedAt;
 
-  /// Number of failed sync attempts.
+  /// Number of times the server refused this record.
   final int retryCount;
 
-  /// Last synchronization error, if any.
+  /// Code of the last refusal, if any. A lost connection is not recorded.
   final String? lastError;
-
-  /// Whether this record has failed too many times to retry automatically.
-  bool get isExhausted => retryCount >= 3;
 
   /// Creates a copy with the given fields replaced.
   QueuedWeightRecord copyWith({

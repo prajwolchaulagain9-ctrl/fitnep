@@ -45,7 +45,7 @@ class WeightQueueStore {
     List<QueuedWeightRecord> Function(List<QueuedWeightRecord>) change,
   ) {
     final operation = _writes.then((_) async {
-      final current = await _read(uid);
+      final current = await _read(uid, forUpdate: true);
       final next = change(current);
       if (listEquals(next, current)) return current;
       try {
@@ -70,9 +70,19 @@ class WeightQueueStore {
     return operation;
   }
 
-  Future<List<QueuedWeightRecord>> _read(String uid) async {
+  Future<List<QueuedWeightRecord>> _read(
+    String uid, {
+    bool forUpdate = false,
+  }) async {
+    final String? value;
     try {
-      final value = await _storage.read(key: _key(uid));
+      value = await _storage.read(key: _key(uid));
+    } catch (_) {
+      // Writing now would replace waiting weights that could not be read.
+      if (forUpdate) throw _storageFailure;
+      return const [];
+    }
+    try {
       if (value == null) return const [];
       final list = jsonDecode(value) as List;
       return List<QueuedWeightRecord>.unmodifiable(

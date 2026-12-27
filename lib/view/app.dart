@@ -19,6 +19,7 @@ import 'theme/app_theme.dart';
 import '../viewmodel/authorization/account_session.dart';
 import '../viewmodel/client/offline_published_plan.dart';
 import '../viewmodel/client/meal_photo_queue_controller.dart';
+import '../viewmodel/client/weight_queue_controller.dart';
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
@@ -71,6 +72,7 @@ class FitNepApp extends ConsumerWidget {
       if (verifiedClient ||
           (user.emailVerified && canShowSavedPlan(authority.asError?.error))) {
         ref.watch(mealPhotoQueueSyncProvider(user.uid));
+        ref.watch(weightQueueSyncProvider(user.uid));
       }
     }
     final router = ref.watch(appRouterProvider);

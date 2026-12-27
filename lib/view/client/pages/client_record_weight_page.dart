@@ -1,4 +1,3 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -146,7 +145,7 @@ class _ClientRecordWeightPageState
       if (!mounted) return;
       // If the failure is a connection problem, queue the record locally
       // instead of showing a hard error.
-      if (_isConnectionError(error)) {
+      if (isWeightConnectionFailure(error)) {
         final record = WeightRecord(
           id: weightRecordDateId(DateTime.parse(_selectedDate)),
           clientId: widget.clientId,
@@ -178,11 +177,6 @@ class _ClientRecordWeightPageState
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  bool _isConnectionError(Object error) {
-    return error is FirebaseAuthException &&
-        error.code == 'network-request-failed';
   }
 
   /// Shows a confirmation dialog when a weight record already exists for the
@@ -246,6 +240,9 @@ class _ClientRecordWeightPageState
   Widget build(BuildContext context) {
     final connection = ref.watch(connectionStatusProvider);
     final isOffline = connection != ConnectionStatus.online;
+    // Kept alive while the page is open, so an offline save can finish however
+    // the page was reached.
+    ref.listen(weightQueueControllerProvider(widget.clientId), (_, _) {});
     return Scaffold(
       appBar: const FitAppBar(title: 'Record weight'),
       body: FitPageScroll(
