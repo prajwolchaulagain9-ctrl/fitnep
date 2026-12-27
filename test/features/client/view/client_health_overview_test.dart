@@ -151,6 +151,28 @@ void main() {
   );
 
   testWidgets(
+    'Given Home, when it shows, then all six cards are equally tall',
+    (tester) async {
+      final sources = HomeSources();
+      _record(sources, {0: 63, 2: 64});
+      _drink(sources, 1200);
+      await openClientHome(tester, sources);
+      // The chart card is the tallest one.
+      expect(_cardChart, findsOneWidget);
+      expect({
+        for (final key in [_bmi, _weight, _water, _sleep, _steps, _weekly])
+          tester.getSize(find.byKey(key, skipOffstage: false)).height,
+      }, hasLength(1));
+      expect([
+        for (final tile in tester.widgetList<StatTile>(
+          find.byType(StatTile, skipOffstage: false),
+        ))
+          tile.compact,
+      ], List.filled(6, true));
+    },
+  );
+
+  testWidgets(
     'Given each card, when it is tapped, then it opens its page or explains itself',
     (tester) async {
       final sources = HomeSources();

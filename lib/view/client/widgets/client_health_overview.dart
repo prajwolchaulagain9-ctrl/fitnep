@@ -167,6 +167,7 @@ class _BmiCard extends ConsumerWidget {
     final data = _measurements(ref, clientId);
     final bmi = data.snapshot?.bmi;
     return StatTile(
+      compact: true,
       key: ClientHealthOverview.bmiKey,
       icon: Icons.speed_rounded,
       label: 'BMI',
@@ -205,6 +206,7 @@ class _WeightCard extends ConsumerWidget {
     final weight = data.snapshot?.weightKg;
     final height = data.snapshot?.heightCm;
     return StatTile(
+      compact: true,
       key: ClientHealthOverview.weightKey,
       icon: Icons.monitor_weight_outlined,
       label: 'Current Weight',
@@ -248,6 +250,7 @@ class _WaterCard extends ConsumerWidget {
     final percent = tracker?.percentOfTarget;
     final target = tracker == null ? null : formatWater(tracker.today.targetMl);
     return StatTile(
+      compact: true,
       key: ClientHealthOverview.waterKey,
       icon: Icons.water_drop_outlined,
       label: 'Water Intake',
@@ -267,7 +270,11 @@ class _WaterCard extends ConsumerWidget {
       tone: tracker == null ? FitTone.neutral : FitTone.info,
       detail: percent == null
           ? null
-          : LinearProgressIndicator(value: percent / 100, minHeight: 6),
+          : LinearProgressIndicator(
+              value: percent / 100,
+              minHeight: 6,
+              color: fitToneChartColor(context, FitTone.info),
+            ),
       onTap: failed
           ? () => unawaited(ref.read(provider.notifier).refresh())
           : () => unawaited(context.push(AppRoutes.clientWaterIntake)),
@@ -290,6 +297,7 @@ class _NotConnectedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StatTile(
+    compact: true,
     icon: icon,
     label: label,
     value: '—',
@@ -332,6 +340,7 @@ class _WeeklyWeightCard extends ConsumerWidget {
               entry.isPending && days.contains(nepalDate(entry.recordedAt)),
         );
     return StatTile(
+      compact: true,
       key: ClientHealthOverview.weeklyWeightKey,
       icon: Icons.show_chart_rounded,
       label: 'Weekly Weight Progress',
@@ -357,7 +366,7 @@ class _WeeklyWeightCard extends ConsumerWidget {
           ? TrendLineChart(
               semanticLabel: 'Weight trend, last ${period.label}',
               unit: ' kg',
-              height: MediaQuery.textScalerOf(context).scale(72),
+              height: MediaQuery.textScalerOf(context).scale(60),
               points: weightTrendPoints(context, points),
             )
           : null,
