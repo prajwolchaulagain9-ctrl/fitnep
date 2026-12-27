@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../model/admin/client_entity.dart' as admin;
 import '../../model/authorization/assigned_client.dart';
+import '../../model/client/client_engagement.dart';
 import '../../model/client/client_meal_record.dart';
 import '../../model/consultations/consultation.dart';
 import '../../model/health_assessment/client_intake.dart';
@@ -205,6 +206,13 @@ FitTone extraHoursTone(ExtraHoursStatus status) => switch (status) {
   ExtraHoursStatus.pending => FitTone.warning,
   ExtraHoursStatus.approved => FitTone.success,
   ExtraHoursStatus.rejected => FitTone.danger,
+};
+
+/// Today's goals on the client Home, taken together.
+FitTone todayGoalsStatusTone(TodayGoalsStatus status) => switch (status) {
+  TodayGoalsStatus.pending => FitTone.neutral,
+  TodayGoalsStatus.inProgress => FitTone.info,
+  TodayGoalsStatus.completed => FitTone.success,
 };
 
 /// How the client reported one planned meal. Null means not reported yet.

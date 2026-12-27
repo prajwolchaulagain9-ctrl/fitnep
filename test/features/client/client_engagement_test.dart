@@ -68,6 +68,12 @@ const _badges = [
   ),
 ];
 
+void _drink(FakeWaterServer server, int amountMl) => server.entries.add({
+  'id': 'saved-${server.entries.length}',
+  'amount_ml': amountMl,
+  'recorded_at': DateTime.now().toUtc().toIso8601String(),
+});
+
 void main() {
   Future<GoRouter> open(
     WidgetTester tester,
@@ -402,7 +408,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(inside(star, 'Not earned yet'), findsOneWidget);
       expect(find.text('6 days'), findsOneWidget);
-      expect(server.requests, List.filled(2, 'GET clients/client/engagement'));
+      expect(server.requests, [
+        'GET clients/client/engagement',
+        'GET clients/client/water-intake',
+        'GET clients/client/engagement',
+      ]);
     },
   );
 
@@ -478,7 +488,7 @@ void main() {
     'Given a tracked week, when Home shows it, then badges, goals and streak are in order with the server’s figures',
     (tester) async {
       final earnedOn = FakeWaterServer.nepalDate(-2);
-      final server = FakeWaterServer()
+      final server = FakeWaterServer(targetMl: 2500, targetSource: 'dietitian')
         ..engagement = engagementJson(
           planned: 4,
           recorded: 3,
@@ -490,6 +500,7 @@ void main() {
           tracked: [false, false, false, true, true, true, false],
           earned: {'meal_champion': earnedOn},
         );
+      _drink(server, 1250);
       await open(tester, server);
       final tops = [
         for (final title in [
@@ -503,10 +514,10 @@ void main() {
       expect(find.text('62% done today'), findsOneWidget);
       expect(find.text('3 of 4 meals recorded'), findsOneWidget);
       expect(find.text('1.25 L of 2.5 L'), findsOneWidget);
-      expect(
-        inside(ClientEngagementSections.workoutGoalKey, 'Not assigned'),
-        findsOneWidget,
-      );
+      // No workout can be assigned yet, so none is listed.
+      expect(find.text('Workout routine'), findsNothing);
+      expect(find.text('Not assigned'), findsNothing);
+      expect(find.byType(FitSettingsTile), findsNWidgets(2));
       expect(find.text('3 days'), findsOneWidget);
       expect(
         find.text('Record today’s meals and some water to keep your streak.'),
@@ -547,12 +558,15 @@ void main() {
       );
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      expect(server.requests, ['GET clients/client/engagement']);
+      expect(server.requests, [
+        'GET clients/client/engagement',
+        'GET clients/client/water-intake',
+      ]);
     },
   );
 
   testWidgets(
-    'Given today’s goals, when a goal is tapped, then meals and water open and the workout opens nothing',
+    'Given today’s goals, when a goal is tapped, then Meals and the Water Tracker open',
     (tester) async {
       final router = await open(tester, FakeWaterServer());
       expect(find.text('No meals planned today'), findsOneWidget);
@@ -572,9 +586,6 @@ void main() {
         router.pop();
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(ClientEngagementSections.workoutGoalKey));
-      await tester.pumpAndSettle();
-      expect(find.text('Today’s goals'), findsOneWidget);
     },
   );
 
@@ -591,6 +602,267 @@ void main() {
       expect(find.text('Daily streak'), findsOneWidget);
     },
   );
+
+  group('Today’s goals', () {
+    const waterRow = ClientEngagementSections.waterGoalKey;
+    const failed = 'Could not load. Tap to try again.';
+    int reads(FakeWaterServer server, String path) => server.requests
+        .where((request) => request == 'GET clients/client/$path')
+        .length;
+    String? status(WidgetTester tester) => tester
+        .widgetList<StatusChip>(
+          find.byKey(ClientEngagementSections.goalsStatusKey),
+        )
+        .firstOrNull
+        ?.label;
+    LinearProgressIndicator bar(WidgetTester tester) =>
+        tester.widget(find.byKey(ClientEngagementSections.goalsProgressKey));
+    WaterTracker tracker(WidgetTester tester) => ProviderScope.containerOf(
+      tester.element(find.byType(ClientEngagementSections)),
+    ).read(waterTrackerProvider('client').notifier);
+
+    test('Given meals and water, when the state is decided, then missing water is neither none nor done', () {
+      for (final (planned, recorded, water, expected) in [
+        // Only water applies without planned meals.
+        (0, 0, 0, TodayGoalsStatus.pending),
+        (0, 0, 1, TodayGoalsStatus.inProgress),
+        (0, 0, 1999, TodayGoalsStatus.inProgress),
+        (0, 0, 2000, TodayGoalsStatus.completed),
+        (0, 0, 2500, TodayGoalsStatus.completed),
+        (0, 0, null, null),
+        for (final planned in [1, 3, 6]) ...[
+          (planned, 0, 0, TodayGoalsStatus.pending),
+          (planned, 0, 2000, TodayGoalsStatus.inProgress),
+          (planned, planned, 0, TodayGoalsStatus.inProgress),
+          (planned, planned, 1999, TodayGoalsStatus.inProgress),
+          (planned, planned, 2000, TodayGoalsStatus.completed),
+          (planned, 0, null, null),
+          (planned, planned, null, null),
+        ],
+        (3, 2, 2000, TodayGoalsStatus.inProgress),
+        // Some meals left: open whatever the water is.
+        (6, 1, null, TodayGoalsStatus.inProgress),
+      ]) {
+        expect(
+          ClientEngagement.fromJson(
+            engagementJson(planned: planned, recorded: recorded),
+          ).goalsStatus(
+            water == null ? null : (totalMl: water, targetMl: 2000),
+          ),
+          expected,
+          reason: '$recorded of $planned meals, $water ml',
+        );
+      }
+    });
+
+    for (final (planned, recorded, water, percent, label, meals, amount) in [
+      (3, 0, 0, 0, 'Pending', '0 of 3 meals recorded', '0 ml of 2 L'),
+      (6, 4, 500, 45, 'In progress', '4 of 6 meals recorded', '500 ml of 2 L'),
+      (1, 1, 2000, 100, 'Completed', '1 of 1 meals recorded', '2 L of 2 L'),
+      (0, 0, 2500, 100, 'Completed', 'No meals planned today', '2.5 L of 2 L'),
+    ]) {
+      testWidgets(
+        'Given $recorded of $planned meals and $water ml, when Home shows, then it is $label at the server’s $percent%',
+        (tester) async {
+          final semantics = tester.ensureSemantics();
+          final server = FakeWaterServer(targetSource: 'dietitian')
+            ..engagement = engagementJson(
+              planned: planned,
+              recorded: recorded,
+              waterMl: water,
+              percent: percent,
+            );
+          if (water > 0) _drink(server, water);
+          await open(tester, server);
+          expect(status(tester), label);
+          expect(find.text('$percent% done today'), findsOneWidget);
+          expect(bar(tester).value, percent / 100);
+          expect(find.byType(RingMetric), findsNothing);
+          expect(
+            find.bySemanticsLabel('Today’s goals: $percent% done. $label'),
+            findsOneWidget,
+          );
+          expect(
+            inside(ClientEngagementSections.mealsGoalKey, meals),
+            findsOneWidget,
+          );
+          expect(inside(waterRow, amount), findsOneWidget);
+          expect(reads(server, 'water-intake'), 1);
+          expect(reads(server, 'engagement'), 1);
+          semantics.dispose();
+        },
+      );
+    }
+
+    testWidgets(
+      'Given slow, failed and lost water, when Home shows, then no amount or state is invented and a tap tries again',
+      (tester) async {
+        // The goals answer first, the water stays on its way.
+        final water = Completer<void>();
+        final server = _SlowWaterServer(water)
+          ..engagement = engagementJson(planned: 2, recorded: 2, percent: 50);
+        await open(tester, server);
+        expect(inside(waterRow, 'Loading'), findsOneWidget);
+        expect(status(tester), isNull);
+        expect(find.text('50% done today'), findsOneWidget);
+
+        server.nextError = FakeWaterServer.failure();
+        water.complete();
+        await tester.pumpAndSettle();
+        expect(inside(waterRow, failed), findsOneWidget);
+        expect(status(tester), isNull);
+
+        await tester.tap(find.byKey(waterRow));
+        await tester.pumpAndSettle();
+        expect(find.text('Water page'), findsNothing);
+        expect(
+          inside(waterRow, '0 ml of 2 L (default target)'),
+          findsOneWidget,
+        );
+        expect(status(tester), 'In progress');
+
+        // Offline: the last amount stays, marked as possibly old.
+        server.nextError = FakeWaterServer.failure();
+        await tracker(tester).refresh();
+        await tester.pumpAndSettle();
+        expect(
+          inside(waterRow, '0 ml of 2 L (default target). May be out of date'),
+          findsOneWidget,
+        );
+        expect(reads(server, 'engagement'), 1);
+
+        // Access is lost: the goals are checked too.
+        server.nextError = FakeWaterServer.failure(403);
+        await tracker(tester).refresh();
+        await tester.pump();
+        expect(inside(waterRow, failed), findsOneWidget);
+        expect(status(tester), isNull);
+        await tester.pumpAndSettle();
+        expect(reads(server, 'engagement'), 2);
+      },
+    );
+
+    testWidgets(
+      'Given water from another day, when the goals are today’s, then it is not counted',
+      (tester) async {
+        final server = FakeWaterServer()
+          ..date = FakeWaterServer.nepalDate(-1)
+          ..engagement = engagementJson();
+        _drink(server, 2000);
+        await open(tester, server);
+        expect(inside(waterRow, 'Loading'), findsOneWidget);
+        expect(status(tester), isNull);
+        server.nextError = FakeWaterServer.failure();
+        await tracker(tester).refresh();
+        await tester.pumpAndSettle();
+        expect(inside(waterRow, failed), findsOneWidget);
+        server
+          ..date = FakeWaterServer.nepalDate()
+          ..entries.clear();
+        await tester.tap(find.byKey(waterRow));
+        await tester.pumpAndSettle();
+        expect(status(tester), 'Pending');
+      },
+    );
+
+    testWidgets(
+      'Given water added on this phone, when it is saved, then the row follows at once and the goals are read once more',
+      (tester) async {
+        final server = FakeWaterServer();
+        await open(tester, server);
+        expect(status(tester), 'Pending');
+        final gate = server.gate = Completer();
+        final saved = tracker(tester).add(2000);
+        await tester.pump();
+        expect(inside(waterRow, '2 L of 2 L (default target)'), findsOneWidget);
+        gate.complete();
+        await saved;
+        server.engagement = engagementJson(waterMl: 2000, percent: 100);
+        await tester.pumpAndSettle();
+        expect(status(tester), 'Completed');
+        expect(reads(server, 'engagement'), 2);
+        expect(reads(server, 'water-intake'), 1);
+
+        server.nextError = FakeWaterServer.failure();
+        await tracker(tester).add(100);
+        await tester.pumpAndSettle();
+        expect(
+          inside(
+            waterRow,
+            '2 L of 2 L (default target). One amount is not saved yet',
+          ),
+          findsOneWidget,
+        );
+        expect(reads(server, 'engagement'), 2);
+      },
+    );
+
+    testWidgets(
+      'Given water added on another phone, when the tracker reads it, then the percentage follows with one read',
+      (tester) async {
+        final server = FakeWaterServer();
+        final router = await open(tester, server);
+        _drink(server, 500);
+        await tracker(tester).refresh();
+        await tester.pumpAndSettle();
+        expect(
+          inside(waterRow, '500 ml of 2 L (default target)'),
+          findsOneWidget,
+        );
+        expect(reads(server, 'engagement'), 2);
+        // Nothing new: no further read.
+        await tracker(tester).refresh();
+        await tester.pumpAndSettle();
+        expect(reads(server, 'engagement'), 2);
+
+        // The same while the Water Tracker covers Home.
+        final water = tracker(tester);
+        await tester.tap(find.byKey(waterRow));
+        await tester.pumpAndSettle();
+        expect(find.text('Water page'), findsOneWidget);
+        _drink(server, 1500);
+        server.engagement = engagementJson(waterMl: 2000, percent: 100);
+        await water.refresh();
+        await tester.pumpAndSettle();
+        router.pop();
+        await tester.pumpAndSettle();
+        expect(inside(waterRow, '2 L of 2 L (default target)'), findsOneWidget);
+        expect(find.text('100% done today'), findsOneWidget);
+        expect(status(tester), 'Completed');
+        expect(reads(server, 'engagement'), 3);
+      },
+    );
+
+    testWidgets(
+      'Given a skipped meal, when it is saved, then the server’s count includes it',
+      (tester) async {
+        final server = _MealServer()
+          ..engagement = engagementJson(planned: 1, percent: 0);
+        await open(tester, server);
+        expect(find.text('0 of 1 meals recorded'), findsOneWidget);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(ClientEngagementSections)),
+        );
+        await scope.read(saveClientMealStatusProvider)(
+          'client',
+          (
+            planId: 'plan',
+            version: 1,
+            date: FakeWaterServer.nepalDate(),
+            meals: const [],
+            statuses: const {},
+            records: const {},
+            recordedBefore: const {},
+          ),
+          'meal-0',
+          ClientMealStatus.skipped,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1 of 1 meals recorded'), findsOneWidget);
+        expect(status(tester), 'In progress');
+      },
+    );
+  });
 
   group('Refreshing', () {
     const read = 'GET clients/client/engagement';
@@ -810,6 +1082,7 @@ void main() {
       'Given yesterday’s goals, when the new day loads slowly and then fails, then yesterday’s figures are hidden',
       (tester) async {
         final server = FakeWaterServer()
+          ..date = FakeWaterServer.nepalDate(-1)
           ..engagement = figures(90, today: FakeWaterServer.nepalDate(-1));
         await open(tester, server);
         server
@@ -904,9 +1177,11 @@ void main() {
       'Given a 320 px phone with 2x text in $mode, when the sections open, then they fit with readable contrast',
       (tester) async {
         final semantics = tester.ensureSemantics();
+        final server = FakeWaterServer();
+        _drink(server, 6000);
         await open(
           tester,
-          FakeWaterServer()
+          server
             ..engagement = engagementJson(
               planned: 5,
               recorded: 5,
@@ -925,6 +1200,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(find.text('Today is tracked. Well done!'), findsOneWidget);
+        expect(find.text('Completed'), findsOneWidget);
         expect(find.bySemanticsLabel('Today, tracked'), findsOneWidget);
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
@@ -958,6 +1234,22 @@ void main() {
 }
 
 /// Also saves one planned meal, after which Meal Champion is earned.
+class _SlowWaterServer extends FakeWaterServer {
+  _SlowWaterServer(this.water);
+
+  final Completer<void> water;
+
+  @override
+  Future<Map<String, dynamic>> answer(
+    String path,
+    String method,
+    Map<String, dynamic>? data,
+  ) async {
+    if (path.endsWith('/water-intake')) await water.future;
+    return super.answer(path, method, data);
+  }
+}
+
 class _MealServer extends FakeWaterServer {
   @override
   Future<Map<String, dynamic>> answer(

@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/client/client_engagement.dart';
+import '../../../repo/authorization/authorization_repository.dart';
 import '../../../viewmodel/client/client_engagement.dart';
+import '../../../viewmodel/client/water_intake.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../shared/formats.dart';
+import '../../shared/status_badges.dart';
 import 'nepal_day_refresher.dart';
 
 /// Badges, today's goals and the streak on the client Home, in that order.
@@ -25,7 +30,8 @@ class ClientEngagementSections extends ConsumerStatefulWidget {
       Key('client_home_badge_${badge.id}');
   static const mealsGoalKey = Key('client_home_goal_meals');
   static const waterGoalKey = Key('client_home_goal_water');
-  static const workoutGoalKey = Key('client_home_goal_workout');
+  static const goalsProgressKey = Key('client_home_goals_progress');
+  static const goalsStatusKey = Key('client_home_goals_status');
   static const streakKey = Key('client_home_streak');
 
   @override
@@ -96,7 +102,7 @@ class _ClientEngagementSectionsState
             const SizedBox(height: AppSpacing.section),
             const SectionHeader(title: 'Today’s goals'),
             const SizedBox(height: AppSpacing.md),
-            _GoalsCard(engagement: engagement),
+            _GoalsCard(clientId: widget.clientId, engagement: engagement),
             const SizedBox(height: AppSpacing.section),
             const SectionHeader(title: 'Daily streak'),
             const SizedBox(height: AppSpacing.md),
@@ -176,15 +182,51 @@ class _BadgeCard extends StatelessWidget {
   }
 }
 
-class _GoalsCard extends StatelessWidget {
-  const _GoalsCard({required this.engagement});
+/// Today's progress and the goals that apply. The percentage and the meal
+/// counts are the server's; the water is the shared tracker's, the same as in
+/// the Health overview.
+class _GoalsCard extends ConsumerWidget {
+  const _GoalsCard({required this.clientId, required this.engagement});
 
+  final String clientId;
   final ClientEngagement engagement;
 
+  /// Reads the goals again when the tracker learned something they do not
+  /// include yet, like water added on another phone, or lost access.
+  void _followWater(WidgetRef ref, AsyncValue<WaterTrackerState> water) {
+    final goals = ref.read(clientEngagementProvider(clientId));
+    final counted = goals.value;
+    if (counted == null || goals.hasError || water.isLoading) return;
+    final error = water.error;
+    final today = water.value?.today;
+    final differs = water.hasError
+        ? error is AuthorizationRequestFailure && error.isAccessDenied
+        : today != null &&
+              !water.value!.busy &&
+              (today.date, today.totalMl, today.targetMl) !=
+                  (counted.today, counted.waterMl, counted.waterTargetMl);
+    if (differs) refreshClientEngagement(ref, clientId);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final provider = waterTrackerProvider(clientId);
+    ref.listen(provider, (_, next) => _followWater(ref, next));
+    final state = ref.watch(provider);
+    // After an error, or from another day, amounts are never shown.
+    final loaded = state.hasError ? null : state.value;
+    final water = loaded?.today.date == engagement.today ? loaded : null;
+    final waterFailed =
+        water == null &&
+        !state.isLoading &&
+        (state.hasError || (loaded?.outdated ?? false));
     final percent = engagement.overallPercent;
+    final status = engagement.goalsStatus(
+      water == null
+          ? null
+          : (totalMl: water.shownTotalMl, targetMl: water.today.targetMl),
+    );
     return FitCard(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Column(
@@ -197,29 +239,42 @@ class _GoalsCard extends StatelessWidget {
               AppSpacing.lg,
               AppSpacing.sm,
             ),
-            child: Row(
-              spacing: AppSpacing.lg,
-              children: [
-                RingMetric(
-                  progress: percent / 100,
-                  semanticLabel: 'Today’s goals: $percent% done',
-                  size: 56,
-                  strokeWidth: 6,
-                  center: Icon(
-                    percent == 100 ? Icons.check_rounded : Icons.flag_outlined,
-                    size: AppSizes.icon,
-                    color: theme.colorScheme.primary,
+            child: Semantics(
+              container: true,
+              label: [
+                'Today’s goals: $percent% done',
+                ?status?.label,
+              ].join('. '),
+              excludeSemantics: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: AppSpacing.md,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      Text(
+                        '$percent% done today',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      if (status != null)
+                        StatusChip(
+                          key: ClientEngagementSections.goalsStatusKey,
+                          label: status.label,
+                          tone: todayGoalsStatusTone(status),
+                        ),
+                    ],
                   ),
-                ),
-                Expanded(
-                  child: ExcludeSemantics(
-                    child: Text(
-                      '$percent% done today',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                  LinearProgressIndicator(
+                    key: ClientEngagementSections.goalsProgressKey,
+                    value: percent / 100,
+                    minHeight: 6,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           FitSettingsTile(
@@ -238,18 +293,20 @@ class _GoalsCard extends StatelessWidget {
             icon: Icons.water_drop_outlined,
             tone: FitTone.info,
             title: 'Water intake',
-            subtitle:
-                '${formatWater(engagement.waterMl)} of '
-                '${formatWater(engagement.waterTargetMl)}'
-                '${engagement.hasDietitianTarget ? '' : ' (default target)'}',
-            onTap: () => context.push(AppRoutes.clientWaterIntake),
-          ),
-          const FitSettingsTile(
-            key: ClientEngagementSections.workoutGoalKey,
-            icon: Icons.fitness_center_rounded,
-            tone: FitTone.neutral,
-            title: 'Workout routine',
-            subtitle: 'Not assigned',
+            subtitle: water == null
+                ? (waterFailed
+                      ? 'Could not load. Tap to try again.'
+                      : 'Loading')
+                : [
+                    '${formatWater(water.shownTotalMl)} of '
+                        '${formatWater(water.today.targetMl)}'
+                        '${water.today.hasDietitianTarget ? '' : ' (default target)'}',
+                    if (water.unsaved != null) 'One amount is not saved yet',
+                    if (water.outdated) 'May be out of date',
+                  ].join('. '),
+            onTap: waterFailed
+                ? () => unawaited(ref.read(provider.notifier).refresh())
+                : () => context.push(AppRoutes.clientWaterIntake),
           ),
         ],
       ),

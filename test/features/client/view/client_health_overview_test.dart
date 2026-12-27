@@ -8,6 +8,7 @@ import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_record_weight_page.dart';
 import 'package:fitnep/view/client/pages/client_water_intake_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
+import 'package:fitnep/view/client/widgets/client_engagement_sections.dart';
 import 'package:fitnep/view/client/widgets/client_health_overview.dart';
 import 'package:fitnep/viewmodel/client/water_intake.dart';
 import 'package:fitnep/viewmodel/client/weight_history.dart';
@@ -301,6 +302,43 @@ void main() {
           '0 ml',
           'Nothing logged yet today. Target: 2 L. One amount is not saved yet',
         ]);
+      },
+    );
+
+    testWidgets(
+      'Given water today, when Home and the tracker show it, then overview, goal and tracker agree from one read',
+      (tester) async {
+        final sources = HomeSources()..water.targetMl = 2500;
+        _drink(sources, 1200);
+        final container = await openClientHome(tester, sources);
+        const goal = ClientEngagementSections.waterGoalKey;
+        Finder goalText(String text) =>
+            find.descendant(of: find.byKey(goal), matching: find.text(text));
+        expect(tileTexts(tester, _water)[1], '1.2 L');
+        await tester.scrollUntilVisible(
+          find.byKey(goal),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(goalText('1.2 L of 2.5 L (default target)'), findsOneWidget);
+        await tester.ensureVisible(find.byKey(goal));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(goal));
+        await tester.pumpAndSettle();
+        expect(find.byType(ClientWaterIntakePage), findsOneWidget);
+        expect(find.textContaining('1.2 L'), findsWidgets);
+        expect(_waterReads(sources), 1);
+
+        await container
+            .read(waterTrackerProvider(homeClient).notifier)
+            .add(300);
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(goalText('1.5 L of 2.5 L (default target)'), findsOneWidget);
+        await _scrollToTop(tester);
+        expect(tileTexts(tester, _water)[1], '1.5 L');
+        expect(_waterReads(sources), 1);
       },
     );
 

@@ -47,6 +47,17 @@ typedef BadgeProgress = ({
 typedef StreakDay = ({String date, bool today, bool tracked});
 
 /// Today's goals, the streak and the badges from
+/// How far today's goals are, taken together.
+enum TodayGoalsStatus {
+  pending('Pending'),
+  inProgress('In progress'),
+  completed('Completed');
+
+  const TodayGoalsStatus(this.label);
+
+  final String label;
+}
+
 /// `GET /clients/:id/engagement`. Every figure and percentage is the server's.
 class ClientEngagement {
   const ClientEngagement({
@@ -56,7 +67,6 @@ class ClientEngagement {
     required this.recordedMeals,
     required this.waterMl,
     required this.waterTargetMl,
-    required this.hasDietitianTarget,
     required this.overallPercent,
     required this.streakDays,
     required this.week,
@@ -91,7 +101,6 @@ class ClientEngagement {
         recordedMeals: count(meals, 'recorded'),
         waterMl: count(water, 'total_ml'),
         waterTargetMl: count(water, 'target_ml'),
-        hasDietitianTarget: water['target_source'] == 'dietitian',
         overallPercent: percent,
         streakDays: count(json['streak'] as Map, 'current_days'),
         week: [
@@ -124,13 +133,29 @@ class ClientEngagement {
     recordedMeals: recordedMeals,
     waterMl: waterMl,
     waterTargetMl: waterTargetMl,
-    hasDietitianTarget: hasDietitianTarget,
     overallPercent: overallPercent,
     streakDays: streakDays,
     week: week,
     badges: badges,
     outdated: true,
   );
+
+  /// The state of the goals that apply today: planned meals, when there are
+  /// any, and [water], the shared water tracker's amount. Null while missing
+  /// water leaves it open; missing water never counts as none or as done.
+  TodayGoalsStatus? goalsStatus(({int totalMl, int targetMl})? water) {
+    final mealsStarted = hasMeals && recordedMeals > 0;
+    final mealsDone = !hasMeals || recordedMeals >= plannedMeals;
+    if (water == null) {
+      return mealsStarted && !mealsDone ? TodayGoalsStatus.inProgress : null;
+    }
+    if (mealsDone && water.totalMl >= water.targetMl) {
+      return TodayGoalsStatus.completed;
+    }
+    return mealsStarted || water.totalMl > 0
+        ? TodayGoalsStatus.inProgress
+        : TodayGoalsStatus.pending;
+  }
 
   /// The server's Nepal date, `YYYY-MM-DD`, these figures are for.
   final String today;
@@ -142,9 +167,10 @@ class ClientEngagement {
   final bool hasMeals;
   final int plannedMeals;
   final int recordedMeals;
+
+  /// The water in [overallPercent]. Screens show the water tracker's amount.
   final int waterMl;
   final int waterTargetMl;
-  final bool hasDietitianTarget;
   final int overallPercent;
   final int streakDays;
 
