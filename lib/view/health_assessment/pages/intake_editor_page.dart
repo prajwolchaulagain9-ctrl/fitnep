@@ -28,12 +28,10 @@ class IntakeEditorPage extends ConsumerStatefulWidget {
   const IntakeEditorPage({
     super.key,
     required this.clientId,
-    this.bmiCheckIn = false,
     this.returnToProgress = false,
   });
 
   final String clientId;
-  final bool bmiCheckIn;
   final bool returnToProgress;
 
   @override
@@ -157,8 +155,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             );
           }
           _restoreImperialHeight(imperialHeight);
-          if (previous == null &&
-              (widget.bmiCheckIn || widget.returnToProgress)) {
+          if (previous == null && widget.returnToProgress) {
             _step = IntakeStep.measurements;
           }
         }
@@ -550,7 +547,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             : null,
       );
       if (router != null) {
-        if ((widget.bmiCheckIn || widget.returnToProgress) && router.canPop()) {
+        if (widget.returnToProgress && router.canPop()) {
           router.pop();
         } else {
           router.go(
@@ -659,7 +656,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: FitAppBar(
-      title: widget.bmiCheckIn ? 'BMI check-in' : 'Health intake',
+      title: 'Health intake',
       actions: [
         if (_workspace?.latest != null &&
             !_checking &&
@@ -694,21 +691,10 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
     final pending = latest?.status == ClientIntakeStatus.informationRequested;
     final enabled = !_saving && _newerWorkspace == null;
     final canSave = enabled && !_checking;
-    final checkInDue =
-        widget.bmiCheckIn &&
-        (ref
-                .watch(clientBmiCheckInProvider(widget.clientId))
-                .asData
-                ?.value
-                ?.isDueAt(DateTime.now()) ??
-            false);
     final canSubmit =
         canSave &&
         workspace.paymentVerified &&
-        (latest == null ||
-            workspace.draftRevision > 0 ||
-            _hasEdits ||
-            checkInDue);
+        (latest == null || workspace.draftRevision > 0 || _hasEdits);
     final lastStep = _step == IntakeStep.food;
     return Form(
       autovalidateMode: _showValidation == null
@@ -747,14 +733,6 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             ),
           ),
           const SizedBox(height: 4),
-          if (widget.bmiCheckIn && _step == IntakeStep.measurements)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                'Confirm or update your height and weight, then submit '
-                'your intake to record this check-in.',
-              ),
-            ),
           if (_loadError case final message?) ...[
             const SizedBox(height: AppSpacing.sm),
             FitNotice(
@@ -849,11 +827,7 @@ class _IntakeEditorPageState extends ConsumerState<IntakeEditorPage> {
             FilledButton(
               onPressed: canSubmit ? _submit : null,
               child: Text(
-                widget.bmiCheckIn
-                    ? 'Save check-in'
-                    : latest == null
-                    ? 'Submit intake'
-                    : 'Submit updated intake',
+                latest == null ? 'Submit intake' : 'Submit updated intake',
               ),
             )
           else

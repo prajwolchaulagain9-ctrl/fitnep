@@ -199,6 +199,27 @@ class FakeSupportChatServer extends Interceptor {
         historyCode = 'permission-denied';
       }
       data = {'updated': true};
+    } else if (options.method == 'PATCH' &&
+        options.path.contains('/messages/')) {
+      final id = options.path.split('/').last;
+      final body = options.data as Map<String, Object?>;
+      final original = pages[null]!.$1;
+      pages[null] = (
+        [
+          for (final message in original)
+            if (message['id'] != id)
+              message
+            else if (body['action'] == 'edit')
+              {
+                ...message,
+                'text': body['text'],
+                'edited_at': DateTime.now().toUtc().toIso8601String(),
+              },
+        ],
+        null,
+      );
+      visibilityRevision++;
+      data = {'updated': true};
     } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;
       final outgoing = body['outgoing_ids'] as List<String>;

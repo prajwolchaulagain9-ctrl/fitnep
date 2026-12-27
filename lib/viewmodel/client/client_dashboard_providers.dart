@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_bmi_check_in.dart';
 import '../../model/client/client_health_measurements.dart';
+import '../../model/shared/nepal_time.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/authorization/client_profile_repository.dart';
 import '../authorization/authorization_refresh.dart';
@@ -28,7 +29,7 @@ int? ageFromBirthDate(String birthDate, DateTime today) {
   return age;
 }
 
-/// Submitted intake measurements, including BMI check-ins, oldest first.
+/// Measurements from health intakes and BMI check-ins, oldest first.
 final clientMeasurementHistoryProvider = FutureProvider.autoDispose
     .family<List<MeasurementEntry>, String>((ref, uid) async {
       ref.watch(authorizationEpochProvider);
@@ -68,3 +69,24 @@ final clientBmiCheckInProvider = FutureProvider.autoDispose
       );
       return ClientBmiCheckIn.fromJson(data);
     }, retry: (_, _) => null);
+
+final saveClientBmiCheckInProvider = Provider((ref) {
+  return ({
+    required String clientId,
+    required DateTime dueAt,
+    required double weightKg,
+    double? heightCm,
+  }) async {
+    final cycle = nepalWallClock(dueAt).toIso8601String().substring(0, 10);
+    await ref
+        .read(authorizationRepositoryProvider)
+        .request(
+          'clients/${Uri.encodeComponent(clientId)}/bmi-check-ins/$cycle',
+          method: 'PUT',
+          data: {'weight_kg': weightKg, 'height_cm': ?heightCm},
+        );
+    if (!ref.mounted) return;
+    ref.invalidate(clientBmiCheckInProvider(clientId));
+    ref.invalidate(clientMeasurementHistoryProvider(clientId));
+  };
+});

@@ -937,7 +937,12 @@ export function createNotificationApp(
       }
       if (error instanceof SupportChatAttachmentError) {
         const codes = { 400: "invalid-argument", 404: "not-found", 413: "payload-too-large", 503: "unavailable" };
-        response.status(error.status).json({ code: codes[error.status], error: error.message });
+        if (error.code) {
+          console.warn("Support Chat attachment storage unavailable", {
+            correlationId: response.locals.correlationId, code: error.code, providerStatus: error.providerStatus,
+          });
+        }
+        response.status(error.status).json({ code: error.code ?? codes[error.status], error: error.message });
         return;
       }
       if (error instanceof AuditUnavailableError) {

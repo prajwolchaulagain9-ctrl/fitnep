@@ -192,6 +192,64 @@ void main() {
     }
   });
 
+  test(
+    'retries a voice upload with the same draft when confirmation fails',
+    () async {
+      final hold = Completer<void>();
+      final firstUpload = Completer<void>();
+      final server = _clientServer()
+        ..attachmentStatus = 503
+        ..attachmentCode = 'attachment-storage-unavailable'
+        ..saveAttachmentBeforeError = true
+        ..holdNextAttachment = hold;
+      final draft = await _VoiceRecorder().finish();
+      final sending = server.repository.sendAttachment(
+        'asha',
+        viewerId: 'asha',
+        draft: draft,
+        onProgress: (_) {
+          if (!firstUpload.isCompleted) firstUpload.complete();
+        },
+      );
+      await firstUpload.future.timeout(const Duration(seconds: 3));
+      expect(server.attachments, hasLength(1));
+      server.attachmentStatus = 200;
+      hold.complete();
+      final message = await sending;
+      expect(message.attachment?.isVoice, isTrue);
+      expect(server.attachments, hasLength(1));
+      expect(server.requests, hasLength(2));
+      for (final request in server.requests) {
+        expect(request.headers['X-FitNep-Upload-Id'], draft.requestId);
+        expect(request.data, draft.bytes);
+      }
+    },
+  );
+
+  test(
+    'reports missing attachment storage without retrying the upload',
+    () async {
+      final server = _clientServer()
+        ..attachmentStatus = 503
+        ..attachmentCode = 'attachment-storage-not-configured';
+      await expectLater(
+        server.repository.sendAttachment(
+          'asha',
+          viewerId: 'asha',
+          draft: await _VoiceRecorder().finish(),
+        ),
+        throwsA(
+          isA<SupportChatFailure>().having(
+            (error) => error.message,
+            'message',
+            contains('storage is not set up'),
+          ),
+        ),
+      );
+      expect(server.requests, hasLength(1));
+    },
+  );
+
   testWidgets('the client reads staff replies and sends a message', (
     tester,
   ) async {
@@ -352,12 +410,14 @@ void main() {
       final uploads = server.requests
           .where((r) => r.method == 'POST' && r.path.endsWith('/attachments'))
           .toList();
-      expect(uploads, hasLength(2));
-      expect(
-        uploads.first.headers['X-FitNep-Upload-Id'],
-        uploads.last.headers['X-FitNep-Upload-Id'],
-      );
-      expect(uploads.first.data, uploads.last.data);
+      expect(uploads, hasLength(3));
+      for (final upload in uploads.skip(1)) {
+        expect(
+          upload.headers['X-FitNep-Upload-Id'],
+          uploads.first.headers['X-FitNep-Upload-Id'],
+        );
+        expect(upload.data, uploads.first.data);
+      }
       expect(uploads.first.extra[ApiClient.expectedAccountUid], 'asha');
 
       await tap(find.byTooltip('Open Meal.png'));
@@ -608,9 +668,10 @@ void main() {
     await tester.enterText(find.byKey(_input), 'I will');
     await tester.longPress(find.text('Please bring your notes'));
     await tester.pumpAndSettle();
-    expect(find.text('Message actions'), findsOneWidget);
     expect(find.text('Copy message'), findsOneWidget);
-    expect(find.textContaining('Delete'), findsNothing);
+    expect(find.text('Delete for me'), findsOneWidget);
+    expect(find.text('Delete for everyone'), findsNothing);
+    expect(find.text('Edit message'), findsNothing);
     await tester.tap(find.text('Reply'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Cancel reply'), findsOneWidget);
@@ -620,22 +681,96 @@ void main() {
     );
   });
 
-  testWidgets('sent messages cannot be deleted, and the client never asks for '
-      'the escalation events', (tester) async {
-    final server = _clientServer()
-      ..pages = {
-        null: ([chatText('own', 'A message I sent')], null),
-      };
-    await _open(tester, server);
-    await tester.longPress(find.text('A message I sent'));
-    await tester.pumpAndSettle();
-    expect(find.text('Copy message'), findsOneWidget);
-    expect(find.textContaining('Delete'), findsNothing);
-    expect(
-      server.requests.where((request) => request.path.endsWith('/audit')),
-      isEmpty,
-    );
-  });
+  testWidgets(
+    'seen messages can be deleted privately, and the client never asks for '
+    'the escalation events',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              {
+                ...chatText('own', 'A message I sent'),
+                'seen_by_recipient': true,
+              },
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      await tester.longPress(find.text('A message I sent'));
+      await tester.pumpAndSettle();
+      expect(find.text('Copy message'), findsOneWidget);
+      expect(find.text('Delete for me'), findsOneWidget);
+      expect(find.text('Delete for everyone'), findsNothing);
+      expect(
+        server.requests.where((request) => request.path.endsWith('/audit')),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'a recently sent unseen message can be edited or deleted for everyone',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              {
+                ...chatText('own', 'A new message'),
+                'created_at': DateTime.now().toUtc().toIso8601String(),
+              },
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      await tester.longPress(find.text('A new message'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit message'), findsOneWidget);
+      expect(find.text('Delete for me'), findsOneWidget);
+      expect(find.text('Delete for everyone'), findsOneWidget);
+      await tester.tap(find.text('Edit message'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(TextFormField, 'A new message'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save edit'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(find.byType(TextFormField), 'An edited message');
+      await tester.pump();
+      await tester.tap(find.text('Save edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('An edited message'), findsOneWidget);
+      expect(find.textContaining('Edited ·'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(_input)).controller!.text, '');
+
+      await tester.longPress(find.text('An edited message'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete for everyone'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Delete for everyone'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('An edited message'), findsNothing);
+      final updates = server.requests.where(
+        (request) => request.method == 'PATCH',
+      );
+      expect(updates.map((request) => request.data), [
+        {'action': 'edit', 'text': 'An edited message'},
+        {'action': 'delete'},
+      ]);
+    },
+  );
 
   testWidgets(
     'an open chat refreshes when a sent message is removed elsewhere',

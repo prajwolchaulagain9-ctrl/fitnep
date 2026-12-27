@@ -107,6 +107,7 @@ class SupportChatMessage {
     this.attachment,
     this.replyTo,
     this.seenByRecipient = false,
+    this.editedAt,
   });
 
   /// Throws a [FormatException] when a required field is missing.
@@ -138,6 +139,10 @@ class SupportChatMessage {
           photoRecordId: recordId is String ? recordId : null,
           attachment: attachment,
           replyTo: SupportChatReplyQuote.tryParse(json['reply_to']),
+          editedAt: switch (json['edited_at']) {
+            final String edited => DateTime.tryParse(edited),
+            _ => null,
+          },
           seenByRecipient: json['seen_by_recipient'] == true,
         );
       }
@@ -151,6 +156,7 @@ class SupportChatMessage {
   final bool fromDietitian;
   final String senderName;
   final DateTime createdAt;
+  final DateTime? editedAt;
 
   /// The message text, if this is a text message.
   final String? text;
@@ -174,6 +180,7 @@ class SupportChatMessage {
     photoRecordId: photoRecordId,
     attachment: attachment,
     seenByRecipient: seenByRecipient,
+    editedAt: editedAt,
   );
 }
 

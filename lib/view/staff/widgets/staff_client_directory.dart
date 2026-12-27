@@ -44,6 +44,7 @@ class StaffClientDirectoryPage extends ConsumerStatefulWidget {
 
 class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
   String query = '';
+  bool _showArchived = false;
   AppLifecycleListener? _lifecycle;
   Future<void>? _refreshTask;
   bool _refreshFromToolbar = false;
@@ -179,6 +180,14 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
             onClear: () => _search(''),
           ),
           const SizedBox(height: AppSpacing.lg),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilterChip(
+              label: const Text('Archived'),
+              selected: _showArchived,
+              onSelected: (value) => setState(() => _showArchived = value),
+            ),
+          ),
           if (inbox?.hasError == true) ...[
             const FitNotice(
               message: 'Chat previews are unavailable. Refresh to try again.',
@@ -210,6 +219,14 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
               Text(
                 data.nextCursor == null ? 'No matching clients' : 'No matches yet. Load more clients to continue searching.',
               ),
+            if (widget.chat &&
+                _showArchived &&
+                summaries != null &&
+                _visibleClients(data.clients, summaries).isEmpty)
+              const FitEmptyState(
+                icon: Icons.archive_outlined,
+                title: 'No archived conversations',
+              ),
             for (final client in _visibleClients(data.clients, summaries))
               Padding(
                 key: ValueKey(client.id),
@@ -221,6 +238,8 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
                         key: StaffClientDirectoryPage.clientKey(client.id),
                         client: client,
                         summary: summaries?[client.id],
+                        viewerId: viewerId,
+                        onChanged: () => _refresh(reloadClients: false),
                         onOpen: () async {
                           await widget.onOpen(client);
                           if (mounted) await _refresh(reloadClients: false);
@@ -282,7 +301,11 @@ class _DirectoryState extends ConsumerState<StaffClientDirectoryPage> {
     List<AssignedClient> clients,
     Map<String, StaffChatSummary>? summaries,
   ) {
-    final visible = clients.where(_matches).toList();
+    final visible = clients.where((client) {
+      if (!_matches(client)) return false;
+      return !widget.chat ||
+          (summaries?[client.id]?.archived == true) == _showArchived;
+    }).toList();
     if (summaries == null) return visible;
     return visible..sort((left, right) {
       final a = summaries[left.id]?.latest?.createdAt;

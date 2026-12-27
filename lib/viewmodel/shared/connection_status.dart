@@ -111,7 +111,13 @@ class ConnectionStatusInterceptor extends Interceptor {
       handler.next(err);
       return;
     }
-    if (isRetryableReadFailure(err)) {
+    final body = err.response?.data;
+    final code = body is Map ? body['code'] : null;
+    final storageUnavailable =
+        err.response?.statusCode == 503 &&
+        (code == 'attachment-storage-unavailable' ||
+            code == 'attachment-storage-not-configured');
+    if (!storageUnavailable && isRetryableReadFailure(err)) {
       onFailure();
     } else if (err.response != null) {
       // The server answered (for example 403 or 409), so it is reachable.

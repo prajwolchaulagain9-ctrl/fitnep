@@ -135,8 +135,16 @@ export function validateIntakeSubmission(answers: IntakeAnswers, today = new Dat
   validateContact(answers, !healthOnly);
   validateIntakeChoices(answers);
   validateIntakeMeasurements(answers);
-  const bmi = Number(answers.weight_kg) / (Number(answers.height_cm) / 100) ** 2;
-  return Math.round(bmi * 10) / 10;
+  return intakeBmi(Number(answers.height_cm), Number(answers.weight_kg));
+}
+
+export function intakeBmi(heightCm: number, weightKg: number): number {
+  return Math.round(weightKg / (heightCm / 100) ** 2 * 10) / 10;
+}
+
+export function isIntakeMeasurement(field: "height_cm" | "weight_kg", value: unknown): value is number {
+  const { minValue, maxValue } = intakeFields[field];
+  return typeof value === "number" && value >= minValue && value <= maxValue;
 }
 
 function validateLegacyIntakeDetails(answers: IntakeAnswers, today: Date): void {

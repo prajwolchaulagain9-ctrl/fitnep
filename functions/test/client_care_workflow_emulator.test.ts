@@ -21,6 +21,7 @@ import { FirestoreClientIntakeRepository } from "../src/firestore_client_intake_
 import { FirestoreNotificationRepository } from "../src/firestore_notification_repository";
 import { PrivateRecordAuthorizationError } from "../src/nutrition_record_access_service";
 import { InMemoryNotificationRepository } from "./in_memory_notification_repository";
+import { nepalCalendarDate } from "../src/nepal_time";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -366,6 +367,74 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(data.current_check_in, null);
     assert.equal((await db.collection("client_intakes/client/bmi_check_ins").get()).size, 0);
   });
+
+  for (const age of [17, 18]) {
+    it(`records a standalone BMI check-in at age ${age}`, async () => {
+      const { api, draft, owner, submit } = await submissionFixture();
+      const planDay = await seedBmiPlan(16);
+      const cycle = new Date(planDay + 15 * 86_400_000).toISOString().slice(0, 10);
+      const head = db.doc("client_intakes/client");
+      await head.update({ "health_information.height_cm": 175 });
+      const savedDraft = { client_id: "client", revision: 1, answers: { weight_kg: "66" } };
+      await head.collection("private").doc("draft").set(savedDraft);
+      const today = nepalCalendarDate(Date.now());
+      await db.doc("users/client").update({ date_of_birth: `${Number(today.slice(0, 4)) - age}${today.slice(4)}` });
+      const schedule = () => api.get("/clients/client/bmi-check-in-schedule").auth(owner, { type: "bearer" });
+      assert.equal((await schedule().expect(200)).body.data.height_required, age < 18);
+      const record = (data: object, token = owner, date = cycle) =>
+        api.put(`/clients/client/bmi-check-ins/${date}`).auth(token, { type: "bearer" }).send(data);
+      const input = { weight_kg: 72, ...(age < 18 ? { height_cm: 180 } : {}) };
+      await record(input, await intakeTestToken(auth, "other-client")).expect(403);
+      if (age < 18) {
+        await record(input).expect(403);
+        await db.doc("privacy_acceptances/client").update({
+          guardian_consent_confirmed: true, guardian_consent_confirmed_at: Timestamp.now(),
+        });
+        await record({ weight_kg: 72 }).expect(400);
+        await record({ weight_kg: 72, height_cm: 0 }).expect(400);
+      } else {
+        await record({ ...input, height_cm: 180 }).expect(409);
+      }
+      await record({ ...input, weight_kg: 0 }).expect(400);
+      await record(input, owner, today).expect(409);
+      await Promise.all([record(input).expect(200), record(input).expect(200)]);
+      await record({ ...input, weight_kg: 73 }).expect(409);
+
+      const height = age < 18 ? 180 : 175;
+      const { current_check_in: reading } = (await schedule().expect(200)).body.data;
+      assert.equal(reading.height_cm, height);
+      assert.equal(reading.weight_kg, 72);
+      assert.equal(reading.bmi, age < 18 ? 22.2 : 23.5);
+      assert.equal((await head.get()).get("version"), 1);
+      assert.deepEqual((await head.collection("private").doc("draft").get()).data(), savedDraft);
+      assert.equal((await db.collection("audit_events").where("action", "==", "bmi_check_in.recorded").get()).size, 1);
+
+      const history = () => api.get("/clients/client/weight-history").auth(owner, { type: "bearer" });
+      const row = { id: `bmi-${cycle}`, details: { weight_kg: 72, height_cm: height }, recorded_at: reading.recorded_at };
+      assert.deepEqual((await history().expect(200)).body.data.records, [row]);
+
+      if (age === 18) {
+        await db.doc("users/client").update({ date_of_birth: draft.answers.date_of_birth });
+        await submit({ ...draft, expected_version: 1, expected_draft_revision: 1, request_id: "after-bmi-check-in" }).expect(200);
+        assert.deepEqual((await schedule().expect(200)).body.data.current_check_in, reading);
+        const batch = db.batch();
+        const timestamp = Timestamp.fromDate(new Date(reading.recorded_at));
+        for (let index = 0; index < 49; index++) {
+          batch.create(head.collection("versions").doc(`same-time-${index}`), {
+            client_id: "client", submitted_at: timestamp, health_information: { weight_kg: 70 },
+          });
+        }
+        await batch.commit();
+        const firstPage = (await history().expect(200)).body.data;
+        assert.equal(firstPage.records.length, 50);
+        assert(!firstPage.records.some((record: { id: string }) => record.id === row.id));
+        const secondPage = (await history().query({ after: firstPage.next_cursor }).expect(200)).body.data;
+        assert(secondPage.records.some((record: { id: string }) => record.id === row.id));
+        const afterCheckIn = (await history().query({ after: row.id }).expect(200)).body.data.records;
+        assert.deepEqual(afterCheckIn.map((record: { id: string }) => record.id), ["1"]);
+      }
+    });
+  }
 
   it("keeps the weight reminder schedule owner-only and completes only the submitted period", async () => {
     const { api, draft, owner, submit } = await submissionFixture();

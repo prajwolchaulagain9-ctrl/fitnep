@@ -158,6 +158,20 @@ it("confirms existing private Cloudinary assets on upload retry", async t => {
   await assert.rejects(storage.write(assetId, "Care.png", "image/png", bytes), attachmentError(503));
 });
 
+it("distinguishes a private storage provider failure without returning provider details to chat", async t => {
+  t.mock.method(cloudinary.uploader, "upload_stream", (_options: UploadApiOptions, done: UploadResponseCallback) => {
+    const stream = new PassThrough();
+    stream.resume();
+    stream.once("end", () => done({ name: "UploadError", http_code: 502, message: "Provider details" }, undefined));
+    return stream;
+  });
+  const storage = cloudinarySupportChatAttachmentStorageFromEnv("cloudinary://test-key:test-secret@fitnep-example")!;
+  await assert.rejects(storage.write("e".repeat(64), "Meal.png", "image/png", await png()), error =>
+    error instanceof SupportChatAttachmentError && error.status === 503 &&
+    error.code === "attachment-storage-unavailable" && error.providerStatus === 502 &&
+    !error.message.includes("Provider details"));
+});
+
 it("fetches raw attachments through authenticated Cloudinary URLs without following redirects", async t => {
   const assetId = "d".repeat(64);
   const storage = cloudinarySupportChatAttachmentStorageFromEnv("cloudinary://test-key:test-secret@fitnep-example")!;

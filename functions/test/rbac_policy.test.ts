@@ -310,6 +310,8 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
   const chatRoutes = [["get", "/support-chat/client"], ["get", "/support-chat/client/messages"],
     ["post", "/support-chat/client/messages"], ["post", "/support-chat/client/attachments"],
     ["post", "/support-chat/client/escalation/in-progress"],
+    ["patch", "/support-chat/client/preferences"],
+    ["patch", `/support-chat/client/messages/${"a".repeat(64)}`],
     ["get", `/support-chat/client/attachments/${"a".repeat(64)}`]] as const;
   const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
     authVerifier: {
@@ -334,13 +336,14 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     for (const [method, path] of [["GET", "/support-chat/Client_1"], ["GET", "/support-chat/Client_1/messages"],
       ["POST", "/support-chat/Client_1/messages"], ["POST", "/support-chat/Client_1/attachments/"],
       ["GET", "/support-chat/Client_1/attachments/file"], ["HEAD", "/support-chat/Client_1/attachments/file/"],
-      ["HEAD", "/support-chat/Client_1/messages/"]]) {
+      ["HEAD", "/support-chat/Client_1/messages/"], ["PATCH", "/support-chat/Client_1/messages/message-1"],
+      ["PATCH", "/support-chat/Client_1/preferences"]]) {
       assert.deepEqual(endpointAccess(method!, path!),
         { permission: "use_support_chat", resource: "support_chat", recordId: "Client_1" }, `${method} ${path}`);
     }
     for (const [method, path] of [["POST", "/support-chat/client"], ["PATCH", "/support-chat/client/messages"],
       ["DELETE", "/support-chat/client/messages"], ["GET", "/support-chat/client/messages/message-1"],
-      ["PATCH", "/support-chat/client/messages/message-1"], ["GET", "/support-chat"],
+      ["GET", "/support-chat"],
       ["DELETE", "/support-chat/client/messages/message-1"], ["POST", "/support-chat/client/messages/message-1/delete"]]) {
       assert.equal(endpointAccess(method!, path!), null, `${method} ${path}`);
     }
@@ -365,11 +368,11 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
     }
   });
 
-  it("has no route that deletes a Support Chat message, for any role", async () => {
+  it("rejects legacy and HTTP DELETE requests for Support Chat messages, for every role", async () => {
     const app = tokenApp();
     const message = `/support-chat/client/messages/${"a".repeat(64)}`;
     const attempts = [["post", message + "/delete"], ["post", message + "/delete/"], ["post", message.toUpperCase() + "/DELETE"],
-      ["delete", message], ["patch", message], ["delete", "/support-chat/client/messages"],
+      ["delete", message], ["delete", "/support-chat/client/messages"],
       ["delete", "/support-chat/client"]] as const;
     for (const [method, path] of attempts) {
       await request(app)[method](path).send({ scope: "everyone" }).expect(401);

@@ -49,9 +49,10 @@ initial setup as a fallback. **Quick access → Progress** opens BMI, check-ins,
 and weight history. The first BMI check-in is due 15 days after the first
 verified meal plan publication. A new check-in opens every 15 days on the
 Nepal calendar. When it is due, select **Record check-in** on **Home** or
-**Progress**, confirm or update height and weight, and submit the saved intake.
-An unchanged measurement can count. **Progress** shows the saved check-in and
-the next due date. The optional weight reminder has its own schedule.
+**Progress**, enter your current weight, and select **Save check-in**. Clients
+under 18 also enter their height. Adults use their saved height. **Progress**
+shows the saved check-in, measurement history, and the next due date. The
+optional weight reminder has its own schedule.
 
 **Explore** opens the client stories page. **Wellness Essentials** shows a
 coming-soon screen, and **Workout Routine** is locked. Sleep and steps remain
@@ -168,10 +169,9 @@ escalation workspace.
    that the meals and totals match that day.
 4. Open **Progress**. Check that the BMI uses the latest submitted height
    and weight. With a first publication at least 15 days ago and a check-in
-   due, select **Record check-in**, update or confirm the measurements, advance
-   through the saved intake, and select **Save check-in**. Verify **Recorded**
-   and the next check-in date. Another intake submission in the same cycle
-   replaces that cycle's reading.
+   due, select **Record check-in** and enter weight. Check that the pop-up also
+   asks clients under 18 for height. Select **Save check-in**, then verify
+   **Recorded**, the updated measurement history, and the next check-in date.
 
 ## Run the app
 

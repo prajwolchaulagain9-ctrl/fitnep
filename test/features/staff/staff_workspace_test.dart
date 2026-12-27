@@ -525,10 +525,11 @@ void main() {
           expect(find.text('Open conversation').hitTestable(), findsOneWidget);
           expect(find.text('Latest from client').hitTestable(), findsOneWidget);
           expect(server.historyReads, 0);
-          final records = find.widgetWithText(
-            FitSettingsTile,
-            'Client records',
-          );
+          expect(find.text('Archive'), findsOneWidget);
+          expect(find.text('Mute'), findsOneWidget);
+          expect(find.text('Clear chat'), findsOneWidget);
+          expect(find.text('Block'), findsNothing);
+          final records = find.text('Client records');
           await tester.ensureVisible(records);
           await tester.pumpAndSettle();
           expect(records.hitTestable(), findsOneWidget);

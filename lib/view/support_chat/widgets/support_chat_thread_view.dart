@@ -15,6 +15,7 @@ import '../../../model/support_chat/support_chat_message.dart';
 import '../../../repo/packages/package_repository.dart'
     show newPackageRequestId;
 import '../../../repo/shared/friendly_error.dart';
+import '../../../repo/support_chat/support_chat_repository.dart';
 import '../../../viewmodel/support_chat/support_chat_controller.dart';
 import '../../../viewmodel/shared/connection_status.dart';
 import '../../../viewmodel/support_chat/support_message_queue_controller.dart';
@@ -23,6 +24,7 @@ import '../../shared/formats.dart';
 import '../../shared/status_badges.dart';
 import '../../follow_ups.dart';
 import '../pages/support_chat_attachment_page.dart';
+import 'support_chat_action_menu.dart';
 import 'support_chat_composer.dart';
 import 'support_chat_file_card.dart';
 import 'support_chat_escalation_actions.dart';
@@ -305,6 +307,100 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
           if (_refreshes == 0) _refreshFromToolbar = false;
         });
       }
+    }
+  }
+
+  Future<void> _changeMessage(
+    SupportChatMessage message,
+    _MessageAction action,
+  ) async {
+    String? text;
+    if (action == _MessageAction.edit) {
+      text = await _editMessageDialog(context, message.text!);
+      if (text == null) return;
+    } else {
+      final everyone = action == _MessageAction.deleteForEveryone;
+      final confirmed = await confirmAction(
+        context,
+        title: everyone ? 'Delete for everyone?' : 'Delete for me?',
+        message: everyone
+            ? 'This removes the message from the conversation for everyone.'
+            : 'This removes the message from your chat only.',
+        confirmLabel: action.label,
+        destructive: true,
+      );
+      if (!confirmed) return;
+    }
+    if (!mounted) return;
+    try {
+      await ref
+          .read(supportChatRepositoryProvider)
+          .changeMessage(
+            widget.clientId,
+            viewerId: widget.viewerId,
+            messageId: message.id,
+            action: switch (action) {
+              _MessageAction.edit => 'edit',
+              _MessageAction.deleteForEveryone => 'delete',
+              _ => 'hide',
+            },
+            text: text,
+          );
+      if (mounted) await _controller.refresh(hideOnFailure: true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'update this message'),
+        tone: FitTone.danger,
+      );
+      // A receipt can arrive while the confirmation is open.
+      await _refresh(quiet: true);
+    }
+  }
+
+  Future<void> _clientChatActions(BuildContext anchor) async {
+    final clear = await showSupportChatActionMenu(
+      anchor,
+      label: 'Conversation actions',
+      items: [
+        supportChatAction(
+          anchor,
+          true,
+          'Clear chat',
+          Icons.clear_all_rounded,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || clear != true) return;
+    final confirmed = await confirmAction(
+      context,
+      title: 'Clear this chat?',
+      message: 'This removes earlier messages from your view. Other participants keep their history.',
+      confirmLabel: 'Clear chat',
+      destructive: true,
+    );
+    if (!mounted || !confirmed) return;
+    try {
+      await ref
+          .read(supportChatRepositoryProvider)
+          .changePreferences(
+            widget.clientId,
+            viewerId: widget.viewerId,
+            setting: 'clear',
+            value: true,
+          );
+      if (!mounted) return;
+      await _controller.refresh(hideOnFailure: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showMessage('Chat cleared for you.');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        friendlyErrorMessage(error, action: 'clear this chat'),
+        tone: FitTone.danger,
+      );
     }
   }
 
@@ -596,6 +692,14 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
               color: Theme.of(context).colorScheme.tertiary,
               icon: const Icon(LucideIcons.camera),
             ),
+          if (_ownChat && thread.asData != null)
+            Builder(
+              builder: (anchor) => IconButton(
+                tooltip: 'Conversation actions',
+                onPressed: _sending ? null : () => _clientChatActions(anchor),
+                icon: const Icon(Icons.more_vert_rounded),
+              ),
+            ),
           IconButton(
             tooltip: 'Refresh chat',
             onPressed: _refreshes > 0 || _sending
@@ -692,6 +796,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
                                     !_sending
                                 ? _beginReply
                                 : null,
+                            onChangeMessage:
+                                widget.escalationOnly || widget.readOnly
+                                ? null
+                                : _changeMessage,
                             matches: _searching ? _matchesSearch : null,
                             events: events ?? const [],
                             onOpenPhoto: (recordId) {
@@ -936,6 +1044,7 @@ class _Messages extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
+    this.onChangeMessage,
     this.matches,
     this.events = const [],
   });
@@ -947,6 +1056,7 @@ class _Messages extends StatelessWidget {
   final List<Widget> pending;
   final GlobalKey Function(String) messageKey;
   final Set<String> seen;
+  final void Function(SupportChatMessage, _MessageAction)? onChangeMessage;
   final VoidCallback onLoadOlder;
   final ValueChanged<String> onOpenPhoto;
   final void Function(String, SupportChatAttachment) onOpenAttachment;
@@ -1067,6 +1177,9 @@ class _Messages extends StatelessWidget {
               onOpenAttachment: onOpenAttachment,
               loadAttachment: loadAttachment,
               onReply: onReply == null ? null : () => onReply!(message),
+              onChange: onChangeMessage == null
+                  ? null
+                  : (action) => onChangeMessage!(message, action),
             ),
           ],
         );
@@ -1105,7 +1218,7 @@ class _SendingMessage extends StatelessWidget {
       own: true,
       compact: true,
       topGap: AppSpacing.sm,
-      onActions: () => _showMessageActions(context, {
+      onActions: (anchor) => _showMessageActions(context, anchor, {
         _MessageAction.copy: () => _copyMessage(context, text),
         _MessageAction.select: () => _selectMessageText(context, text),
       }),
@@ -1169,7 +1282,7 @@ class _QueuedMessage extends StatelessWidget {
       own: true,
       compact: true,
       topGap: AppSpacing.sm,
-      onActions: () => _showMessageActions(context, {
+      onActions: (anchor) => _showMessageActions(context, anchor, {
         _MessageAction.copy: () => _copyMessage(context, entry.text),
         _MessageAction.select: () => _selectMessageText(context, entry.text),
         _MessageAction.retry: ?onRetry,
@@ -1298,6 +1411,7 @@ class _Bubble extends StatelessWidget {
     required this.onOpenAttachment,
     required this.loadAttachment,
     required this.onReply,
+    required this.onChange,
   });
 
   final bool seen;
@@ -1309,6 +1423,7 @@ class _Bubble extends StatelessWidget {
   final Future<Uint8List> Function(String, SupportChatAttachment)?
   loadAttachment;
   final VoidCallback? onReply;
+  final ValueChanged<_MessageAction>? onChange;
 
   @override
   Widget build(BuildContext context) {
@@ -1337,18 +1452,35 @@ class _Bubble extends StatelessWidget {
       compact: text != null,
       topGap: grouped ? AppSpacing.grouped : AppSpacing.md,
       onReply: onReply,
-      onActions: () => _showMessageActions(context, {
-        _MessageAction.reply: ?onReply,
-        if (text != null) ...{
-          _MessageAction.copy: () => _copyMessage(context, text),
-          _MessageAction.select: () => _selectMessageText(context, text),
-        },
-        if (message.attachment case final attachment?)
-          _MessageAction.attachment: () =>
-              onOpenAttachment(message.id, attachment),
-        if (message.photoRecordId case final recordId?)
-          _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
-      }),
+      onActions: (anchor) {
+        final age = DateTime.now().difference(message.createdAt);
+        unawaited(
+          _showMessageActions(context, anchor, {
+            _MessageAction.reply: ?onReply,
+            if (text != null)
+              _MessageAction.copy: () => _copyMessage(context, text),
+            _MessageAction.info: () =>
+                _showMessageInfo(context, message, own, seen),
+            if (message.attachment case final attachment?)
+              _MessageAction.attachment: () =>
+                  onOpenAttachment(message.id, attachment),
+            if (message.photoRecordId case final recordId?)
+              _MessageAction.mealPhoto: () => onOpenPhoto(recordId),
+            if (onChange case final change?) ...{
+              if (own &&
+                  text != null &&
+                  !age.isNegative &&
+                  age < const Duration(minutes: 5))
+                _MessageAction.edit: () => change(_MessageAction.edit),
+              _MessageAction.deleteForMe: () =>
+                  change(_MessageAction.deleteForMe),
+              if (own && !seen)
+                _MessageAction.deleteForEveryone: () =>
+                    change(_MessageAction.deleteForEveryone),
+            },
+          }),
+        );
+      },
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1374,7 +1506,7 @@ class _Bubble extends StatelessWidget {
                 spacing: AppSpacing.xxs,
                 children: [
                   Text(
-                    time,
+                    message.editedAt == null ? time : 'Edited · $time',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: own ? colors.tertiary : colors.secondary,
                     ),
@@ -1462,7 +1594,7 @@ class _MessageBubble extends StatelessWidget {
   final double topGap;
   final Widget child;
   final VoidCallback? onReply;
-  final VoidCallback onActions;
+  final ValueChanged<Offset> onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -1500,8 +1632,8 @@ class _MessageBubble extends StatelessWidget {
           );
           final bubble = GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onLongPress: onActions,
-            onSecondaryTap: onActions,
+            onLongPressStart: (details) => onActions(details.globalPosition),
+            onSecondaryTapDown: (details) => onActions(details.globalPosition),
             child: surface,
           );
           return Align(
@@ -1521,6 +1653,14 @@ class _MessageBubble extends StatelessWidget {
 enum _MessageAction {
   reply('Reply', Icons.reply_rounded),
   copy('Copy message', Icons.copy_rounded),
+  info('Message info', Icons.info_outline_rounded),
+  edit('Edit message', Icons.edit_outlined),
+  deleteForMe('Delete for me', Icons.visibility_off_outlined, FitTone.danger),
+  deleteForEveryone(
+    'Delete for everyone',
+    Icons.delete_outline_rounded,
+    FitTone.danger,
+  ),
   select('Select text', Icons.text_fields_rounded),
   attachment('Open attachment', Icons.attach_file_rounded),
   mealPhoto('Open meal photo', Icons.photo_outlined),
@@ -1535,27 +1675,87 @@ enum _MessageAction {
 
 Future<void> _showMessageActions(
   BuildContext context,
+  Offset anchor,
   Map<_MessageAction, VoidCallback> actions,
 ) async {
   if (actions.isEmpty) return;
   FocusScope.of(context).unfocus();
-  final action = await showFitSheet<_MessageAction>(
+  final action = await showSupportChatActionMenu(
     context,
-    builder: (context) => FitSheetBody(
-      title: 'Message actions',
-      children: [
-        for (final action in actions.keys)
-          FitSettingsTile(
-            icon: action.icon,
-            title: action.label,
-            tone: action.tone,
-            onTap: () => Navigator.pop(context, action),
-          ),
-      ],
-    ),
+    label: 'Message actions',
+    anchor: anchor,
+    items: [
+      for (final action in actions.keys)
+        supportChatAction(
+          context,
+          action,
+          action.label,
+          action.icon,
+          destructive: action.tone == FitTone.danger,
+        ),
+    ],
   );
   if (context.mounted) actions[action]?.call();
 }
+
+Future<void> _showMessageInfo(
+  BuildContext context,
+  SupportChatMessage message,
+  bool own,
+  bool seen,
+) => explainInDialog(
+  context,
+  title: 'Message info',
+  message: [
+    'Sent ${DateFormat.yMMMd().add_jm().format(message.createdAt.toLocal())}',
+    if (message.editedAt case final edited?)
+      'Edited ${DateFormat.yMMMd().add_jm().format(edited.toLocal())}',
+    if (own) seen ? 'Seen by recipient' : 'Awaiting a read receipt',
+  ].join('\n'),
+);
+
+Future<String?> _editMessageDialog(BuildContext context, String original) =>
+    showDialog<String>(
+      context: context,
+      builder: (context) {
+        var draft = original;
+        return StatefulBuilder(
+          builder: (context, setState) {
+            final text = draft.trim();
+            final tooLong = text.runes.length > maxSupportChatMessageLength;
+            return AlertDialog(
+              scrollable: true,
+              title: const Text('Edit message'),
+              content: TextFormField(
+                initialValue: original,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  labelText: 'Message',
+                  errorText: tooLong
+                      ? 'Use up to $maxSupportChatMessageLength characters.'
+                      : null,
+                ),
+                onChanged: (value) => setState(() => draft = value),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: text.isEmpty || text == original || tooLong
+                      ? null
+                      : () => Navigator.pop(context, text),
+                  child: const Text('Save edit'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
 
 Future<void> _copyMessage(BuildContext context, String text) async {
   try {

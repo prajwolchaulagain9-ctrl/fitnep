@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../model/notifications/weight_reminder_schedule.dart';
 import '../../../model/shared/nepal_time.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../routes/app_routes.dart';
+import 'client_bmi_check_in_dialog.dart';
 
 class ClientBmiCheckInCard extends ConsumerWidget {
   const ClientBmiCheckInCard({
@@ -86,10 +85,24 @@ class ClientBmiCheckInCard extends ConsumerWidget {
             }),
             if (canRecord)
               FilledButton.icon(
-                onPressed: () => context.pushNamed(
-                  AppRoutes.intakeEditorName,
-                  queryParameters: {AppRoutes.bmiCheckInQuery: 'true'},
-                ),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final saved = await showDialog<bool>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder: (_) => ClientBmiCheckInDialog(
+                      clientId: clientId,
+                      dueAt: period.dueAt,
+                      heightRequired: checkIn!.heightRequired,
+                    ),
+                  );
+                  if (saved == true && messenger.mounted) {
+                    messenger.showMessage(
+                      'BMI check-in saved.',
+                      tone: FitTone.success,
+                    );
+                  }
+                },
                 icon: const Icon(Icons.edit_outlined),
                 label: const Text('Record check-in'),
               ),
