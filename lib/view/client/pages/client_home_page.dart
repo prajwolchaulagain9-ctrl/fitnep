@@ -21,7 +21,6 @@ import '../../shared/role_home.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_bottom_navigation.dart';
 import '../widgets/client_engagement_sections.dart';
-import '../widgets/client_greeting.dart';
 import '../widgets/client_health_overview.dart';
 import '../widgets/client_quick_access.dart';
 
@@ -95,7 +94,10 @@ class ClientHomePage extends ConsumerWidget {
         ]).then<void>((_) {}, onError: (Object _) {});
       },
       children: [
-        ClientGreeting(name: fullName == null ? null : greetingName(fullName)),
+        RoleGreeting(
+          name: fullName == null ? null : greetingName(fullName),
+          greetingKey: const Key('client_home_greeting'),
+        ),
         const SizedBox(height: AppSpacing.lg),
         ClientHealthOverview(clientId: clientId),
         ClientEngagementSections(clientId: clientId),
@@ -185,18 +187,6 @@ class ClientHomePage extends ConsumerWidget {
           subtitle: 'Meet the FitNep nutrition team',
           onTap: () => context.pushNamed(AppRoutes.dietitians),
         ),
-        const SizedBox(height: 12),
-        FitActionCard(
-          key: const Key('client_home_staff_support_link'),
-          icon: Icons.support_agent_rounded,
-          title: 'Staff Support',
-          subtitle: 'Chat with FitNep support staff',
-          onTap: () => context.pushNamed(AppRoutes.clientStaffSupportName),
-        ),
-        const SizedBox(height: AppSpacing.section),
-        const SectionHeader(title: 'Your FitNep updates'),
-        const SizedBox(height: 12),
-        const _UpdateTypesCard(),
       ],
     );
   }
@@ -220,76 +210,6 @@ class _MembershipActions extends StatelessWidget {
           onPressed: () => context.push(AppRoutes.clientMembership),
           icon: const Icon(Icons.card_membership_rounded),
           label: const Text('Membership'),
-        ),
-      ],
-    );
-  }
-}
-
-class _UpdateTypesCard extends StatelessWidget {
-  const _UpdateTypesCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return const FitCard(
-      child: Column(
-        children: [
-          // Only notices the app sends to clients today.
-          _UpdateTypeRow(
-            icon: Icons.restaurant_menu_rounded,
-            title: 'Diet plans',
-            subtitle: 'When your diet plan is ready to view',
-          ),
-          Divider(height: 24),
-          _UpdateTypeRow(
-            icon: Icons.event_note_rounded,
-            title: 'Consultations',
-            subtitle: 'Scheduled and cancelled consultations',
-          ),
-          Divider(height: 24),
-          _UpdateTypeRow(
-            icon: Icons.assignment_outlined,
-            title: 'Intake requests',
-            subtitle: 'When your care team needs more intake details',
-          ),
-          Divider(height: 24),
-          _UpdateTypeRow(
-            icon: Icons.payments_outlined,
-            title: 'Payments',
-            subtitle: 'Payment decisions and membership updates',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _UpdateTypeRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _UpdateTypeRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        IconBadge(icon: icon, size: AppSizes.badgeSmall),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 2),
-              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
         ),
       ],
     );

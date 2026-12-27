@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/consultations/consultation.dart';
 import 'package:fitnep/model/notifications/notification_destination_record.dart';
@@ -102,7 +101,10 @@ void main() {
       final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
 
       expect(find.byType(DietitianHomePage), findsOneWidget);
-      expect(find.text('Hello, Pratik'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^👋 Good \w+, Pratik$')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('dietitian_home_task_today')), findsOne);
       expect(find.byKey(const Key('dietitian_home_assigned_tile')), findsOne);
       expect(find.byKey(const Key('dietitian_home_review_tile')), findsOne);
@@ -263,12 +265,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('sign_out_dialog')), findsNothing);
       expect(router.routeInformationProvider.value.uri.path, '/dietitian/home');
-      // The account menu offers only Profile.
+      // The avatar opens Profile at once.
       await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      expect(find.byType(MenuItemButton), findsOneWidget);
-      expect(find.text('Sign out'), findsNothing);
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(
         router.routeInformationProvider.value.uri.path,

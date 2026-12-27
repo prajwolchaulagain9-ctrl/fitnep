@@ -53,8 +53,6 @@ class AdminHomePage extends ConsumerWidget {
       children: [
         RoleGreeting(
           name: greetingName(ownDisplayName(ref)),
-          title: 'Business overview',
-          message: 'Payments, clients, staff and packages.',
           greetingKey: const Key('admin_home_greeting'),
         ),
         const SizedBox(height: AppSpacing.lg),

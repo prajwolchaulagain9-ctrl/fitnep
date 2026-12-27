@@ -240,10 +240,6 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
       children: [
         RoleGreeting(
           name: greetingName(ownDisplayName(ref)),
-          title: 'Your workspace',
-          message:
-              'Consultations, client intakes and meal plans for your '
-              'assigned clients.',
           greetingKey: const Key('dietitian_home_greeting'),
         ),
         if (openTasks == 0) ...const [

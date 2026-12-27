@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../model/shared/nepal_time.dart';
 import '../../widgets/ui/fitnep_ui.dart';
-import '../../widgets/wellness_illustration.dart';
 
 /// The frame of every role's Home: the shared top bar, the role's bottom
 /// tabs, pull to refresh and one centred, scrolling column. A second tap on
@@ -61,62 +61,72 @@ class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
   );
 }
 
-/// The welcome panel at the top of the staff, dietitian and admin Home. The
-/// client Home has its own compact `ClientGreeting`.
-class RoleGreeting extends StatelessWidget {
+/// The greeting for the time of day in Nepal at [instant], whatever time zone
+/// the phone uses.
+String nepalGreeting(DateTime instant) =>
+    switch (nepalWallClock(instant).hour) {
+      >= 5 && < 12 => 'Good morning',
+      >= 12 && < 17 => 'Good afternoon',
+      >= 17 && < 21 => 'Good evening',
+      _ => 'Good night',
+    };
+
+/// The compact greeting at the top of every role's Home.
+///
+/// It has no timer: the time is read again when the app is resumed and when
+/// the person comes back to Home from another page.
+class RoleGreeting extends StatefulWidget {
   const RoleGreeting({
     required this.name,
-    required this.title,
-    required this.message,
     required this.greetingKey,
-    this.scene = WellnessScene.care,
+    this.now = DateTime.now,
     super.key,
   });
 
-  /// The user's first name, or null while it is unknown.
+  /// The person's first name, or null while it is unknown.
   final String? name;
-
-  /// Names the workspace, for example "Business overview".
-  final String title;
-
-  /// One sentence about what the user finds here.
-  final String message;
   final Key greetingKey;
-  final WellnessScene scene;
+
+  /// The current time; tests replace it.
+  final DateTime Function() now;
+
+  @override
+  State<RoleGreeting> createState() => _RoleGreetingState();
+}
+
+class _RoleGreetingState extends State<RoleGreeting> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    // Changes when another page covers Home or is closed again, which builds
+    // this greeting with the current time.
+    TickerMode.valuesOf(context);
+    final time = nepalGreeting(widget.now());
+    final greeting = widget.name == null ? time : '$time, ${widget.name}';
     return GradientHeader(
-      child: Row(
-        spacing: AppSpacing.sm,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name == null ? 'Hello' : 'Hello, $name',
-                  key: greetingKey,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.hairline),
-                Text(title, style: theme.textTheme.headlineMedium),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  message,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          WellnessIllustration(scene: scene, size: 72),
-        ],
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      child: Text(
+        '👋 $greeting',
+        // The wave is decoration; screen readers read the greeting only.
+        semanticsLabel: greeting,
+        key: widget.greetingKey,
+        style: Theme.of(context).textTheme.titleLarge,
       ),
     );
   }

@@ -53,10 +53,6 @@ class StaffHomePage extends ConsumerWidget {
     children: [
       RoleGreeting(
         name: greetingName(ownDisplayName(ref)),
-        title: 'Your workspace',
-        message:
-            'Clients, diet plans, messages and meal photos for your '
-            'assigned clients.',
         greetingKey: const Key('staff_home_greeting'),
       ),
       const FollowUpDashboard(),

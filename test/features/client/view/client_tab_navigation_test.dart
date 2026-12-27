@@ -5,7 +5,6 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/repo/notifications/notification_repository.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/pages/profile_page.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
@@ -64,7 +63,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(ClientHomePage), findsOneWidget);
-      expect(find.textContaining(RegExp(r'^Good \w+, Tab$')), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^👋 Good \w+, Tab$')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('client_home_bmi_tile')), findsOneWidget);
       expect(find.text('25.0'), findsOneWidget);
       expect(find.text('64 kg'), findsOneWidget);
@@ -192,25 +194,13 @@ void main() {
         find.descendant(of: avatar, matching: find.text('TC')),
         findsOneWidget,
       );
-      // The avatar opens the account menu; tapping it again, or anywhere
-      // outside, closes it.
+      // It opens Profile at once, without a menu, and Sign out is beside it.
+      expect(find.byType(MenuAnchor), findsNothing);
+      expect(
+        tester.getTopLeft(find.byKey(ClientHomePage.signOutButtonKey)).dx,
+        greaterThan(tester.getTopLeft(avatar).dx),
+      );
       await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
-      expect(find.byType(MenuItemButton), findsOneWidget);
-      expect(find.text('Sign out'), findsNothing);
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tapAt(const Offset(20, 300));
-      await tester.pumpAndSettle();
-      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsNothing);
-      expect(find.byType(ClientHomePage), findsOneWidget);
-      await tester.tap(avatar);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ProfileAvatarButton.profileItemKey));
       await tester.pumpAndSettle();
       expect(find.byType(ProfilePage), findsOneWidget);
       // Sign out stays at the top right once the profile has loaded, beside
@@ -647,17 +637,8 @@ void main() {
           );
           expect(tester.takeException(), isNull, reason: key);
         }
-        await tester.scrollUntilVisible(
-          find.text('Payments'),
-          200,
-          scrollable: list,
-        );
-        expect(tester.takeException(), isNull);
-        // Only notices the app really sends; no Training card without a
+        // The dietitians are the end of the page. No Training card without a
         // working workout feature.
-        for (final shown in ['Diet plans', 'Intake requests', 'Payments']) {
-          expect(find.text(shown), findsOneWidget, reason: shown);
-        }
         for (final hidden in [
           'Training',
           'Messages',

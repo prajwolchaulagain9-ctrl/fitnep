@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/authorization/role_permissions.dart';
@@ -11,7 +12,7 @@ import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/repo/packages/package_purchase_repository.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
-import 'package:fitnep/view/client/widgets/client_greeting.dart';
+import 'package:fitnep/view/shared/role_home.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/account/own_profile_controller.dart'
     show greetingName;
@@ -21,6 +22,7 @@ import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,6 +46,14 @@ String _shown(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(_key)).data!;
 
 void main() {
+  // The real font: the test font is much wider than the text people see.
+  setUpAll(() async {
+    final font = File('lib/view/assets/fonts/Inter-Variable.ttf');
+    await (FontLoader(
+      'Inter',
+    )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
+  });
+
   test('Given each hour in Nepal, when the greeting is chosen, then it matches that part of the day', () {
     for (var hour = 0; hour < 24; hour++) {
       expect(
@@ -99,6 +109,16 @@ void main() {
     expect(greetingName('Barsha'), 'Barsha');
     expect(greetingName('  Barsha \t Kumari  Pariyar '), 'Barsha');
     expect(greetingName('बर्षा परियार'), 'बर्षा');
+    for (final name in [
+      'Dt. Barsha P.',
+      'Dt Barsha P.',
+      'dr. Barsha',
+      'Dr Barsha',
+    ]) {
+      expect(greetingName(name), 'Barsha', reason: name);
+    }
+    expect(greetingName('Drishti Rai'), 'Drishti');
+    expect(greetingName('Dt.'), isNull);
     expect(greetingName(''), isNull);
     expect(greetingName(' \t\n '), isNull);
   });
@@ -119,7 +139,7 @@ void main() {
     ),
     home: Scaffold(
       body: ListView(
-        children: [ClientGreeting(name: name, now: now)],
+        children: [RoleGreeting(name: name, greetingKey: _key, now: now)],
       ),
     ),
   );
@@ -129,7 +149,7 @@ void main() {
     (tester) async {
       var now = _nepal(11, 59);
       await tester.pumpWidget(app(() => now));
-      expect(_shown(tester), 'Good morning, Barsha');
+      expect(_shown(tester), '👋 Good morning, Barsha');
       now = _nepal(17);
       // A pending timer would fail this test when it ends.
       await tester.pump(const Duration(hours: 6));
@@ -144,7 +164,20 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(state);
       }
       await tester.pump();
-      expect(_shown(tester), 'Good evening, Barsha');
+      expect(_shown(tester), '👋 Good evening, Barsha');
+    },
+  );
+
+  testWidgets(
+    'Given the greeting, when a screen reader reads it, then the wave is left out',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(app(() => _nepal(13)));
+      expect(_shown(tester), '👋 Good afternoon, Barsha');
+      expect(find.bySemanticsLabel('Good afternoon, Barsha'), findsOneWidget);
+      await tester.pumpWidget(app(() => _nepal(13), name: null));
+      expect(_shown(tester), '👋 Good afternoon');
+      semantics.dispose();
     },
   );
 
@@ -153,7 +186,7 @@ void main() {
     (tester) async {
       var now = _nepal(16, 59);
       await tester.pumpWidget(app(() => now));
-      expect(_shown(tester), 'Good afternoon, Barsha');
+      expect(_shown(tester), '👋 Good afternoon, Barsha');
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
       unawaited(
         navigator.push(
@@ -164,7 +197,7 @@ void main() {
       now = _nepal(21);
       navigator.pop();
       await tester.pumpAndSettle();
-      expect(_shown(tester), 'Good night, Barsha');
+      expect(_shown(tester), '👋 Good night, Barsha');
     },
   );
 
@@ -177,8 +210,9 @@ void main() {
         addTearDown(tester.view.reset);
         await tester.pumpWidget(app(() => _nepal(13), mode: mode));
         expect(
-          tester.getSize(find.byType(ClientGreeting)).height,
-          lessThan(90),
+          tester.getSize(find.byType(RoleGreeting)).height,
+          lessThan(60),
+          reason: 'one line',
         );
         await tester.pumpWidget(
           app(
@@ -231,10 +265,10 @@ void main() {
       );
       await tester.pump();
       final unnamed = matches(
-        RegExp(r'^Good (morning|afternoon|evening|night)$'),
+        RegExp(r'^👋 Good (morning|afternoon|evening|night)$'),
       );
       final named = matches(
-        RegExp(r'^Good (morning|afternoon|evening|night), Barsha$'),
+        RegExp(r'^👋 Good (morning|afternoon|evening|night), Barsha$'),
       );
       expect(_shown(tester), unnamed);
 
@@ -308,7 +342,7 @@ void main() {
       }
 
       const home = ClientHomePage(clientId: 'client-1');
-      const greetings = 'Good (morning|afternoon|evening|night)';
+      const greetings = '👋 Good (morning|afternoon|evening|night)';
       Finder onWeightTile(String text) => find.descendant(
         of: find.byKey(const Key('client_home_weight_tile')),
         matching: find.text(text),

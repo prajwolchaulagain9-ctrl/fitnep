@@ -82,12 +82,17 @@ String ownDisplayName(WidgetRef ref) {
   return ref.watch(accountSessionProvider).value?.fullName ?? '';
 }
 
-/// The first name for a Home greeting, without a dietitian's "Dt." title,
-/// or null when no name is stored.
+/// Titles people write before their name, with or without the dot.
+const _titles = {'dt', 'dt.', 'dr', 'dr.'};
+
+/// The first name for a Home greeting, without a title such as "Dt.", or null
+/// when no name is stored.
 String? greetingName(String fullName) {
   final words = fullName
       .trim()
       .split(RegExp(r'\s+'))
-      .where((word) => word.isNotEmpty && word.toLowerCase() != 'dt.');
+      .where(
+        (word) => word.isNotEmpty && !_titles.contains(word.toLowerCase()),
+      );
   return words.isEmpty ? null : words.first;
 }

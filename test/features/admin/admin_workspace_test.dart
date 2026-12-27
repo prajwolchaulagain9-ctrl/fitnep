@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/shared/role_dashboard_app_bar.dart';
 import 'package:fitnep/view/shared/top_back_button.dart';
 import 'package:fitnep/model/packages/payment_models.dart';
@@ -84,7 +83,10 @@ void main() {
 
       expect(find.byType(AdminHomePage), findsOneWidget);
       expect(find.text('Admin/CEO dashboard'), findsOneWidget);
-      expect(find.text('Hello, Sita'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'^👋 Good \w+, Sita$')),
+        findsOneWidget,
+      );
       final pending = tester.widget<Text>(
         find.descendant(
           of: find.byKey(const Key('admin_home_pending_tile')),
@@ -155,16 +157,7 @@ void main() {
       expect(find.byType(AdminHomePage), findsOneWidget);
       expect(back, findsNothing);
 
-      // The account menu offers only Profile; Sign out has its own button.
-      await tester.tap(
-        find.byKey(RoleDashboardAppBar.profileKey(AdminHomePage.keyPrefix)),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(MenuItemButton), findsOneWidget);
-      expect(find.byKey(ProfileAvatarButton.profileItemKey), findsOneWidget);
-      expect(find.text('Sign out'), findsNothing);
-      await tester.tapAt(const Offset(20, 400));
-      await tester.pumpAndSettle();
+      // Sign out has its own button beside the avatar.
       await tester.tap(
         find.byKey(RoleDashboardAppBar.signOutKey(AdminHomePage.keyPrefix)),
       );

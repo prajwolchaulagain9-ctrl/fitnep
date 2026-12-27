@@ -22,6 +22,7 @@ import 'package:fitnep/view/dietitian/pages/dietitian_home_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
+import 'package:fitnep/view/shared/role_home.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/account/own_profile_controller.dart';
 import 'package:fitnep/viewmodel/admin/package_management_controller.dart';
@@ -711,16 +712,10 @@ void main() {
       FitNepRole.dietitian,
       AppRoutes.dietitianHome,
       DietitianHomePage,
-      'Hello, Pratik',
-      'Hello, Sita',
+      'Pratik',
+      'Sita',
     ),
-    (
-      FitNepRole.admin,
-      AppRoutes.adminHome,
-      AdminHomePage,
-      'Hello, Mira',
-      'Hello, Sita',
-    ),
+    (FitNepRole.admin, AppRoutes.adminHome, AdminHomePage, 'Mira', 'Sita'),
   ]) {
     testWidgets(
       "Given the ${role.name} Home page, when the user changes their name, then the greeting updates without repeated profile requests",
@@ -728,7 +723,10 @@ void main() {
         final api = _HubApi(role);
         final (:router, container: _) = await _open(tester, api, homePath);
         expect(find.byType(homeType), findsOneWidget);
-        expect(find.textContaining(before), findsOneWidget);
+        expect(
+          find.textContaining(RegExp('^👋 Good \\w+, $before\$')),
+          findsOneWidget,
+        );
         expect(api.profileReads, 1);
 
         router.go(AppRoutes.ownProfile);
@@ -747,7 +745,10 @@ void main() {
         for (var visit = 0; visit < 2; visit++) {
           router.go(homePath);
           await tester.pumpAndSettle();
-          expect(find.textContaining(after), findsOneWidget);
+          expect(
+            find.textContaining(RegExp('^👋 Good \\w+, $after\$')),
+            findsOneWidget,
+          );
           router.go(AppRoutes.notifications);
           await tester.pumpAndSettle();
         }
@@ -755,6 +756,103 @@ void main() {
         expect(api.profileReads, 2);
       },
     );
+  }
+
+  for (final (role, homePath, title, firstName, fullName) in [
+    (FitNepRole.client, AppRoutes.clientHome, 'FitNep', 'Asha', 'Asha Sharma'),
+    (
+      FitNepRole.staff,
+      AppRoutes.staffHome,
+      'Staff dashboard',
+      'Hari',
+      'Hari Shrestha',
+    ),
+    (
+      FitNepRole.dietitian,
+      AppRoutes.dietitianHome,
+      'Dietitian dashboard',
+      'Pratik',
+      'Dt. Pratik Ojha',
+    ),
+    (
+      FitNepRole.admin,
+      AppRoutes.adminHome,
+      'Admin/CEO dashboard',
+      'Mira',
+      'Mira Karki',
+    ),
+  ]) {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'Given the ${role.name} Home in $mode, when it shows, then it greets by first name, the avatar opens their own Profile and Sign out works',
+        (tester) async {
+          final auth = _Auth();
+          final (:router, container: _) = await _open(
+            tester,
+            _HubApi(role),
+            homePath,
+            auth: auth,
+            mode: mode,
+          );
+          String path() => router.routeInformationProvider.value.uri.path;
+          Finder inBar(Finder button) =>
+              find.descendant(of: find.byType(AppBar), matching: button);
+
+          // The same greeting on every Home, once, with nothing added to it.
+          expect(inBar(find.text(title)), findsWidgets);
+          final greeting = find.byType(RoleGreeting);
+          expect(greeting, findsOneWidget);
+          final text = tester.widget<Text>(
+            find.descendant(of: greeting, matching: find.byType(Text)),
+          );
+          expect(
+            text.data,
+            matches(
+              RegExp(
+                '^👋 Good (morning|afternoon|evening|night), $firstName\$',
+              ),
+            ),
+          );
+          expect(
+            text.style,
+            Theme.of(tester.element(greeting)).textTheme.titleLarge,
+          );
+
+          // Profile opens at once and is this person's own.
+          final avatar = inBar(find.byTooltip('Profile'));
+          expect(
+            tester.getTopLeft(inBar(find.byTooltip('Sign out'))).dx,
+            greaterThan(tester.getTopLeft(avatar).dx),
+          );
+          await tester.tap(avatar);
+          await tester.pumpAndSettle();
+          expect(find.byType(ProfilePage), findsOneWidget);
+          expect(
+            tester
+                .widget<Text>(find.byKey(const Key('account_header_name')))
+                .data,
+            fullName,
+          );
+          expect(find.text(role.label), findsOneWidget);
+
+          // Back on Home, Sign out asks first and then signs out.
+          router.go(homePath);
+          await tester.pumpAndSettle();
+          expect(greeting, findsOneWidget);
+          await tester.tap(inBar(find.byTooltip('Sign out')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('sign_out_cancel')));
+          await tester.pumpAndSettle();
+          expect((auth.signOuts, path()), (0, homePath));
+          await tester.tap(inBar(find.byTooltip('Sign out')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('sign_out_confirm')));
+          await tester.pumpAndSettle();
+          expect((auth.signOuts, path()), (1, AppRoutes.loginPath));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 
   group('sign out', () {
