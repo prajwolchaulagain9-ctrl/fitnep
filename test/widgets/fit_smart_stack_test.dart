@@ -55,6 +55,7 @@ void main() {
     double textScale = 1,
     ThemeMode mode = ThemeMode.light,
     bool reducedMotion = false,
+    bool equalCardHeights = false,
     ScrollController? page,
   }) async {
     tester.view.physicalSize = Size(width, 800);
@@ -78,7 +79,11 @@ void main() {
             controller: page,
             padding: AppLayout.pagePadding,
             children: [
-              FitSmartStack(label: 'Test stack', cards: cards),
+              FitSmartStack(
+                label: 'Test stack',
+                cards: cards,
+                equalCardHeights: equalCardHeights,
+              ),
               const Text('Below'),
               const SizedBox(height: 1200),
             ],
@@ -197,6 +202,189 @@ void main() {
       (tester) async {
         await show(tester, [_card('a'), _card('a')]);
         expect(tester.takeException(), isAssertionError);
+      },
+    );
+  });
+
+  group('Equal card heights', () {
+    /// The painted surface of a card, not only the space around it.
+    Rect surface(WidgetTester tester, String id) => tester.getRect(
+      find
+          .descendant(
+            of: find.byKey(Key('card-$id'), skipOffstage: false),
+            matching: find.byType(Material, skipOffstage: false),
+            skipOffstage: false,
+          )
+          .first,
+    );
+    double height(WidgetTester tester, String id) => surface(tester, id).height;
+
+    /// [count] cards of one line, except the last, which holds a box of [tall].
+    List<FitSmartStackCard> uneven(int count, double tall) => [
+      ..._cards(count - 1),
+      _card(_cards(count).last.id, SizedBox(height: tall)),
+    ];
+    final padding = AppLayout.cardPadding.vertical;
+
+    /// Every page shows whole cards inside the stack, and nothing below moves.
+    Future<void> expectNothingClipped(WidgetTester tester, int count) async {
+      final below = tester.getTopLeft(find.text('Below')).dy;
+      for (var page = 0; page * 2 < count; page++) {
+        if (page > 0) await tap(tester, _next);
+        final shown = visible(tester);
+        expect(shown, [
+          for (final card in _cards(count).skip(page * 2).take(2)) card.id,
+        ]);
+        final area = tester.getRect(find.byType(FitSmartStack));
+        final controls = tester.getRect(_next);
+        for (final id in shown) {
+          final card = surface(tester, id);
+          expect(card.top, greaterThanOrEqualTo(area.top));
+          expect(card.bottom, lessThanOrEqualTo(controls.top));
+        }
+        expect(tester.getTopLeft(find.text('Below')).dy, below);
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final (layout, count, width, textScale, sideBySide) in [
+      ('phone', 6, 360.0, 1.0, true),
+      ('phone, odd count', 5, 360.0, 1.0, true),
+      ('tablet', 6, 800.0, 1.0, true),
+      ('tablet, large text', 6, 800.0, 2.0, true),
+      ('narrow phone', 6, 320.0, 1.0, false),
+      ('narrow phone, large text', 6, 320.0, 2.0, false),
+      ('narrow phone, odd count', 5, 320.0, 2.0, false),
+    ]) {
+      testWidgets(
+        'Given a $layout with the tallest card last, when every page opens, then all $count cards are as tall and whole',
+        (tester) async {
+          await show(
+            tester,
+            uneven(count, 200),
+            width: width,
+            textScale: textScale,
+            equalCardHeights: true,
+          );
+          final ids = [for (final card in _cards(count)) card.id];
+          final tallest = height(tester, ids.last);
+          expect(tallest, closeTo(200 + padding, 2));
+          for (final id in ids) {
+            expect(height(tester, id), tallest, reason: id);
+          }
+          final a = surface(tester, 'a');
+          final b = surface(tester, 'b');
+          expect(b.top, sideBySide ? a.top : a.bottom + AppSpacing.md);
+          await expectNothingClipped(tester, count);
+        },
+      );
+    }
+
+    testWidgets(
+      'Given a card on a later page, when its own content grows and shrinks, then all cards and the stack follow',
+      (tester) async {
+        final tall = ValueNotifier(100.0);
+        addTearDown(tall.dispose);
+        final cards = [
+          ..._cards(4),
+          _card(
+            'e',
+            ValueListenableBuilder(
+              valueListenable: tall,
+              builder: (_, value, _) => SizedBox(height: value),
+            ),
+          ),
+          _card('f'),
+        ];
+        for (final width in [360.0, 320.0]) {
+          await show(tester, cards, width: width, equalCardHeights: true);
+          for (final value in [260.0, 140.0, 300.0, 100.0]) {
+            // Only the card itself rebuilds, not the stack.
+            tall.value = value;
+            await tester.pump();
+            final expected = height(tester, 'e');
+            expect(expected, closeTo(value + padding, 2));
+            for (final id in ['a', 'b', 'c', 'd', 'f']) {
+              expect(height(tester, id), expected, reason: '$id at $value');
+            }
+            final pageHeight = width == 360
+                ? expected
+                : expected * 2 + AppSpacing.md;
+            expect(
+              tester.getRect(_next).top - surface(tester, 'a').top,
+              closeTo(pageHeight + AppSpacing.xxs, .5),
+            );
+          }
+        }
+        await expectNothingClipped(tester, 6);
+      },
+    );
+
+    testWidgets(
+      'Given text that wraps, when the width and the text size change, then the shared height is measured again',
+      (tester) async {
+        List<FitSmartStackCard> cards() => [
+          ..._cards(5),
+          _card('f', Text(List.filled(20, 'word').join(' '))),
+        ];
+        Future<double> shared(double width, double textScale) async {
+          await show(
+            tester,
+            cards(),
+            width: width,
+            textScale: textScale,
+            equalCardHeights: true,
+          );
+          final heights = {for (final card in cards()) height(tester, card.id)};
+          expect(heights, hasLength(1), reason: '$width at $textScale');
+          expect(tester.takeException(), isNull);
+          return heights.single;
+        }
+
+        final phone = await shared(360, 1);
+        final tablet = await shared(800, 1);
+        expect(tablet, lessThan(phone));
+        expect(await shared(800, 2), greaterThan(tablet));
+        expect(await shared(360, 1), phone);
+      },
+    );
+
+    testWidgets(
+      'Given a counted card on page 2, when equal heights switch on and off, then its state and the page stay',
+      (tester) async {
+        List<FitSmartStackCard> cards() => [
+          ..._cards(3),
+          _card('d', const _Counter('d')),
+          _card('e', const SizedBox(height: 200)),
+        ];
+        await show(tester, cards());
+        await tap(tester, _next);
+        await tap(tester, find.text('d: 0'));
+        for (final equal in [true, false]) {
+          await show(tester, cards(), equalCardHeights: equal);
+          expect(find.text('d: 1'), findsOneWidget);
+          expect(position(tester), 'Page 2 of 3');
+          expect(
+            height(tester, 'c'),
+            equal ? height(tester, 'e') : lessThan(height(tester, 'e')),
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'Given the default, when cards differ, then only cards side by side are equally tall',
+      (tester) async {
+        const stack = FitSmartStack(label: 'Test stack', cards: []);
+        expect(stack.equalCardHeights, isFalse);
+        await show(tester, uneven(4, 200));
+        expect(height(tester, 'c'), height(tester, 'd'));
+        expect(height(tester, 'a'), height(tester, 'b'));
+        expect(height(tester, 'a'), lessThan(height(tester, 'c')));
+
+        await show(tester, uneven(4, 200), width: 320);
+        expect(height(tester, 'c'), height(tester, 'a'));
+        expect(height(tester, 'c'), lessThan(height(tester, 'd')));
       },
     );
   });

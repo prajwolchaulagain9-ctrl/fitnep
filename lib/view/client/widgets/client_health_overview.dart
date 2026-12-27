@@ -68,6 +68,7 @@ class _ClientHealthOverviewState extends ConsumerState<ClientHealthOverview>
             ),
             child: FitSmartStack(
               label: ClientHealthOverview.title,
+              equalCardHeights: true,
               cards: [
                 FitSmartStackCard(
                   id: 'bmi',

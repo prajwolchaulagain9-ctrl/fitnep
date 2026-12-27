@@ -172,6 +172,53 @@ void main() {
     },
   );
 
+  for (final (layout, size, textScale, sideBySide) in [
+    ('phone', const Size(400, 1600), 1.0, true),
+    ('narrow phone', const Size(320, 1600), 1.0, false),
+    ('phone, large text', const Size(400, 2600), 2.0, false),
+    ('tablet', const Size(800, 1600), 1.0, true),
+    ('tablet, large text', const Size(800, 2600), 2.0, true),
+  ]) {
+    testWidgets(
+      'Given a $layout, when Home shows with and without records, then all six card surfaces have the same height',
+      (tester) async {
+        for (final recorded in [true, false]) {
+          final sources = HomeSources();
+          if (recorded) {
+            _record(sources, {0: 63, 2: 64});
+            _drink(sources, 1200);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          await openClientHome(
+            tester,
+            sources,
+            size: size,
+            textScale: textScale,
+          );
+          final surfaces = [
+            for (final key in [_bmi, _weight, _water, _sleep, _steps, _weekly])
+              tester.getRect(
+                find
+                    .descendant(
+                      of: find.byKey(key, skipOffstage: false),
+                      matching: find.byType(Material, skipOffstage: false),
+                      skipOffstage: false,
+                    )
+                    .first,
+              ),
+          ];
+          expect(
+            {for (final surface in surfaces) surface.height},
+            hasLength(1),
+            reason: 'recorded: $recorded',
+          );
+          expect(surfaces[0].top == surfaces[1].top, sideBySide);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  }
+
   testWidgets(
     'Given each card, when it is tapped, then it opens its page or explains itself',
     (tester) async {

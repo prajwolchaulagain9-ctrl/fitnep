@@ -20,8 +20,8 @@ class FitSmartStackCard {
   /// The card's name, read by screen readers before its position.
   final String label;
 
-  /// Usually a `FitCard` or `StatTile`. It takes the height it needs, so it
-  /// cannot hold a `Spacer`; a list inside it needs a height of its own.
+  /// Usually a `FitCard` or `StatTile`. It takes at least the height it needs,
+  /// so it cannot hold a `Spacer`; a list inside it needs a height of its own.
   final Widget child;
 }
 
@@ -36,12 +36,21 @@ class FitSmartStackCard {
 /// the stack is on screen; when the cards change, it follows the card that was
 /// showing. An empty stack shows nothing, so the section shows its own message.
 class FitSmartStack extends StatefulWidget {
-  const FitSmartStack({required this.label, required this.cards, super.key});
+  const FitSmartStack({
+    required this.label,
+    required this.cards,
+    this.equalCardHeights = false,
+    super.key,
+  });
 
   /// The section's name for screen readers. A `SectionHeader` above the stack
   /// shows it.
   final String label;
   final List<FitSmartStackCard> cards;
+
+  /// Makes every card as tall as the tallest one of all pages. Otherwise only
+  /// two cards side by side are equally tall.
+  final bool equalCardHeights;
 
   static const cardsPerPage = 2;
 
@@ -198,6 +207,7 @@ class _FitSmartStackState extends State<FitSmartStack> {
                 child: _CardPages(
                   pageWidth: width,
                   sideBySide: width >= FitSmartStack.sideBySideWidth * growth,
+                  equalHeights: widget.equalCardHeights,
                   children: [
                     for (final (index, card) in cards.indexed)
                       _card(card, index),
@@ -309,21 +319,24 @@ class _CardPages extends MultiChildRenderObjectWidget {
   const _CardPages({
     required this.pageWidth,
     required this.sideBySide,
+    required this.equalHeights,
     required super.children,
   });
 
   final double pageWidth;
   final bool sideBySide;
+  final bool equalHeights;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderCardPages(pageWidth, sideBySide);
+      _RenderCardPages(pageWidth, sideBySide, equalHeights);
 
   @override
   void updateRenderObject(BuildContext context, _RenderCardPages renderObject) {
     renderObject
       ..pageWidth = pageWidth
-      ..sideBySide = sideBySide;
+      ..sideBySide = sideBySide
+      ..equalHeights = equalHeights;
   }
 }
 
@@ -333,7 +346,7 @@ class _RenderCardPages extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _CardPagesParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _CardPagesParentData> {
-  _RenderCardPages(this._pageWidth, this._sideBySide);
+  _RenderCardPages(this._pageWidth, this._sideBySide, this._equalHeights);
 
   static const _gap = AppSpacing.md;
 
@@ -348,6 +361,13 @@ class _RenderCardPages extends RenderBox
   set sideBySide(bool value) {
     if (value == _sideBySide) return;
     _sideBySide = value;
+    markNeedsLayout();
+  }
+
+  bool _equalHeights;
+  set equalHeights(bool value) {
+    if (value == _equalHeights) return;
+    _equalHeights = value;
     markNeedsLayout();
   }
 
@@ -370,8 +390,24 @@ class _RenderCardPages extends RenderBox
   void _place(RenderBox card, double left, double top) =>
       (card.parentData! as _CardPagesParentData).offset = Offset(left, top);
 
+  /// The height of the tallest card, each measured at the width it gets.
+  double _tallestCard() {
+    var tallest = 0.0;
+    var index = 0;
+    for (var card = firstChild; card != null; card = childAfter(card)) {
+      final alone = index.isEven && childAfter(card) == null;
+      final width = _sideBySide && !alone ? _halfWidth : _pageWidth;
+      tallest = math.max(tallest, _measure(card, width));
+      index++;
+    }
+    return tallest;
+  }
+
+  double get _halfWidth => (_pageWidth - _gap) / 2;
+
   @override
   void performLayout() {
+    final minHeight = _equalHeights ? _tallestCard() : 0.0;
     var left = 0.0;
     var height = 0.0;
     var first = firstChild;
@@ -380,16 +416,19 @@ class _RenderCardPages extends RenderBox
       _place(first, left, 0);
       final double pageHeight;
       if (second == null) {
-        pageHeight = _measure(first, _pageWidth);
+        pageHeight = _measure(first, _pageWidth, minHeight);
       } else if (_sideBySide) {
-        final width = (_pageWidth - _gap) / 2;
-        pageHeight = math.max(_measure(first, width), _measure(second, width));
+        final width = _halfWidth;
+        pageHeight = math.max(
+          _measure(first, width, minHeight),
+          _measure(second, width, minHeight),
+        );
         _measure(first, width, pageHeight);
         _measure(second, width, pageHeight);
         _place(second, left + width + _gap, 0);
       } else {
-        final top = _measure(first, _pageWidth) + _gap;
-        pageHeight = top + _measure(second, _pageWidth);
+        final top = _measure(first, _pageWidth, minHeight) + _gap;
+        pageHeight = top + _measure(second, _pageWidth, minHeight);
         _place(second, left, top);
       }
       height = math.max(height, pageHeight);
