@@ -1937,8 +1937,6 @@ void main() {
       await tester.pumpAndSettle();
 
       final weight = find.byKey(const Key('client_home_weight_tile'));
-      await tester.scrollUntilVisible(weight.hitTestable(), 180);
-      await tester.pumpAndSettle();
       await tester.tap(weight);
       await tester.pumpAndSettle();
       expect(find.byType(ClientWellnessPage), findsOneWidget);

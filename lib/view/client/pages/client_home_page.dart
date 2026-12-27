@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../model/onboarding/client_onboarding_status.dart';
 import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/client/client_engagement.dart';
+import '../../../viewmodel/client/water_intake.dart';
 import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
@@ -16,13 +16,13 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../routes/app_routes.dart';
-import '../../shared/formats.dart';
 import '../../shared/role_dashboard_app_bar.dart';
 import '../../shared/role_home.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_bottom_navigation.dart';
 import '../widgets/client_engagement_sections.dart';
 import '../widgets/client_greeting.dart';
+import '../widgets/client_health_overview.dart';
 import '../widgets/client_quick_access.dart';
 
 class ClientHomePage extends ConsumerWidget {
@@ -91,12 +91,13 @@ class ClientHomePage extends ConsumerWidget {
           ref.read(clientHealthSnapshotProvider(clientId).future),
           ref.read(ownConsultationsProvider(clientId).future),
           ref.read(clientEngagementProvider(clientId).future),
+          ref.read(waterTrackerProvider(clientId).notifier).refresh(),
         ]).then<void>((_) {}, onError: (Object _) {});
       },
       children: [
         ClientGreeting(name: fullName == null ? null : greetingName(fullName)),
         const SizedBox(height: AppSpacing.lg),
-        _HealthSnapshot(clientId: clientId),
+        ClientHealthOverview(clientId: clientId),
         ClientEngagementSections(clientId: clientId),
         ClientBmiCheckInCard(clientId: clientId, dueOnly: true),
         ClientOnboardingProgressCard(
@@ -224,121 +225,6 @@ class _MembershipActions extends StatelessWidget {
     );
   }
 }
-
-/// The Home health overview: four cards in a responsive two-column grid,
-/// for every registered client whatever their package status.
-///
-/// BMI and Weight use the client's newest measurements, weights from Record
-/// weight included, and open the wellness page. Sleep Tracking and Steps
-/// Counter have no data source yet (no device integration), so they only say
-/// "Not connected": never show invented readings there. Real tracking is a
-/// separate future phase.
-class _HealthSnapshot extends ConsumerWidget {
-  const _HealthSnapshot({required this.clientId});
-
-  final String clientId;
-
-  static const sleepKey = Key('client_home_sleep_tile');
-  static const stepsKey = Key('client_home_steps_tile');
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(clientHealthSnapshotProvider(clientId));
-    final snapshot = state.value;
-    final loading = state.isLoading && snapshot == null;
-    // A source could not be read: values may be old and missing ones unknown.
-    final incomplete =
-        !loading && (state.hasError || snapshot?.mayBeOutdated == true);
-    // Shown instead of a value when no measurement is available.
-    final missingCaption = loading
-        ? 'Loading'
-        : incomplete
-        ? 'Could not load. Tap to try again.'
-        : 'Not recorded yet';
-    final bmi = snapshot?.bmi;
-    final weight = snapshot?.weightKg;
-    final height = snapshot?.heightCm;
-    void openWellness() => context.pushNamed(AppRoutes.clientWellnessName);
-    void retry() {
-      ref.invalidate(clientMeasurementHistoryProvider(clientId));
-      ref.invalidate(weightHistoryProvider(clientId));
-      ref.invalidate(clientOnboardingProgressProvider(clientId));
-    }
-
-    final tiles = [
-      StatTile(
-        key: const Key('client_home_bmi_tile'),
-        icon: Icons.speed_rounded,
-        label: 'BMI',
-        value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
-        caption: bmi == null
-            ? missingCaption
-            : incomplete
-            ? 'May be out of date'
-            : bmi.category == null
-            ? 'Tap for details'
-            : bmi.headline,
-        captionMaxLines: 4,
-        tone: bmi == null ? FitTone.neutral : _bmiTone(bmi.category),
-        onTap: bmi != null
-            ? openWellness
-            : incomplete
-            ? retry
-            : null,
-      ),
-      StatTile(
-        key: const Key('client_home_weight_tile'),
-        icon: Icons.monitor_weight_outlined,
-        label: 'Weight',
-        value: weight == null ? '—' : '${formatMeasurement(weight)} kg',
-        caption: weight == null
-            ? missingCaption
-            : snapshot!.weightPending
-            ? 'Pending sync'
-            : incomplete
-            ? 'May be out of date'
-            : height == null
-            ? 'Tap for details'
-            : 'Height ${formatMeasurement(height)} cm',
-        captionMaxLines: 4,
-        tone: weight == null ? FitTone.neutral : FitTone.info,
-        onTap: weight != null
-            ? openWellness
-            : incomplete
-            ? retry
-            : () => context.pushNamed(AppRoutes.clientRecordWeightName),
-      ),
-      const StatTile(
-        key: sleepKey,
-        icon: Icons.bedtime_outlined,
-        label: 'Sleep Tracking',
-        value: '—',
-        caption: 'Not connected',
-        tone: FitTone.neutral,
-      ),
-      const StatTile(
-        key: stepsKey,
-        icon: Icons.directions_walk_rounded,
-        label: 'Steps Counter',
-        value: '—',
-        caption: 'Not connected',
-        tone: FitTone.neutral,
-      ),
-    ];
-    return Padding(
-      key: const Key('client_home_health_overview'),
-      padding: const EdgeInsets.only(bottom: 16),
-      child: FitTileGrid(children: tiles),
-    );
-  }
-}
-
-FitTone _bmiTone(BmiCategory? category) => switch (category) {
-  BmiCategory.normalWeight => FitTone.success,
-  BmiCategory.underweight || BmiCategory.overweight => FitTone.warning,
-  BmiCategory.obesity => FitTone.danger,
-  null => FitTone.brand,
-};
 
 class _UpdateTypesCard extends StatelessWidget {
   const _UpdateTypesCard();

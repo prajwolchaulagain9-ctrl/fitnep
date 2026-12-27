@@ -67,6 +67,12 @@ class WaterTrackerState {
   int get shownTotalMl =>
       today.totalMl + (saving?.amountMl ?? 0) - (undoing?.amountMl ?? 0);
 
+  /// Whole percent of the target, at most 100, as the server counts it.
+  int get percentOfTarget {
+    final percent = shownTotalMl * 100 ~/ today.targetMl;
+    return percent > 100 ? 100 : percent;
+  }
+
   /// The saved entry that can be undone now.
   WaterIntakeEntry? get latest => today.entries
       .where((entry) => entry.id == today.latestEntryId)

@@ -21,6 +21,7 @@ class StatTile extends StatelessWidget {
     this.tone = FitTone.brand,
     this.loading = false,
     this.captionMaxLines = 1,
+    this.detail,
     this.onTap,
     super.key,
   }) : _comingSoon = false;
@@ -36,6 +37,7 @@ class StatTile extends StatelessWidget {
        tone = FitTone.neutral,
        loading = false,
        captionMaxLines = 1,
+       detail = null,
        onTap = null,
        _comingSoon = true;
 
@@ -48,6 +50,10 @@ class StatTile extends StatelessWidget {
 
   /// Use 2 for a caption that is a short sentence.
   final int captionMaxLines;
+
+  /// A small progress bar or chart under the caption. Screen readers do not
+  /// read it, so [value] and [caption] must say the same.
+  final Widget? detail;
   final VoidCallback? onTap;
   final bool _comingSoon;
 
@@ -128,6 +134,10 @@ class StatTile extends StatelessWidget {
               maxLines: captionMaxLines,
               overflow: TextOverflow.ellipsis,
             ),
+          if (detail != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            detail!,
+          ],
         ],
       ),
     );

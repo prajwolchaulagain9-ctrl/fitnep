@@ -1,0 +1,369 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../model/client/client_health_measurements.dart';
+import '../../../model/client/weight_progress.dart';
+import '../../../model/health_assessment/client_intake_form.dart';
+import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/water_intake.dart';
+import '../../../viewmodel/client/weight_history.dart';
+import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
+import '../../shared/formats.dart';
+import '../../shared/progress_views.dart';
+import 'nepal_day_refresher.dart';
+
+const _failed = 'Could not load. Tap to try again.';
+
+/// The health overview of the client Home, for every registered client
+/// whatever their package status: six cards in a [FitSmartStack].
+///
+/// Each card watches only its own data, so one that fails leaves the others
+/// alone. Sleep and steps have no data source yet: they only say "Not
+/// connected" and never show readings.
+class ClientHealthOverview extends ConsumerStatefulWidget {
+  const ClientHealthOverview({required this.clientId, super.key});
+
+  final String clientId;
+
+  static const title = 'Health overview';
+  static const bmiKey = Key('client_home_bmi_tile');
+  static const weightKey = Key('client_home_weight_tile');
+  static const waterKey = Key('client_home_water_tile');
+  static const sleepKey = Key('client_home_sleep_tile');
+  static const stepsKey = Key('client_home_steps_tile');
+  static const weeklyWeightKey = Key('client_home_weekly_weight_tile');
+
+  @override
+  ConsumerState<ClientHealthOverview> createState() =>
+      _ClientHealthOverviewState();
+}
+
+class _ClientHealthOverviewState extends ConsumerState<ClientHealthOverview>
+    with AutomaticKeepAliveClientMixin {
+  /// Scrolling down Home and back keeps the page of the stack and does not
+  /// read the water again.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final clientId = widget.clientId;
+    return Padding(
+      key: const Key('client_home_health_overview'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionHeader(title: ClientHealthOverview.title),
+          const SizedBox(height: AppSpacing.md),
+          NepalDayRefresher(
+            onRefresh: () => unawaited(
+              ref.read(waterTrackerProvider(clientId).notifier).refresh(),
+            ),
+            child: FitSmartStack(
+              label: ClientHealthOverview.title,
+              cards: [
+                FitSmartStackCard(
+                  id: 'bmi',
+                  label: 'BMI',
+                  child: _BmiCard(clientId: clientId),
+                ),
+                FitSmartStackCard(
+                  id: 'weight',
+                  label: 'Current Weight',
+                  child: _WeightCard(clientId: clientId),
+                ),
+                FitSmartStackCard(
+                  id: 'water',
+                  label: 'Water Intake',
+                  child: _WaterCard(clientId: clientId),
+                ),
+                const FitSmartStackCard(
+                  id: 'sleep',
+                  label: 'Sleep Tracking',
+                  child: _NotConnectedCard(
+                    key: ClientHealthOverview.sleepKey,
+                    icon: Icons.bedtime_outlined,
+                    label: 'Sleep Tracking',
+                    explanation:
+                        'FitNep cannot read your sleep from a phone or watch '
+                        'yet, so no sleep times are shown here.',
+                  ),
+                ),
+                const FitSmartStackCard(
+                  id: 'steps',
+                  label: 'Steps Counter',
+                  child: _NotConnectedCard(
+                    key: ClientHealthOverview.stepsKey,
+                    icon: Icons.directions_walk_rounded,
+                    label: 'Steps Counter',
+                    explanation:
+                        'FitNep cannot count steps with your phone or watch '
+                        'yet, so no steps are shown here.',
+                  ),
+                ),
+                FitSmartStackCard(
+                  id: 'weekly_weight',
+                  label: 'Weekly Weight Progress',
+                  child: _WeeklyWeightCard(clientId: clientId),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+void _openProgress(BuildContext context) =>
+    unawaited(context.pushNamed(AppRoutes.clientWellnessName));
+
+void _reloadMeasurements(WidgetRef ref, String clientId) {
+  ref.invalidate(clientMeasurementHistoryProvider(clientId));
+  ref.invalidate(weightHistoryProvider(clientId));
+  ref.invalidate(clientOnboardingProgressProvider(clientId));
+}
+
+/// The client's newest measurements, and what a card says without them.
+({
+  ClientHealthSnapshot? snapshot,
+  bool loading,
+  bool incomplete,
+  String missingCaption,
+})
+_measurements(WidgetRef ref, String clientId) {
+  final state = ref.watch(clientHealthSnapshotProvider(clientId));
+  final snapshot = state.value;
+  final loading = state.isLoading && snapshot == null;
+  // A source could not be read: values may be old and missing ones unknown.
+  final incomplete =
+      !loading && (state.hasError || snapshot?.mayBeOutdated == true);
+  return (
+    snapshot: snapshot,
+    loading: loading,
+    incomplete: incomplete,
+    missingCaption: loading
+        ? 'Loading'
+        : incomplete
+        ? _failed
+        : 'Not recorded yet',
+  );
+}
+
+class _BmiCard extends ConsumerWidget {
+  const _BmiCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = _measurements(ref, clientId);
+    final bmi = data.snapshot?.bmi;
+    return StatTile(
+      key: ClientHealthOverview.bmiKey,
+      icon: Icons.speed_rounded,
+      label: 'BMI',
+      value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
+      caption: bmi == null
+          ? data.missingCaption
+          : data.incomplete
+          ? 'May be out of date'
+          : bmi.category == null
+          ? 'Tap for details'
+          : bmi.headline,
+      captionMaxLines: 4,
+      tone: bmi == null ? FitTone.neutral : _bmiTone(bmi.category),
+      onTap: bmi == null && data.incomplete
+          ? () => _reloadMeasurements(ref, clientId)
+          : () => _openProgress(context),
+    );
+  }
+}
+
+FitTone _bmiTone(BmiCategory? category) => switch (category) {
+  BmiCategory.normalWeight => FitTone.success,
+  BmiCategory.underweight || BmiCategory.overweight => FitTone.warning,
+  BmiCategory.obesity => FitTone.danger,
+  null => FitTone.brand,
+};
+
+class _WeightCard extends ConsumerWidget {
+  const _WeightCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = _measurements(ref, clientId);
+    final weight = data.snapshot?.weightKg;
+    final height = data.snapshot?.heightCm;
+    return StatTile(
+      key: ClientHealthOverview.weightKey,
+      icon: Icons.monitor_weight_outlined,
+      label: 'Current Weight',
+      value: weight == null ? '—' : '${formatMeasurement(weight)} kg',
+      caption: weight == null
+          ? data.missingCaption
+          : data.snapshot!.weightPending
+          ? 'Pending sync'
+          : data.incomplete
+          ? 'May be out of date'
+          : height == null
+          ? 'Tap for details'
+          : 'Height ${formatMeasurement(height)} cm',
+      captionMaxLines: 4,
+      tone: weight == null ? FitTone.neutral : FitTone.info,
+      onTap: weight != null
+          ? () => _openProgress(context)
+          : data.loading
+          ? null
+          : data.incomplete
+          ? () => _reloadMeasurements(ref, clientId)
+          : () =>
+                unawaited(context.pushNamed(AppRoutes.clientRecordWeightName)),
+    );
+  }
+}
+
+class _WaterCard extends ConsumerWidget {
+  const _WaterCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = waterTrackerProvider(clientId);
+    final state = ref.watch(provider);
+    // After an error, older amounts are never shown.
+    final tracker = state.hasError ? null : state.value;
+    final failed = state.hasError && !state.isLoading;
+    final total = tracker?.shownTotalMl;
+    final percent = tracker?.percentOfTarget;
+    final target = tracker == null ? null : formatWater(tracker.today.targetMl);
+    return StatTile(
+      key: ClientHealthOverview.waterKey,
+      icon: Icons.water_drop_outlined,
+      label: 'Water Intake',
+      value: total == null ? '—' : formatWater(total),
+      caption: tracker == null
+          ? (failed ? _failed : 'Loading')
+          : [
+              total == 0
+                  ? 'Nothing logged yet today. Target: $target'
+                  : percent == 100
+                  ? '100%, $target target reached'
+                  : '$percent% of $target',
+              if (tracker.unsaved != null) 'One amount is not saved yet',
+              if (tracker.outdated) 'May be out of date',
+            ].join('. '),
+      captionMaxLines: 5,
+      tone: tracker == null ? FitTone.neutral : FitTone.info,
+      detail: percent == null
+          ? null
+          : LinearProgressIndicator(value: percent / 100, minHeight: 6),
+      onTap: failed
+          ? () => unawaited(ref.read(provider.notifier).refresh())
+          : () => unawaited(context.push(AppRoutes.clientWaterIntake)),
+    );
+  }
+}
+
+/// A figure without a data source. A tap explains why it is empty.
+class _NotConnectedCard extends StatelessWidget {
+  const _NotConnectedCard({
+    required this.icon,
+    required this.label,
+    required this.explanation,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final String explanation;
+
+  @override
+  Widget build(BuildContext context) => StatTile(
+    icon: icon,
+    label: label,
+    value: '—',
+    caption: 'Not connected',
+    tone: FitTone.neutral,
+    onTap: () =>
+        unawaited(explainInDialog(context, title: label, message: explanation)),
+  );
+}
+
+/// The change in weight over the period Progress opens with, always named:
+/// 7 days, or 30 days when the last 7 have too few weights.
+class _WeeklyWeightCard extends ConsumerWidget {
+  const _WeeklyWeightCard({required this.clientId});
+
+  final String clientId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final submitted = ref.watch(clientMeasurementHistoryProvider(clientId));
+    final merged = ref.watch(weightHistoryProvider(clientId));
+    final loading =
+        (submitted.isLoading && !submitted.hasValue && !submitted.hasError) ||
+        (merged.isLoading && !merged.hasValue && !merged.hasError);
+    final incomplete = !loading && (submitted.hasError || merged.hasError);
+    final weights = loading
+        ? const <WeightEntry>[]
+        : chartWeights(merged: merged, submitted: submitted);
+    final now = DateTime.now();
+    final period = openingWeightPeriod(weights, now: now);
+    final points = weightTrend(weights, period, now: now).points;
+    final hasTrend = points.length >= 2;
+    final change = hasTrend ? points.last.weightKg - points.first.weightKg : 0;
+    final amount = formatMeasurement(change.abs().toDouble());
+    final days = {for (final point in points) nepalDate(point.recordedAt)};
+    final pending =
+        !merged.hasError &&
+        (merged.value ?? const []).any(
+          (entry) =>
+              entry.isPending && days.contains(nepalDate(entry.recordedAt)),
+        );
+    return StatTile(
+      key: ClientHealthOverview.weeklyWeightKey,
+      icon: Icons.show_chart_rounded,
+      label: 'Weekly Weight Progress',
+      value: !hasTrend
+          ? '—'
+          : amount == '0'
+          ? '0 kg'
+          : '${change < 0 ? '↓' : '↑'} $amount kg',
+      caption: loading
+          ? 'Loading'
+          : hasTrend
+          ? [
+              'Last ${period.label}',
+              if (pending) 'Pending sync',
+              if (incomplete) 'Some weights are missing',
+            ].join('. ')
+          : incomplete
+          ? _failed
+          : 'Record weight on two different days to see a trend',
+      captionMaxLines: 5,
+      tone: hasTrend ? FitTone.info : FitTone.neutral,
+      detail: hasTrend
+          ? TrendLineChart(
+              semanticLabel: 'Weight trend, last ${period.label}',
+              unit: ' kg',
+              height: MediaQuery.textScalerOf(context).scale(72),
+              points: weightTrendPoints(context, points),
+            )
+          : null,
+      onTap: !hasTrend && incomplete
+          ? () => _reloadMeasurements(ref, clientId)
+          : () => _openProgress(context),
+    );
+  }
+}

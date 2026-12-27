@@ -127,12 +127,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // The four health cards, then badges, goals and streak, then the rest
+      // The health cards, then badges, goals and streak, then the rest
       // (owner decision, 2026-12-26).
       final tops = [
         for (final finder in [
+          find.text('Health overview'),
           find.byKey(const Key('client_home_bmi_tile')),
-          find.byKey(const Key('client_home_steps_tile')),
           find.text('Achievement badges'),
           find.text('Today’s goals'),
           find.text('Daily streak'),

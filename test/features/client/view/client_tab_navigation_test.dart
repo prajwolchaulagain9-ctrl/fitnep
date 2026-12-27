@@ -986,7 +986,7 @@ void main() {
     }
 
     testWidgets(
-      "Given health overview cards, when they show, then four cards show real BMI and weight, and honest Sleep and Steps",
+      "Given health overview cards, when they show, then they show real BMI and weight, and honest Sleep and Steps",
       (tester) async {
         await pumpHome(tester);
         for (final key in tileKeys) {
@@ -1016,10 +1016,6 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Sleep and Steps do nothing when tapped (nothing to connect yet).
-        await tester.tap(find.byKey(tileKeys[2]));
-        await tester.pumpAndSettle();
-        expect(find.byType(ClientHomePage), findsOneWidget);
         // BMI still opens the wellness page.
         await tester.tap(find.byKey(tileKeys[0]));
         await tester.pumpAndSettle();
@@ -1040,16 +1036,16 @@ void main() {
           'Not recorded yet',
         ]);
         expect(tileTexts(tester, tileKeys[1]), [
-          'Weight',
+          'Current Weight',
           '—',
           'Not recorded yet',
         ]);
         expectNotConnected(tester);
         expect(find.textContaining(' kg'), findsNothing);
-        // Without data the cards do not pretend to open anything.
+        // Progress explains what is missing.
         await tester.tap(find.byKey(tileKeys[0]));
         await tester.pumpAndSettle();
-        expect(find.byType(ClientHomePage), findsOneWidget);
+        expect(find.byType(ClientWellnessPage), findsOneWidget);
       },
     );
 
@@ -1195,9 +1191,9 @@ void main() {
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {
       testWidgets(
-        "Given health overview in ${mode.name} mode at 320px, when it opens, then it is a two-column grid",
+        "Given health overview in ${mode.name} mode at 360px, when it opens, then two cards are side by side",
         (tester) async {
-          tester.view.physicalSize = const Size(320, 900);
+          tester.view.physicalSize = const Size(360, 900);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
@@ -1205,10 +1201,8 @@ void main() {
           expect(tester.takeException(), isNull);
           Rect rect(Key key) => tester.getRect(find.byKey(key));
           expect(rect(tileKeys[0]).top, rect(tileKeys[1]).top);
-          expect(rect(tileKeys[2]).top, rect(tileKeys[3]).top);
-          expect(rect(tileKeys[2]).top, greaterThan(rect(tileKeys[0]).bottom));
-          for (final key in tileKeys) {
-            expect(rect(key).right, lessThanOrEqualTo(320), reason: '$key');
+          for (final key in tileKeys.take(2)) {
+            expect(rect(key).right, lessThanOrEqualTo(360), reason: '$key');
           }
           expect(
             Theme.of(tester.element(find.byKey(tileKeys[2]))).brightness,

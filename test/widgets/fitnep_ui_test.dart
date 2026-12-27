@@ -53,6 +53,7 @@ Widget _gallery({VoidCallback? onTap}) => Column(
             label: 'Water',
             value: '1.5 L',
             tone: FitTone.info,
+            detail: LinearProgressIndicator(value: .75, minHeight: 6),
           ),
         ),
       ],

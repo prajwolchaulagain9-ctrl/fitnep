@@ -87,6 +87,23 @@ WeightHistoryEntry? latestWeightEntry(
   return latest;
 }
 
+/// The weights a chart draws: the [merged] history or, when it could not be
+/// read, only the [submitted] ones, the same fallback as the current weight.
+List<WeightEntry> chartWeights({
+  required AsyncValue<List<WeightHistoryEntry>> merged,
+  required AsyncValue<List<MeasurementEntry>> submitted,
+}) => merged.hasError
+    ? [
+        if (!submitted.hasError)
+          for (final entry in submitted.value ?? const <MeasurementEntry>[])
+            if (entry.weightKg case final weight?)
+              WeightEntry(weightKg: weight, recordedAt: entry.recordedAt),
+      ]
+    : [
+        for (final entry in merged.value ?? const <WeightHistoryEntry>[])
+          WeightEntry(weightKg: entry.weightKg, recordedAt: entry.recordedAt),
+      ];
+
 /// Returns the latest weight entry, or null when no history exists.
 final latestWeightProvider = FutureProvider.autoDispose.family<double?, String>(
   (ref, uid) async => latestWeightEntry(

@@ -45,11 +45,15 @@ class MemoryWeightRepository extends Fake implements WeightRepository {
   /// Holds every save until it completes, while set.
   Completer<void>? gate;
 
+  /// How often the whole history was read.
+  int historyReads = 0;
+
   /// The day of every request a sync sends, reads included.
   final requests = <String>[];
 
   @override
   Future<List<WeightRecord>> getWeightHistory(String clientId) async {
+    historyReads++;
     if (error case final error?) throw error;
     return [...records.values];
   }

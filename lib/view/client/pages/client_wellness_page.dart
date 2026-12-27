@@ -94,25 +94,7 @@ class ClientWellnessPage extends ConsumerWidget {
           else
             _MeasurementHistory(
               entries: history.hasError ? const [] : history.requireValue,
-              // Without the recorded weights only the submitted ones are left,
-              // as on Home.
-              weights: dailyWeights.hasError
-                  ? [
-                      if (!history.hasError)
-                        for (final entry in history.requireValue)
-                          if (entry.weightKg case final weight?)
-                            WeightEntry(
-                              weightKg: weight,
-                              recordedAt: entry.recordedAt,
-                            ),
-                    ]
-                  : [
-                      for (final entry in dailyWeights.requireValue)
-                        WeightEntry(
-                          weightKg: entry.weightKg,
-                          recordedAt: entry.recordedAt,
-                        ),
-                    ],
+              weights: chartWeights(merged: dailyWeights, submitted: history),
               latestWeightKg: snapshot.value?.weightKg,
               latestPending: snapshot.value?.weightPending ?? false,
               submittedMissing: history.hasError,

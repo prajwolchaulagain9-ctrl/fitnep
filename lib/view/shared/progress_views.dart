@@ -16,6 +16,22 @@ enum ProgressReader {
   final String keyPrefix;
 }
 
+/// Weights as chart points, placed and named by their Nepal date.
+List<TrendPoint> weightTrendPoints(
+  BuildContext context,
+  Iterable<WeightEntry> entries,
+) {
+  final localizations = MaterialLocalizations.of(context);
+  return [
+    for (final entry in entries)
+      TrendPoint(
+        localizations.formatShortMonthDay(nepalDate(entry.recordedAt)),
+        entry.weightKg,
+        date: nepalDate(entry.recordedAt),
+      ),
+  ];
+}
+
 /// The weight chart for the chosen [period], or why there is no trend yet.
 /// The page keeps the period: changing it never reloads the history.
 class WeightTrendView extends StatelessWidget {
@@ -34,7 +50,6 @@ class WeightTrendView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final localizations = MaterialLocalizations.of(context);
     final trend = weightTrend(entries, period, now: DateTime.now());
     final prefix = reader.keyPrefix;
     final subject = reader == ProgressReader.client
@@ -62,16 +77,7 @@ class WeightTrendView extends StatelessWidget {
               unit: ' kg',
               showValueAxis: true,
               interactive: true,
-              points: [
-                for (final entry in trend.points)
-                  TrendPoint(
-                    localizations.formatShortMonthDay(
-                      nepalDate(entry.recordedAt),
-                    ),
-                    entry.weightKg,
-                    date: nepalDate(entry.recordedAt),
-                  ),
-              ],
+              points: weightTrendPoints(context, trend.points),
             ),
           )
         else
