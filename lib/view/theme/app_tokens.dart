@@ -139,6 +139,9 @@ abstract final class AppSizes {
   /// The profile avatar in the top bar.
   static const double avatarSmall = 32;
 
+  /// `IconBadge` in the compact cards of a dashboard stack.
+  static const double badgeCompact = 30;
+
   /// `IconBadge` in tiles and compact rows.
   static const double badgeSmall = 36;
 

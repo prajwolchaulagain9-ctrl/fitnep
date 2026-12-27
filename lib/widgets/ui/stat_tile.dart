@@ -22,6 +22,7 @@ class StatTile extends StatelessWidget {
     this.loading = false,
     this.captionMaxLines = 1,
     this.detail,
+    this.compact = false,
     this.onTap,
     super.key,
   }) : _comingSoon = false;
@@ -38,6 +39,7 @@ class StatTile extends StatelessWidget {
        loading = false,
        captionMaxLines = 1,
        detail = null,
+       compact = false,
        onTap = null,
        _comingSoon = true;
 
@@ -54,15 +56,18 @@ class StatTile extends StatelessWidget {
   /// A small progress bar or chart under the caption. Screen readers do not
   /// read it, so [value] and [caption] must say the same.
   final Widget? detail;
+
+  /// Less padding and a smaller icon and value, for cards in a `FitSmartStack`.
+  final bool compact;
   final VoidCallback? onTap;
   final bool _comingSoon;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final valueStyle = theme.textTheme.headlineSmall?.copyWith(
-      fontWeight: FontWeight.w700,
-    );
+    final valueStyle =
+        (compact ? theme.textTheme.titleLarge : theme.textTheme.headlineSmall)
+            ?.copyWith(fontWeight: FontWeight.w700);
     final spokenValue = loading
         ? 'loading'
         : _comingSoon
@@ -70,13 +75,18 @@ class StatTile extends StatelessWidget {
         : value;
     return FitCard(
       onTap: onTap,
+      padding: compact ? AppLayout.panelPadding : AppLayout.cardPadding,
       semanticLabel: [label, spokenValue, ?caption].join(', '),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconBadge(icon: icon, tone: tone, size: AppSizes.badgeSmall),
-          const SizedBox(height: AppSpacing.md),
+          IconBadge(
+            icon: icon,
+            tone: tone,
+            size: compact ? AppSizes.badgeCompact : AppSizes.badgeSmall,
+          ),
+          SizedBox(height: compact ? AppSpacing.xs : AppSpacing.md),
           Text(
             label,
             style: theme.textTheme.labelLarge?.copyWith(
@@ -135,7 +145,7 @@ class StatTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           if (detail != null) ...[
-            const SizedBox(height: AppSpacing.sm),
+            SizedBox(height: compact ? AppSpacing.xs : AppSpacing.sm),
             detail!,
           ],
         ],
