@@ -51,8 +51,31 @@ enum FitTone { brand, success, warning, danger, info, review, neutral }
   };
 }
 
-/// The colour of a chart segment for [tone]. For large shapes only: text needs
-/// the foreground of [fitToneColors].
+/// A topic without a status that has its own pastel icon.
+enum FitTopic { wellness, workout, explore, progress }
+
+/// The icon colours of [topic]. They never say anything about a status.
+({Color foreground, Color background}) fitTopicColors(
+  BuildContext context,
+  FitTopic topic,
+) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return switch (topic) {
+    FitTopic.wellness => (
+      foreground: dark ? AppColors.darkPink : AppColors.pink,
+      background: dark ? AppColors.darkPinkContainer : AppColors.pinkContainer,
+    ),
+    FitTopic.progress => (
+      foreground: dark ? AppColors.darkCyan : AppColors.cyan,
+      background: dark ? AppColors.darkCyanContainer : AppColors.cyanContainer,
+    ),
+    FitTopic.workout => fitToneColors(context, FitTone.warning),
+    FitTopic.explore => fitToneColors(context, FitTone.review),
+  };
+}
+
+/// The colour of a chart segment or progress bar for [tone]. For large shapes
+/// only: text needs the foreground of [fitToneColors].
 Color fitToneChartColor(BuildContext context, FitTone tone) {
   final text = fitToneColors(context, tone).foreground;
   if (Theme.of(context).brightness == Brightness.dark) return text;

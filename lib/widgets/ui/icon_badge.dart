@@ -9,6 +9,7 @@ class IconBadge extends StatelessWidget {
     required this.icon,
     this.tone = FitTone.brand,
     this.size = AppSizes.badge,
+    this.topic,
     super.key,
   });
 
@@ -16,10 +17,16 @@ class IconBadge extends StatelessWidget {
   final FitTone tone;
   final double size;
 
+  /// Colours the icon by its topic instead of [tone].
+  final FitTopic? topic;
+
   @override
   Widget build(BuildContext context) {
     // Keep explicit status tones intact. Colour recurring shortcuts by topic.
-    final colors = tone != FitTone.brand
+    final topic = this.topic;
+    final colors = topic != null
+        ? fitTopicColors(context, topic)
+        : tone != FitTone.brand
         ? fitToneColors(context, tone)
         : switch (icon) {
             Icons.chat_bubble_outline_rounded ||

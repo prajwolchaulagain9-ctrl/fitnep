@@ -12,6 +12,7 @@ enum ClientQuickAccess {
     'Wellness Essentials',
     'FitNep wellness products',
     Icons.spa_outlined,
+    FitTopic.wellness,
     AppRoutes.clientWellnessEssentials,
     status: 'Coming soon',
     statusIcon: Icons.schedule_rounded,
@@ -23,6 +24,7 @@ enum ClientQuickAccess {
     'Workout Routine',
     'Personalised by your dietitian',
     Icons.fitness_center_rounded,
+    FitTopic.workout,
     AppRoutes.clientWorkoutRoutine,
     status: 'Locked',
     statusIcon: Icons.lock_outline_rounded,
@@ -34,6 +36,7 @@ enum ClientQuickAccess {
     'Explore',
     'Client stories and results',
     Icons.auto_awesome_outlined,
+    FitTopic.explore,
     AppRoutes.clientExplore,
   ),
 
@@ -42,6 +45,7 @@ enum ClientQuickAccess {
     'Progress',
     'Your BMI and weight history',
     Icons.insights_rounded,
+    FitTopic.progress,
     AppRoutes.clientWellness,
   );
 
@@ -49,6 +53,7 @@ enum ClientQuickAccess {
     this.title,
     this.description,
     this.icon,
+    this.topic,
     this.path, {
     this.status,
     this.statusIcon,
@@ -57,6 +62,7 @@ enum ClientQuickAccess {
   final String title;
   final String description;
   final IconData icon;
+  final FitTopic topic;
 
   /// The page the card opens.
   final String path;
@@ -123,7 +129,7 @@ class ClientQuickAccessCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconBadge(icon: item.icon),
+          IconBadge(icon: item.icon, topic: item.topic),
           const SizedBox(height: 12),
           Text(
             item.title,
