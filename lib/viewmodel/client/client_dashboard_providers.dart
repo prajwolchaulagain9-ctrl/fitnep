@@ -3,11 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/client_bmi_check_in.dart';
 import '../../model/client/client_health_measurements.dart';
-import '../../model/shared/nepal_time.dart';
 import '../../repo/authorization/authorization_repository.dart';
 import '../../repo/authorization/client_profile_repository.dart';
 import '../authorization/authorization_refresh.dart';
-import '../onboarding/client_onboarding_providers.dart';
 
 export '../../model/client/weight_progress.dart' show WeightEntry;
 
@@ -29,27 +27,6 @@ int? ageFromBirthDate(String birthDate, DateTime today) {
   }
   return age;
 }
-
-final clientHealthSnapshotProvider = FutureProvider.autoDispose
-    .family<ClientHealthSnapshot, String>((ref, uid) async {
-      final (history, setup, profile) = await (
-        AsyncValue.guard(
-          () => ref.watch(clientMeasurementHistoryProvider(uid).future),
-        ),
-        AsyncValue.guard(
-          () => ref.watch(clientOnboardingProgressProvider(uid).future),
-        ),
-        AsyncValue.guard(() => ref.watch(ownClientProfileProvider(uid).future)),
-      ).wait;
-      final birthDate = profile.value?.fields.birthDate;
-      return ClientHealthSnapshot.fromSaved(
-        history: history.value ?? const [],
-        setup: history.hasError ? setup.requireValue : setup.value,
-        age: birthDate == null
-            ? null
-            : ageFromBirthDate(birthDate, nepalWallClock(DateTime.now())),
-      );
-    }, retry: (_, _) => null);
 
 /// Submitted intake measurements, including BMI check-ins, oldest first.
 final clientMeasurementHistoryProvider = FutureProvider.autoDispose

@@ -1,3 +1,4 @@
+import '../support/weight_sources.dart';
 import '../support/empty_package_catalog.dart';
 
 import 'package:fitnep/repo/packages/package_repository.dart';
@@ -16,6 +17,8 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/follow_ups.dart';
 import 'package:fitnep/view/account/widgets/profile_avatar_button.dart';
 import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
@@ -473,6 +476,8 @@ Future<ProviderContainer> _open(
           planDetails,
         ),
       membershipControllerProvider.overrideWith(_EmptyMembership.new),
+      weightRepositoryProvider.overrideWithValue(MemoryWeightRepository()),
+      weightQueueStoreProvider.overrideWithValue(MemoryWeightQueueStore()),
       // The admin dashboard reads the payment queue and package catalogue.
       paymentReviewQueueProvider.overrideWith((ref, status) async => const []),
       activePackagesProvider.overrideWith((ref) async => const []),

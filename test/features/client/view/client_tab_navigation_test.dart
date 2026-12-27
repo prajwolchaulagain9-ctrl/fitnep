@@ -27,6 +27,8 @@ import 'package:fitnep/view/client/widgets/client_quick_access.dart';
 import 'package:fitnep/view/consultations/pages/client_consultations_page.dart';
 import 'package:fitnep/view/notifications/pages/notifications_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
+import 'package:fitnep/repo/client/weight_queue_store.dart';
+import 'package:fitnep/repo/client/weight_repository.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
@@ -43,6 +45,7 @@ import 'package:go_router/go_router.dart';
 import '../../../support/fake_water_server.dart';
 import '../../../support/offline_hosted_session.dart';
 import '../../../support/support_chat_server.dart';
+import '../../../support/weight_sources.dart';
 
 void main() {
   testWidgets(
@@ -1277,6 +1280,8 @@ ProviderContainer _container(_ClientApi api, {bool measured = true}) {
         FakeSupportChatServer().repository,
       ),
       packagePurchaseRepositoryProvider.overrideWithValue(_NoPurchase()),
+      weightRepositoryProvider.overrideWithValue(MemoryWeightRepository()),
+      weightQueueStoreProvider.overrideWithValue(MemoryWeightQueueStore()),
     ],
   );
 }

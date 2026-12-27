@@ -3,12 +3,23 @@ import '../onboarding/client_onboarding_status.dart';
 
 /// The latest available measurements for the client's current BMI.
 class ClientHealthSnapshot {
-  const ClientHealthSnapshot({this.heightCm, this.weightKg, this.age});
+  const ClientHealthSnapshot({
+    this.heightCm,
+    this.weightKg,
+    this.age,
+    this.weightPending = false,
+    this.mayBeOutdated = false,
+  });
 
+  /// [latestWeightKg] is the newest weight from every source. Without it the
+  /// newest submitted weight is used, then the one from setup.
   factory ClientHealthSnapshot.fromSaved({
     required List<MeasurementEntry> history,
     ClientOnboardingProgress? setup,
     int? age,
+    double? latestWeightKg,
+    bool weightPending = false,
+    bool mayBeOutdated = false,
   }) {
     final latestHeight = history.reversed
         .where((entry) => entry.heightCm != null)
@@ -22,14 +33,24 @@ class ClientHealthSnapshot {
       heightCm:
           latestHeight ?? _measurement(IntakeField.height, setup?.heightCm),
       weightKg:
-          latestWeight ?? _measurement(IntakeField.weight, setup?.weightKg),
+          latestWeightKg ??
+          latestWeight ??
+          _measurement(IntakeField.weight, setup?.weightKg),
       age: age,
+      weightPending: weightPending,
+      mayBeOutdated: mayBeOutdated,
     );
   }
 
   final double? heightCm;
   final double? weightKg;
   final int? age;
+
+  /// The weight is saved on this phone and not on the server yet.
+  final bool weightPending;
+
+  /// A source could not be read, so a newer or missing value may exist.
+  final bool mayBeOutdated;
 
   BmiAssessment? get bmi => assessBmi(
     heightCm?.toString() ?? '',

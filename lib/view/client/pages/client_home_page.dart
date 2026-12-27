@@ -8,6 +8,7 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/client/client_engagement.dart';
+import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
@@ -232,10 +233,11 @@ class _MembershipActions extends StatelessWidget {
 /// The Home health overview: four cards in a responsive two-column grid,
 /// for every registered client whatever their package status.
 ///
-/// BMI and Weight use the client's saved measurements and open the wellness
-/// page. Sleep Tracking and Steps Counter have no data source yet
-/// (no device integration), so they only say "Not connected": never show
-/// invented readings there. Real tracking is a separate future phase.
+/// BMI and Weight use the client's newest measurements, weights from Record
+/// weight included, and open the wellness page. Sleep Tracking and Steps
+/// Counter have no data source yet (no device integration), so they only say
+/// "Not connected": never show invented readings there. Real tracking is a
+/// separate future phase.
 class _HealthSnapshot extends ConsumerWidget {
   const _HealthSnapshot({required this.clientId});
 
@@ -248,16 +250,26 @@ class _HealthSnapshot extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(clientHealthSnapshotProvider(clientId));
     final snapshot = state.value;
+    final loading = state.isLoading && snapshot == null;
+    // A source could not be read: values may be old and missing ones unknown.
+    final incomplete =
+        !loading && (state.hasError || snapshot?.mayBeOutdated == true);
     // Shown instead of a value when no measurement is available.
-    final missingCaption = state.isLoading && snapshot == null
+    final missingCaption = loading
         ? 'Loading'
-        : state.hasError && snapshot == null
-        ? 'Could not load'
+        : incomplete
+        ? 'Could not load. Tap to try again.'
         : 'Not recorded yet';
     final bmi = snapshot?.bmi;
     final weight = snapshot?.weightKg;
     final height = snapshot?.heightCm;
     void openWellness() => context.pushNamed(AppRoutes.clientWellnessName);
+    void retry() {
+      ref.invalidate(clientMeasurementHistoryProvider(clientId));
+      ref.invalidate(weightHistoryProvider(clientId));
+      ref.invalidate(clientOnboardingProgressProvider(clientId));
+    }
+
     final tiles = [
       StatTile(
         key: const Key('client_home_bmi_tile'),
@@ -266,11 +278,18 @@ class _HealthSnapshot extends ConsumerWidget {
         value: bmi == null ? '—' : bmi.bmi.toStringAsFixed(1),
         caption: bmi == null
             ? missingCaption
+            : incomplete
+            ? 'May be out of date'
             : bmi.category == null
             ? 'Tap for details'
             : bmi.headline,
+        captionMaxLines: 4,
         tone: bmi == null ? FitTone.neutral : _bmiTone(bmi.category),
-        onTap: bmi == null ? null : openWellness,
+        onTap: bmi != null
+            ? openWellness
+            : incomplete
+            ? retry
+            : null,
       ),
       StatTile(
         key: const Key('client_home_weight_tile'),
@@ -279,13 +298,20 @@ class _HealthSnapshot extends ConsumerWidget {
         value: weight == null ? '—' : '${formatMeasurement(weight)} kg',
         caption: weight == null
             ? missingCaption
+            : snapshot!.weightPending
+            ? 'Pending sync'
+            : incomplete
+            ? 'May be out of date'
             : height == null
             ? 'Tap for details'
             : 'Height ${formatMeasurement(height)} cm',
+        captionMaxLines: 4,
         tone: weight == null ? FitTone.neutral : FitTone.info,
-        onTap: weight == null
-            ? () => context.pushNamed(AppRoutes.clientRecordWeightName)
-            : openWellness,
+        onTap: weight != null
+            ? openWellness
+            : incomplete
+            ? retry
+            : () => context.pushNamed(AppRoutes.clientRecordWeightName),
       ),
       const StatTile(
         key: sleepKey,
