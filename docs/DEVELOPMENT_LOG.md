@@ -24,7 +24,8 @@ Tests:
 - Flutter: analysis and formatting clean. Full suite in two shards: 1,504 passed,
   0 failed. New tests cover photo loading, the right content for each dietitian,
   back navigation, both themes, and 320 px width at 2× text.
-- Not done: check on a physical device.
+- Physical device: tested successfully by the owner on an Android phone (profiles,
+  photos, navigation and layouts).
 
 ## 2026-12-26 — Client engagement and Water Tracker
 
