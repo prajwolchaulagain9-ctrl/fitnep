@@ -110,8 +110,8 @@ class _NoWeightTrend extends StatelessWidget {
       ),
       (ProgressReader.client, false) => (
         'Add at least two weights to see a trend.',
-        'More weight updates are needed. Each health intake you submit on a '
-            'different day adds a point.',
+        'More weight updates are needed. Each weight you record on a different '
+            'day adds a point.',
       ),
       (ProgressReader.careTeam, true) => (
         'Fewer than two weights on different days in this period.',

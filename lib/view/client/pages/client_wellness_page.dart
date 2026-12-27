@@ -30,6 +30,8 @@ class ClientWellnessPage extends ConsumerWidget {
 
   final String clientId;
 
+  static const latestWeightKey = Key('client_wellness_latest_weight');
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(clientHealthSnapshotProvider(clientId));
@@ -84,17 +86,42 @@ class ClientWellnessPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          history.when(
-            loading: () => const FitLoadingState(),
-            error: (_, _) => FitCard(
-              child: FitInlineError(
-                message: 'Your measurement history could not be loaded.',
-                onRetry: () =>
-                    ref.invalidate(clientMeasurementHistoryProvider(clientId)),
-              ),
+          if ((history.isLoading && !history.hasValue && !history.hasError) ||
+              (dailyWeights.isLoading &&
+                  !dailyWeights.hasValue &&
+                  !dailyWeights.hasError))
+            const FitLoadingState()
+          else
+            _MeasurementHistory(
+              entries: history.hasError ? const [] : history.requireValue,
+              // Without the recorded weights only the submitted ones are left,
+              // as on Home.
+              weights: dailyWeights.hasError
+                  ? [
+                      if (!history.hasError)
+                        for (final entry in history.requireValue)
+                          if (entry.weightKg case final weight?)
+                            WeightEntry(
+                              weightKg: weight,
+                              recordedAt: entry.recordedAt,
+                            ),
+                    ]
+                  : [
+                      for (final entry in dailyWeights.requireValue)
+                        WeightEntry(
+                          weightKg: entry.weightKg,
+                          recordedAt: entry.recordedAt,
+                        ),
+                    ],
+              latestWeightKg: snapshot.value?.weightKg,
+              latestPending: snapshot.value?.weightPending ?? false,
+              submittedMissing: history.hasError,
+              recordedMissing: dailyWeights.hasError,
+              onRetry: () {
+                ref.invalidate(clientMeasurementHistoryProvider(clientId));
+                ref.invalidate(weightHistoryProvider(clientId));
+              },
             ),
-            data: (items) => _MeasurementHistory(entries: items),
-          ),
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Meal plan adherence'),
           const SizedBox(height: AppSpacing.md),
@@ -250,55 +277,93 @@ class _NoMeasurements extends StatelessWidget {
   }
 }
 
+/// The weight chart and the submitted measurements below it.
+///
+/// The chart has every weight Home counts: submitted, recorded and waiting to
+/// be sent. When a source could not be read, the card says so and never shows
+/// the rest as the whole history.
 class _MeasurementHistory extends StatefulWidget {
-  const _MeasurementHistory({required this.entries});
+  const _MeasurementHistory({
+    required this.entries,
+    required this.weights,
+    required this.latestWeightKg,
+    required this.latestPending,
+    required this.submittedMissing,
+    required this.recordedMissing,
+    required this.onRetry,
+  });
 
+  /// Submitted measurements, oldest first.
   final List<MeasurementEntry> entries;
+  final List<WeightEntry> weights;
+
+  /// The current weight, the same one as on Home.
+  final double? latestWeightKg;
+  final bool latestPending;
+  final bool submittedMissing;
+  final bool recordedMissing;
+  final VoidCallback onRetry;
 
   @override
   State<_MeasurementHistory> createState() => _WeightHistoryState();
 }
 
 class _WeightHistoryState extends State<_MeasurementHistory> {
-  /// Chosen on the page only: changing it never reloads the history.
-  WeightPeriod _period = WeightPeriod.week;
+  /// Chosen on the page only: changing it never reloads the history. Until
+  /// then the chart opens with [openingWeightPeriod].
+  WeightPeriod? _chosen;
 
   @override
   Widget build(BuildContext context) {
     final entries = widget.entries;
-    final weightEntries = [
-      for (final entry in entries)
-        if (entry.weightKg case final weight?)
-          WeightEntry(
-            weightKg: weight,
-            heightCm: entry.heightCm,
-            recordedAt: entry.recordedAt,
-          ),
-    ];
+    final weights = widget.weights;
+    final incomplete = widget.submittedMissing || widget.recordedMissing;
     final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final measurementFormat = NumberFormat(
       '0.##',
       Localizations.localeOf(context).toString(),
     );
-    if (entries.isEmpty) {
+    if (entries.isEmpty && weights.isEmpty) {
       return FitCard(
-        child: Text(
-          'No measurements yet. Submit your health information to start your history.',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
+        child: incomplete
+            ? FitInlineError(
+                message: 'Your measurement history could not be loaded.',
+                onRetry: widget.onRetry,
+              )
+            : Text(
+                'No measurements yet. Submit your health information to start your history.',
+                style: muted,
+              ),
       );
     }
-    final change = weightEntries.length < 2
+    final now = DateTime.now();
+    final period = _chosen ?? openingWeightPeriod(weights, now: now);
+    final all = weightTrend(weights, WeightPeriod.allTime, now: now).points;
+    // The first record is not known while a source is missing.
+    final change = incomplete || all.length < 2
         ? null
-        : weightEntries.last.weightKg - weightEntries.first.weightKg;
+        : all.last.weightKg - all.first.weightKg;
+    final latest = all.isEmpty ? null : widget.latestWeightKg;
     return FitCard(
       key: const Key('client_wellness_weight_history'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (weightEntries.isNotEmpty) ...[
+          if (incomplete) ...[
+            FitInlineError(
+              title: 'Some weights are missing',
+              message: widget.submittedMissing
+                  ? 'Weights from your health information could not be loaded.'
+                  : 'Your recorded weights could not be loaded, so the latest '
+                        'weight may be out of date.',
+              onRetry: widget.onRetry,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+          if (latest != null) ...[
             Text('Latest recorded weight', style: theme.textTheme.labelLarge),
             Wrap(
               spacing: 8,
@@ -306,11 +371,17 @@ class _WeightHistoryState extends State<_MeasurementHistory> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${measurementFormat.format(weightEntries.last.weightKg)} kg',
+                  '${measurementFormat.format(latest)} kg',
+                  key: ClientWellnessPage.latestWeightKey,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (widget.latestPending)
+                  const StatusChip(
+                    label: 'Pending sync',
+                    tone: FitTone.warning,
+                  ),
                 if (change != null)
                   StatusChip(
                     label: change == 0
@@ -325,12 +396,21 @@ class _WeightHistoryState extends State<_MeasurementHistory> {
           const SizedBox(height: AppSpacing.lg),
           WeightTrendView(
             reader: ProgressReader.client,
-            entries: weightEntries,
-            period: _period,
-            onPeriod: (period) => setState(() => _period = period),
+            entries: weights,
+            period: period,
+            onPeriod: (period) => setState(() => _chosen = period),
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
+          if (_chosen == null && period == WeightPeriod.month) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Showing 30 days: the last 7 days have fewer than two weights.',
+              style: muted,
+            ),
+          ],
+          if (entries.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            const Divider(height: 1),
+          ],
           for (final entry in entries.reversed)
             ListTile(
               contentPadding: EdgeInsets.zero,

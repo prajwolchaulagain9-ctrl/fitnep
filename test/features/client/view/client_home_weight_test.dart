@@ -25,6 +25,7 @@ import 'package:fitnep/viewmodel/notifications/notification_controller.dart';
 import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:fitnep/viewmodel/shared/connection_status.dart';
+import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -277,6 +278,203 @@ void main() {
       expect(_texts(tester, _bmi), ['BMI', '25.0', 'May be out of date']);
     },
   );
+
+  group('Progress', () {
+    final now = DateTime.now().toUtc();
+    DateTime ago(int days) => now.subtract(Duration(days: days));
+    String date(int days) => weightRecordDateId(ago(days));
+    MeasurementEntry submitted(int days, double kg) =>
+        MeasurementEntry(recordedAt: ago(days), weightKg: kg, heightCm: 160);
+    final chart = find.byKey(const Key('client_wellness_weight_chart'));
+
+    /// Opens Progress from the weight tile, checks that it has the BMI of
+    /// Home and scrolls to the chart card.
+    Future<void> openProgress(WidgetTester tester) async {
+      final bmi = _texts(tester, _bmi)[1];
+      await tester.ensureVisible(find.byKey(_weight));
+      await tester.tap(find.byKey(_weight));
+      await tester.pumpAndSettle();
+      expect(find.text('$bmi kg/m²'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('7 days'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Map<String, double> charted(WidgetTester tester) => {
+      for (final point in tester.widget<TrendLineChart>(chart).points)
+        point.date!.toIso8601String().substring(0, 10): point.value,
+    };
+    String latest(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(ClientWellnessPage.latestWeightKey))
+        .data!;
+    bool selected(String label) => find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is ChoiceChip &&
+              widget.selected &&
+              (widget.label as Text).data == label,
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    testWidgets(
+      'Given submitted, recorded and queued weights, when Progress opens, then the chart has them all and agrees with Home',
+      (tester) async {
+        final sources = _Sources()
+          ..submitted = [submitted(40, 70), submitted(5, 66), submitted(3, 65)];
+        // Recorded on the same day as a submitted one, which it replaces.
+        sources.recorded.records[date(3)] = weightRecord(date(3), 64.5);
+        sources.recorded.records[date(2)] = weightRecord(date(2), 64);
+        sources.queue.entries = MemoryWeightQueueStore([
+          weightRecord(date(0), 63),
+        ]).entries;
+        await _open(tester, sources);
+        expect(_texts(tester, _weight), ['Weight', '63 kg', 'Pending sync']);
+        await openProgress(tester);
+        expect(charted(tester), {
+          date(5): 66,
+          date(3): 64.5,
+          date(2): 64,
+          date(0): 63,
+        });
+        expect(latest(tester), '63 kg');
+        expect(selected('7 days'), isTrue);
+        expect(find.text('↓ 7 kg since first record'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('client_wellness_weight_history')),
+            matching: find.text('Pending sync'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Showing 30 days'), findsNothing);
+        expect(find.text('Some weights are missing'), findsNothing);
+        await tester.tap(find.text('All time'));
+        await tester.pumpAndSettle();
+        expect(charted(tester).keys, contains(date(40)));
+      },
+    );
+
+    testWidgets(
+      'Given one weight a week, when Progress opens, then it shows 30 days, says why, and keeps a period the client picks',
+      (tester) async {
+        final sources = _Sources();
+        for (final (days, kg) in [(1, 62.0), (8, 63.0), (15, 64.0)]) {
+          sources.recorded.records[date(days)] = weightRecord(date(days), kg);
+        }
+        await _open(tester, sources);
+        await openProgress(tester);
+        const note =
+            'Showing 30 days: the last 7 days have fewer than two weights.';
+        expect(selected('30 days'), isTrue);
+        expect(find.text(note), findsOneWidget);
+        expect(charted(tester).values, [64, 63, 62]);
+        expect(latest(tester), '62 kg');
+
+        await tester.tap(find.text('7 days'));
+        await tester.pumpAndSettle();
+        expect(selected('7 days'), isTrue);
+        expect(find.text(note), findsNothing);
+        expect(chart, findsNothing);
+        await tester.tap(find.text('30 days'));
+        await tester.pumpAndSettle();
+        expect(chart, findsOneWidget);
+        expect(find.text(note), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Given a single recorded weight, when Progress opens, then it asks for more weights and shows no chart',
+      (tester) async {
+        final sources = _Sources();
+        sources.recorded.records[today] = weightRecord(today, 62);
+        await _open(tester, sources);
+        await openProgress(tester);
+        expect(selected('7 days'), isTrue);
+        expect(chart, findsNothing);
+        expect(
+          find.text('Add at least two weights to see a trend.'),
+          findsOneWidget,
+        );
+        expect(latest(tester), '62 kg');
+        expect(find.textContaining('since first record'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Given one source fails, when Progress opens, then the rest shows with a warning until a retry works',
+      (tester) async {
+        final sources = _Sources()
+          ..submitted = [submitted(6, 66), submitted(4, 65)]
+          ..intakeError = StateError('offline');
+        sources.recorded.records[date(2)] = weightRecord(date(2), 64);
+        sources.recorded.records[date(1)] = weightRecord(date(1), 63);
+        final container = await _open(tester, sources);
+        expect(_texts(tester, _weight)[1], '63 kg');
+        expect(_texts(tester, _weight)[2], 'May be out of date');
+        await openProgress(tester);
+        const missing = 'Some weights are missing';
+        expect(find.text(missing), findsOneWidget);
+        expect(charted(tester).values, [64, 63]);
+        expect(latest(tester), '63 kg');
+        expect(find.textContaining('since first record'), findsNothing);
+
+        sources.intakeError = null;
+        final retry = find.descendant(
+          of: find.byKey(const Key('client_wellness_weight_history')),
+          matching: find.text('Try again'),
+        );
+        await tester.ensureVisible(retry);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(find.text(missing), findsNothing);
+        expect(charted(tester).values, [66, 65, 64, 63]);
+        expect(find.text('↓ 3 kg since first record'), findsOneWidget);
+
+        // Now the recorded ones fail: Home falls back in the same way.
+        sources.recorded.error = StateError('offline');
+        container.invalidate(weightHistoryProvider(_client));
+        await tester.pumpAndSettle();
+        expect(find.text(missing), findsOneWidget);
+        expect(charted(tester).values, [66, 65]);
+        expect(latest(tester), '65 kg');
+        container.read(appRouterProvider).pop();
+        await tester.pumpAndSettle();
+        expect(_texts(tester, _weight), [
+          'Weight',
+          '65 kg',
+          'May be out of date',
+        ]);
+      },
+    );
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      testWidgets(
+        'Given a 320 px phone with 2x text in $mode, when Progress warns and shows 30 days, then everything fits',
+        (tester) async {
+          final sources = _Sources()..intakeError = StateError('offline');
+          for (final (days, kg) in [(1, 62.0), (8, 63.0)]) {
+            sources.recorded.records[date(days)] = weightRecord(date(days), kg);
+          }
+          await _open(
+            tester,
+            sources,
+            mode: mode,
+            textScale: 2,
+            size: const Size(320, 2400),
+          );
+          await openProgress(tester);
+          expect(find.text('Some weights are missing'), findsOneWidget);
+          expect(find.textContaining('Showing 30 days'), findsOneWidget);
+          expect(chart, findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets(

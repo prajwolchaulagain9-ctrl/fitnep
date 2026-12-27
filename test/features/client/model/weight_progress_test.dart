@@ -285,6 +285,22 @@ void main() {
     });
   });
 
+  test("Given weights from different days, when a chart opens, then it uses 7 days, else 30, and stays at 7 without enough", () {
+    WeightPeriod opening(List<String> days) => openingWeightPeriod([
+      for (final day in days) _at('${day}T06:00:00Z', 70),
+    ], now: now);
+    // The first of the last seven days is 12 December.
+    expect(opening(['2026-12-12', '2026-12-18']), WeightPeriod.week);
+    expect(opening(['2026-12-11', '2026-12-18']), WeightPeriod.month);
+    // The first of the last thirty days is 19 November.
+    expect(opening(['2026-11-19', '2026-12-18']), WeightPeriod.month);
+    expect(opening(['2026-11-18', '2026-12-18']), WeightPeriod.week);
+    // Two weights on one day are one day, and later days do not count.
+    expect(opening(['2026-12-18', '2026-12-18']), WeightPeriod.week);
+    expect(opening(['2026-12-18', '2026-12-19']), WeightPeriod.week);
+    expect(opening([]), WeightPeriod.week);
+  });
+
   test("Given each weight period, when its label and length are read, then they match the period", () {
     expect(
       [for (final period in WeightPeriod.values) period.label],

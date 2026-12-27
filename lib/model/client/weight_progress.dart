@@ -97,3 +97,15 @@ WeightTrend weightTrend(
     allTimeDays: latestByDay.length,
   );
 }
+
+/// The period a weight chart opens with: 7 days, or 30 days when only those
+/// have weights on two different days. Without either it stays at 7 days.
+WeightPeriod openingWeightPeriod(
+  Iterable<WeightEntry> entries, {
+  required DateTime now,
+}) {
+  for (final period in const [WeightPeriod.week, WeightPeriod.month]) {
+    if (weightTrend(entries, period, now: now).hasEnoughForChart) return period;
+  }
+  return WeightPeriod.week;
+}
