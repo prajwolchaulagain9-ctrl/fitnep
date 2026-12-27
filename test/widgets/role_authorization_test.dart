@@ -646,11 +646,9 @@ void main() {
           dashboardForRole(role),
         );
         expect(
-          find.text(
-            role == FitNepRole.client
-                ? 'Welcome back'
-                : '${role.label} dashboard',
-          ),
+          role == FitNepRole.client
+              ? find.byKey(const Key('client_home_greeting'))
+              : find.text('${role.label} dashboard'),
           findsOneWidget,
         );
         if (role != FitNepRole.admin) {
@@ -791,7 +789,7 @@ void main() {
         AppRoutes.clientHome,
       );
       expect(find.text('Target Client'), findsNothing);
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byKey(const Key('client_home_greeting')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

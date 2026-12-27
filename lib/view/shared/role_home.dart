@@ -61,7 +61,8 @@ class _RoleHomeScaffoldState extends State<RoleHomeScaffold> {
   );
 }
 
-/// The welcome panel at the top of every role's Home.
+/// The welcome panel at the top of the staff, dietitian and admin Home. The
+/// client Home has its own compact `ClientGreeting`.
 class RoleGreeting extends StatelessWidget {
   const RoleGreeting({
     required this.name,

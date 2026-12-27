@@ -64,8 +64,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(ClientHomePage), findsOneWidget);
-      expect(find.text('Hello, Tab'), findsOneWidget);
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Good \w+, Tab$')), findsOneWidget);
       expect(find.byKey(const Key('client_home_bmi_tile')), findsOneWidget);
       expect(find.text('25.0'), findsOneWidget);
       expect(find.text('64 kg'), findsOneWidget);

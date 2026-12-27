@@ -13,7 +13,6 @@ import '../../../viewmodel/consultations/consultation_controller.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
 import '../../../viewmodel/packages/membership_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../../widgets/wellness_illustration.dart';
 import '../../consultations/widgets/consultation_card.dart';
 import '../../onboarding/widgets/onboarding_progress_panel.dart';
 import '../../routes/app_routes.dart';
@@ -23,6 +22,7 @@ import '../../shared/role_home.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_bottom_navigation.dart';
 import '../widgets/client_engagement_sections.dart';
+import '../widgets/client_greeting.dart';
 import '../widgets/client_quick_access.dart';
 
 class ClientHomePage extends ConsumerWidget {
@@ -46,10 +46,13 @@ class ClientHomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final purchase = ref.watch(membershipControllerProvider).purchase;
-    // The same profile request feeds the greeting; no extra load.
+    // The same profile request feeds the greeting; no extra load. A known name
+    // stays when a later refresh fails.
     final fullName = ref
         .watch(ownClientProfileProvider(clientId))
-        .whenOrNull(data: (profile) => profile.fields.fullName);
+        .value
+        ?.fields
+        .fullName;
     final journey = ref.watch(clientOnboardingJourneyProvider(clientId));
     final progress = journey.hasError ? null : journey.value;
     final showOnboarding =
@@ -91,15 +94,7 @@ class ClientHomePage extends ConsumerWidget {
         ]).then<void>((_) {}, onError: (Object _) {});
       },
       children: [
-        RoleGreeting(
-          name: fullName == null ? null : greetingName(fullName),
-          title: 'Welcome back',
-          message:
-              'Your diet plan, consultations and payment updates are all in '
-              'one place.',
-          greetingKey: const Key('client_home_greeting'),
-          scene: WellnessScene.movement,
-        ),
+        ClientGreeting(name: fullName == null ? null : greetingName(fullName)),
         const SizedBox(height: AppSpacing.lg),
         _HealthSnapshot(clientId: clientId),
         ClientEngagementSections(clientId: clientId),
