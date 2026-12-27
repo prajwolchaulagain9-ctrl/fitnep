@@ -154,6 +154,7 @@ cards.
 | `FitPanelTile` | A filled row inside a card or dialog |
 | `StatTile` | One figure on a dashboard |
 | `FitCardStrip`, `FitTileGrid`, `FitCardColumn` | Dashboard cards in a scrolling row, two columns, one column |
+| `FitSmartStack` | Dashboard cards on swipeable pages of two, with page dots and previous and next buttons |
 | `PersonHeader`, `FitAvatar` | The person a page is about |
 | `GradientHeader`, `SuccessHero` | Greeting and success panels |
 | `RingMetric`, `TrendLineChart`, `RangeScaleBar` | Charts. Segment colours come from `fitToneChartColor`, never for text |

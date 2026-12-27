@@ -18,6 +18,7 @@ export 'fit_page.dart';
 export 'fit_panel_tile.dart';
 export 'fit_search_field.dart';
 export 'fit_section.dart';
+export 'fit_smart_stack.dart';
 export 'fit_spinner.dart';
 export 'fit_states.dart';
 export 'fit_tab_bar.dart';
