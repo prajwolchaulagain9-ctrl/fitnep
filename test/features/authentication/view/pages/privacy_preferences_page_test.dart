@@ -43,18 +43,15 @@ void main() {
       await tester.tap(toggle.hitTestable());
       await tester.pump();
       await tester.pump();
-      expect(option, findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(option, findsOneWidget);
+      expect(tester.widget<SwitchListTile>(option).onChanged, isNull);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
 
       repository.reload.complete(repository.saved);
       await tester.pumpAndSettle();
-      // The reloaded list starts at the top again.
-      await tester.scrollUntilVisible(
-        option,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
       expect(tester.widget<SwitchListTile>(option).value, isFalse);
+      expect(tester.widget<SwitchListTile>(option).onChanged, isNotNull);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
     },
   );
 

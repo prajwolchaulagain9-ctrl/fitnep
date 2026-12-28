@@ -17,9 +17,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitnep/widgets/password_form_field.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/signed_out_auth.dart';
 import '../support/reduced_motion.dart';
+import '../support/auth_ui_capture.dart';
 
 class _UnusedAuth extends Fake implements FirebaseAuth {}
 
@@ -27,6 +29,7 @@ class _Recovery extends PasswordRecoveryService {
   _Recovery() : super(_UnusedAuth());
   RecoveryFailure? error;
   Completer<void>? pending;
+  Completer<void>? verifyPending;
   int requests = 0;
   int resets = 0;
   int signOuts = 0;
@@ -44,6 +47,7 @@ class _Recovery extends PasswordRecoveryService {
   @override
   Future<String> verify(String code) async {
     verifiedCodes.add(code);
+    await verifyPending?.future;
     if (error != null) throw error!;
     return 'client@example.com';
   }
@@ -70,6 +74,12 @@ Future<ProviderContainer> _open(
   _Recovery recovery,
   String route,
 ) async {
+  if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
+    await tester.runAsync(loadAuthCaptureFonts);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+  }
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -79,7 +89,7 @@ Future<ProviderContainer> _open(
         firebaseInitializationProvider.overrideWith((ref) async {}),
         passwordRecoveryProvider.overrideWithValue(recovery),
       ],
-      child: const FitNepApp(),
+      child: authCaptureBoundary(const FitNepApp()),
     ),
   );
   await tester.pumpAndSettle();
@@ -92,6 +102,79 @@ Future<ProviderContainer> _open(
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'Reset verification and update keep the form visible while pending',
+    (tester) async {
+      final recovery = _Recovery()..verifyPending = Completer<void>();
+      final container = await _open(
+        tester,
+        recovery,
+        AppRoutes.resetPasswordPath,
+      );
+      final theme = container.read(themeModeProvider.notifier);
+      theme.select(ThemeMode.light);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'valid_code');
+      final verifyIdle = find.widgetWithText(FilledButton, 'Continue');
+      final verifying = find.widgetWithText(FilledButton, 'Verifying…');
+      await tester.ensureVisible(verifyIdle);
+      final verifySize = tester.getSize(verifyIdle);
+      await tester.tap(verifyIdle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getSize(verifying), verifySize);
+      expect(tester.widget<FilledButton>(verifying).onPressed, isNull);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'valid_code',
+      );
+      expect(recovery.verifiedCodes, ['valid_code']);
+      recovery.verifyPending!.complete();
+      await tester.pumpAndSettle();
+
+      recovery.pending = Completer<void>();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Stronger!12');
+      await tester.enterText(fields.at(1), 'Stronger!12');
+      await tester.pumpAndSettle();
+      final idle = find.widgetWithText(FilledButton, 'Update password');
+      final busy = find.widgetWithText(FilledButton, 'Updating password…');
+      await tester.ensureVisible(idle);
+      final size = tester.getSize(idle);
+      await tester.tap(idle);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.getSize(busy), size);
+      expect(tester.widget<FilledButton>(busy).onPressed, isNull);
+      expect(find.byType(TextFormField), findsNWidgets(2));
+      expect(recovery.resets, 1);
+      await captureAuthUi(tester, 'reset-loading-light');
+      theme.select(ThemeMode.dark);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await captureAuthUi(tester, 'reset-loading-dark');
+      recovery.pending!.completeError(
+        const RecoveryFailure('Check your connection and try again.'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Check your connection and try again.'), findsOneWidget);
+      expect(
+        tester.widget<TextFormField>(fields.first).controller!.text,
+        'Stronger!12',
+      );
+      expect(tester.widget<FilledButton>(idle).onPressed, isNotNull);
+      recovery.pending = null;
+      await tester.ensureVisible(idle);
+      await tester.tap(idle);
+      await tester.pumpAndSettle();
+      expect(find.text('Password updated'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    },
+  );
+
   testWidgets(
     "Given a cold recovery link, when it opens before Firebase is ready, then it opens without waiting for Firebase",
     (tester) async {

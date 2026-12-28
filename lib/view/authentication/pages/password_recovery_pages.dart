@@ -401,7 +401,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
               AuthSubmitButton(
                 loading: _busy,
                 label: 'Continue',
-                loadingLabel: 'Checking…',
+                loadingLabel: 'Verifying…',
                 onPressed: _busy ? null : _verify,
               ),
             ] else
@@ -460,7 +460,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           AuthSubmitButton(
             loading: _busy,
             label: 'Update password',
-            loadingLabel: 'Updating…',
+            loadingLabel: 'Updating password…',
             onPressed: _busy ? null : _reset,
           ),
         ],

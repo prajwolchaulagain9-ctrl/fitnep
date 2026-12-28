@@ -488,6 +488,9 @@ void main() {
           '/admin/clients/client_001',
           clients: _PaymentHistoryClients(),
         );
+        // Advance the fixture's profile and audit reads in reduced motion.
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
         final real = find.byKey(const ValueKey('payment_history_pay-real'));
         final legacy = find.byKey(const ValueKey('payment_history_pay_old_1'));
         await tester.scrollUntilVisible(legacy, 200);

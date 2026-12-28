@@ -2,15 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../constants/app_assets.dart';
+import '../view/shared/motion_entrance.dart';
 import 'app_page.dart';
-import 'fitnep_wordmark.dart';
+import 'ui/fitnep_ui.dart';
 
 class AppStartupView extends StatefulWidget {
-  const AppStartupView({super.key, this.onRetry, this.recoveryAction});
+  const AppStartupView({
+    super.key,
+    this.loadingLabel = 'Opening FitNep',
+    this.onRetry,
+    this.recoveryAction,
+  });
 
   /// After this long, explain that the hosted server may be waking up.
   static const slowStartAfter = Duration(seconds: 8);
 
+  final String loadingLabel;
   final VoidCallback? onRetry;
   final Widget? recoveryAction;
 
@@ -25,6 +33,21 @@ class _AppStartupViewState extends State<AppStartupView> {
   @override
   void initState() {
     super.initState();
+    _startHintTimer();
+  }
+
+  @override
+  void didUpdateWidget(AppStartupView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.onRetry == null) != (widget.onRetry == null)) {
+      _startHintTimer();
+    }
+  }
+
+  void _startHintTimer() {
+    _timer?.cancel();
+    _slow = false;
+    if (widget.onRetry != null) return;
     _timer = Timer(AppStartupView.slowStartAfter, () {
       if (mounted) setState(() => _slow = true);
     });
@@ -45,20 +68,28 @@ class _AppStartupViewState extends State<AppStartupView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Center(child: FitNepWordmark(width: 180, animate: onRetry == null)),
-          const SizedBox(height: 32),
-          if (onRetry == null) ...[
-            Semantics(
-              label: 'Opening FitNep',
-              child: const Center(
-                child: SizedBox(width: 120, child: LinearProgressIndicator()),
+          Center(
+            child: MotionEntrance(
+              duration: AppMotion.medium,
+              offset: Offset.zero,
+              child: Image.asset(
+                AppAssets.transparentWordmark,
+                width: 148,
+                color: Theme.of(context).colorScheme.primary,
+                colorBlendMode: BlendMode.srcIn,
+                semanticLabel: 'FitNep',
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              FitNepWordmark.tagline,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.xxl),
+          if (onRetry == null) ...[
+            Center(
+              child: Semantics(
+                liveRegion: true,
+                label: widget.loadingLabel,
+                excludeSemantics: true,
+                child: const FitSpinner(size: AppSizes.icon),
+              ),
             ),
             if (_slow) ...[
               const SizedBox(height: 16),

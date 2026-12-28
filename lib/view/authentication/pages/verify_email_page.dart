@@ -16,6 +16,8 @@ import '../widgets/auth_submit_button.dart';
 import '../widgets/verification_code_field.dart';
 import '../../shared/motion_entrance.dart';
 
+enum _VerificationAction { send, resend, sendLink, verify }
+
 class VerifyEmailPage extends ConsumerStatefulWidget {
   const VerifyEmailPage({super.key});
 
@@ -28,7 +30,7 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
   Timer? _timer;
   DateTime? _resendAt;
   int _remaining = 0;
-  bool _busy = false;
+  _VerificationAction? _pending;
   bool _sent = false;
   bool _usingLink = false;
   bool _invalidCode = false;
@@ -71,9 +73,17 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
   }
 
   Future<void> _send({bool resend = false, bool useLink = false}) async {
-    if (_busy || (!useLink && _remaining > 0)) return;
+    if (_pending != null ||
+        ref.read(authenticationControllerProvider).isLoading ||
+        (!useLink && _remaining > 0)) {
+      return;
+    }
     setState(() {
-      _busy = true;
+      _pending = useLink
+          ? _VerificationAction.sendLink
+          : resend
+          ? _VerificationAction.resend
+          : _VerificationAction.send;
       _error = null;
       _invalidCode = false;
     });
@@ -111,19 +121,22 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _pending = null);
     }
   }
 
   Future<void> _verify() async {
-    if (_busy || ref.read(authenticationControllerProvider).isLoading) return;
+    if (_pending != null ||
+        ref.read(authenticationControllerProvider).isLoading) {
+      return;
+    }
     if (!_usingLink && _code.text.length != VerificationCodeField.length) {
       setState(() => _invalidCode = true);
       return;
     }
     FocusScope.of(context).unfocus();
     setState(() {
-      _busy = true;
+      _pending = _VerificationAction.verify;
       _error = null;
       _invalidCode = false;
     });
@@ -139,7 +152,6 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
         await service.verifyCode(_code.text);
       }
       if (!mounted) return;
-      _code.clear();
       await _continueAfterVerification();
     } on AuthenticationFailure catch (error) {
       if (mounted) {
@@ -159,24 +171,21 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _pending = null);
     }
   }
 
   Future<void> _continueAfterVerification() async {
-    final router = GoRouter.of(context);
-    if (await ref
+    await ref
         .read(emailVerificationRefreshProvider.notifier)
-        .refreshAfterConfirmation()) {
-      router.go(AppRoutes.dashboard);
-    }
+        .refreshAfterConfirmation();
   }
 
   @override
   Widget build(BuildContext context) {
     final email = ref.watch(authenticationStateProvider).value?.email;
     final action = ref.watch(authenticationControllerProvider);
-    final busy = _busy || action.isLoading;
+    final busy = _pending != null || action.isLoading;
     final error = _error ?? action.errorMessage;
     final theme = Theme.of(context);
     final deliveryType = _usingLink ? 'link' : 'code';
@@ -261,8 +270,8 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
           AuthSubmitButton(
             onPressed: busy ? null : _verify,
             label: _usingLink ? 'I verified my email' : 'Verify email',
-            loading: _busy,
-            loadingLabel: 'Please wait…',
+            loading: _pending == _VerificationAction.verify,
+            loadingLabel: 'Verifying…',
           ),
           const SizedBox(height: AppSpacing.lg),
           if (_sent)
@@ -292,26 +301,25 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
                           ),
                         ),
                       )
-                    : TextButton(
+                    : _deliveryButton(
                         onPressed: busy ? null : () => _send(resend: _sent),
-                        child: Text(
-                          _sent
-                              ? 'Resend $deliveryType'
-                              : 'Send verification email',
-                          textAlign: TextAlign.center,
-                        ),
+                        label: _sent
+                            ? 'Resend $deliveryType'
+                            : 'Send verification email',
+                        loading:
+                            _pending == _VerificationAction.send ||
+                            _pending == _VerificationAction.resend,
                       ),
               ),
             ),
           ),
-          if (!_usingLink && _error != null && _remaining == 0)
+          if (_pending == _VerificationAction.sendLink ||
+              (!_usingLink && _error != null && _remaining == 0))
             Center(
-              child: TextButton(
+              child: _deliveryButton(
                 onPressed: busy ? null : () => _send(useLink: true),
-                child: const Text(
-                  'Send a verification link instead',
-                  textAlign: TextAlign.center,
-                ),
+                label: 'Send a verification link instead',
+                loading: _pending == _VerificationAction.sendLink,
               ),
             ),
           const SizedBox(height: AppSpacing.xs),
@@ -333,6 +341,25 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
       ),
     );
   }
+
+  Widget _deliveryButton({
+    required VoidCallback? onPressed,
+    required String label,
+    required bool loading,
+  }) => TextButton(
+    onPressed: onPressed,
+    style: loading
+        ? TextButton.styleFrom(
+            disabledForegroundColor: Theme.of(context).colorScheme.primary,
+          )
+        : null,
+    child: AuthButtonLabel(
+      label: label,
+      loadingLabel: 'Sending…',
+      loading: loading,
+      spinnerSize: 14,
+    ),
+  );
 }
 
 class EmailVerificationSuccessPage extends StatelessWidget {

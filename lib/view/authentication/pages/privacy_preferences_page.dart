@@ -25,7 +25,11 @@ class _PrivacyPreferencesPageState
   /// Turning Support Chat sharing off asks first (A5); turning it on agrees to
   /// the wording shown beside the switch. No history is deleted.
   Future<void> _setSupportChat(bool enabled) async {
-    if (_isSaving || _isConfirming) return;
+    if (_isSaving ||
+        _isConfirming ||
+        ref.read(privacyPreferencesControllerProvider).isLoading) {
+      return;
+    }
     if (!enabled) {
       _isConfirming = true;
       final confirmed = await confirmAction(
@@ -45,7 +49,11 @@ class _PrivacyPreferencesPageState
   }
 
   Future<void> _save(PrivacySharingCategory category, bool enabled) async {
-    if (_isSaving) return;
+    if (_isSaving ||
+        _isConfirming ||
+        ref.read(privacyPreferencesControllerProvider).isLoading) {
+      return;
+    }
     setState(() => _isSaving = true);
 
     try {
@@ -69,6 +77,7 @@ class _PrivacyPreferencesPageState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final preferences = ref.watch(privacyPreferencesControllerProvider);
+    final busy = _isSaving || preferences.isLoading;
 
     return Scaffold(
       appBar: FitAppBar(
@@ -84,7 +93,6 @@ class _PrivacyPreferencesPageState
         ],
       ),
       body: preferences.when(
-        skipLoadingOnRefresh: false,
         loading: () =>
             const FitLoadingState(label: 'Loading your privacy choices'),
         error: (error, stackTrace) => FitErrorState(
@@ -93,119 +101,143 @@ class _PrivacyPreferencesPageState
           message: 'Could not load your privacy choices.',
           onRetry: () => ref.invalidate(privacyPreferencesControllerProvider),
         ),
-        data: (value) => FitPageList(
+        data: (value) => Stack(
           children: [
-            const Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: IconBadge(
-                icon: Icons.verified_user_outlined,
-                size: AppSizes.badgeLarge,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'You’re in control',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              PrivacyPolicyText.sharingIntroduction,
-              style: theme.textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 12),
-            const Text(PrivacyPolicyText.recordAccess),
-            if (_isSaving) ...[
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
-            ],
-            const SizedBox(height: 24),
-            FitCard(
-              key: const ValueKey('privacy_support_chat_card'),
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PrivacyOption(
-                    icon: Icons.chat_bubble_outline_rounded,
-                    title: SupportChatConsentText.title,
-                    description: value.shareSupportChat
-                        ? SupportChatConsentText.onDescription
-                        : SupportChatConsentText.offDescription,
-                    value: value.shareSupportChat,
-                    onChanged: _isSaving ? null : _setSupportChat,
+            _choices(theme, value, busy),
+            if (busy)
+              PositionedDirectional(
+                start: 0,
+                end: 0,
+                top: 0,
+                child: IgnorePointer(
+                  child: Semantics(
+                    liveRegion: true,
+                    label: _isSaving
+                        ? 'Saving your choices'
+                        : 'Refreshing your choices',
+                    excludeSemantics: true,
+                    child: MediaQuery.disableAnimationsOf(context)
+                        ? SizedBox(
+                            height: AppSpacing.hairline,
+                            child: ColoredBox(color: theme.colorScheme.primary),
+                          )
+                        : const LinearProgressIndicator(
+                            minHeight: AppSpacing.hairline,
+                          ),
                   ),
-                  if (value.supportChatNeedsReview)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: FitNotice(
-                        key: const ValueKey('support_chat_consent_update'),
-                        tone: FitTone.warning,
-                        title: SupportChatConsentText.updateTitle,
-                        message: SupportChatConsentText.updateMessage,
-                        action: OutlinedButton(
-                          key: const ValueKey('support_chat_consent_agree'),
-                          onPressed: _isSaving
-                              ? null
-                              : () => _setSupportChat(true),
-                          child: const Text(SupportChatConsentText.updateAgree),
-                        ),
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Text(
-                      SupportChatConsentText.explanation,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            FitCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (final (category, icon, title) in _sharingOptions)
-                    _PrivacyOption(
-                      icon: icon,
-                      title: title,
-                      description: !value.isShared(category)
-                          ? PrivacyPolicyText.privateVisibility
-                          : category == PrivacySharingCategory.progressPhotos
-                          ? 'Visible to you and your assigned dietitian.'
-                          : PrivacyPolicyText.sharedVisibility,
-                      value: value.isShared(category),
-                      onChanged: _isSaving
-                          ? null
-                          : (enabled) => _save(category, enabled),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              PrivacyPolicyText.withdrawal,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              SupportChatConsentText.withdrawal,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
           ],
         ),
       ),
     );
   }
+
+  Widget _choices(ThemeData theme, PrivacyPreferences value, bool busy) =>
+      FitPageList(
+        children: [
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: IconBadge(
+              icon: Icons.verified_user_outlined,
+              size: AppSizes.badgeLarge,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'You’re in control',
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            PrivacyPolicyText.sharingIntroduction,
+            style: theme.textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 12),
+          const Text(PrivacyPolicyText.recordAccess),
+          const SizedBox(height: 24),
+          FitCard(
+            key: const ValueKey('privacy_support_chat_card'),
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PrivacyOption(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  title: SupportChatConsentText.title,
+                  description: value.shareSupportChat
+                      ? SupportChatConsentText.onDescription
+                      : SupportChatConsentText.offDescription,
+                  value: value.shareSupportChat,
+                  onChanged: busy ? null : _setSupportChat,
+                ),
+                if (value.supportChatNeedsReview)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: FitNotice(
+                      key: const ValueKey('support_chat_consent_update'),
+                      tone: FitTone.warning,
+                      title: SupportChatConsentText.updateTitle,
+                      message: SupportChatConsentText.updateMessage,
+                      action: OutlinedButton(
+                        key: const ValueKey('support_chat_consent_agree'),
+                        onPressed: busy ? null : () => _setSupportChat(true),
+                        child: const Text(SupportChatConsentText.updateAgree),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    SupportChatConsentText.explanation,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          FitCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (final (category, icon, title) in _sharingOptions)
+                  _PrivacyOption(
+                    icon: icon,
+                    title: title,
+                    description: !value.isShared(category)
+                        ? PrivacyPolicyText.privateVisibility
+                        : category == PrivacySharingCategory.progressPhotos
+                        ? 'Visible to you and your assigned dietitian.'
+                        : PrivacyPolicyText.sharedVisibility,
+                    value: value.isShared(category),
+                    onChanged: busy
+                        ? null
+                        : (enabled) => _save(category, enabled),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            PrivacyPolicyText.withdrawal,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            SupportChatConsentText.withdrawal,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
 }
 
 const _sharingOptions = [

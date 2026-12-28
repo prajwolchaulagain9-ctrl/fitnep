@@ -57,9 +57,9 @@ class FitNepApp extends ConsumerWidget {
     final verifiedEmailUid = ref.watch(emailVerificationRefreshProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
     final signedIn = authenticationState.value != null;
-    final completingSignIn = ref
-        .watch(authenticationControllerProvider)
-        .isLoading;
+    final completingSignIn = ref.watch(
+      authenticationControllerProvider.select((action) => action.isLoading),
+    );
     final user = authenticationState.asData?.value;
     final accountCheckOffline = canShowSavedPlan(passwordChange.asError?.error);
     if (user != null &&
@@ -93,6 +93,10 @@ class FitNepApp extends ConsumerWidget {
       themeAnimationCurve: AppMotion.easeInOut,
       routerConfig: router,
       builder: (context, child) {
+        final path = router.routerDelegate.currentConfiguration.uri.path;
+        final submittingForm =
+            completingSignIn &&
+            (path == AppRoutes.loginPath || path == AppRoutes.signupPath);
         final switchAccount = signedIn
             ? Consumer(
                 builder: (context, ref, _) {
@@ -128,15 +132,12 @@ class FitNepApp extends ConsumerWidget {
             child: EmailVerificationSuccessPage(recoveryAction: switchAccount),
           );
         }
-        if (authenticationBootstrap.isLoading ||
-            authenticationState.isLoading ||
-            (signedIn && completingSignIn)) {
-          // Only block the full UI while bootstrapping when there is a
-          // signed-in user to restore. A fresh install should reach the
-          // login page immediately without needing the backend.
-          if (signedIn || completingSignIn) {
-            return AppStartupView(recoveryAction: switchAccount);
-          }
+        if (signedIn &&
+            !submittingForm &&
+            (authenticationBootstrap.isLoading ||
+                authenticationState.isLoading ||
+                completingSignIn)) {
+          return AppStartupView(recoveryAction: switchAccount);
         }
         if (authenticationBootstrap.hasError || authenticationState.hasError) {
           if (signedIn) {
@@ -154,7 +155,12 @@ class FitNepApp extends ConsumerWidget {
           // backend. Fall through to the router.
         }
         final Widget content;
-        if (signedIn && (passwordChange.isLoading || passwordChange.hasError)) {
+        if (signedIn && !submittingForm && passwordChange.isLoading) {
+          content = AppStartupView(
+            loadingLabel: 'Checking your account…',
+            recoveryAction: switchAccount,
+          );
+        } else if (signedIn && !submittingForm && passwordChange.hasError) {
           final connectionCheck = Scaffold(
             body: SafeArea(
               child: Center(
@@ -162,17 +168,12 @@ class FitNepApp extends ConsumerWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (passwordChange.hasError)
-                        FitErrorState(
-                          title: 'We couldn’t connect.',
-                          message:
-                              'Please check your connection and try again.',
-                          onRetry: () => ref.invalidate(
-                            staffPasswordChangeRequiredProvider,
-                          ),
-                        )
-                      else
-                        const FitLoadingState(label: 'Checking your account…'),
+                      FitErrorState(
+                        title: 'We couldn’t connect.',
+                        message: 'Please check your connection and try again.',
+                        onRetry: () =>
+                            ref.invalidate(staffPasswordChangeRequiredProvider),
+                      ),
                       ?switchAccount,
                     ],
                   ),
@@ -193,7 +194,7 @@ class FitNepApp extends ConsumerWidget {
                 )
               : connectionCheck;
         } else {
-          content = child ?? const SizedBox.shrink();
+          content = child ?? const AppStartupView();
         }
         return PasswordResetSessionObserver(
           child: HostedSessionObserver(child: content),

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../widgets/ui/fit_spinner.dart';
 import '../../shared/motion_entrance.dart';
 import '../../shared/motion_press.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
 
 class AuthSubmitButton extends StatelessWidget {
@@ -19,48 +21,111 @@ class AuthSubmitButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => MotionPress(
-    enabled: onPressed != null,
-    child: FilledButton(
-      onPressed: onPressed,
-      child: AuthButtonLabel(
-        current: loading ? loadingLabel : label,
-        alternate: loading ? label : loadingLabel,
+  Widget build(BuildContext context) {
+    final theme = AppTheme.preLoginProgressTheme(context);
+    final style = theme.filledButtonTheme.style;
+    final enabled = !loading && onPressed != null;
+    return MotionPress(
+      enabled: enabled,
+      child: FilledButton(
+        onPressed: enabled ? onPressed : null,
+        style: loading
+            ? ButtonStyle(
+                animationDuration: Duration.zero,
+                backgroundColor: WidgetStatePropertyAll(
+                  style?.backgroundColor?.resolve({}) ??
+                      theme.colorScheme.primary,
+                ),
+                foregroundColor: WidgetStatePropertyAll(
+                  style?.foregroundColor?.resolve({}) ??
+                      theme.colorScheme.onPrimary,
+                ),
+              )
+            : null,
+        child: AuthButtonLabel(
+          label: label,
+          loadingLabel: loadingLabel,
+          loading: loading,
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class AuthButtonLabel extends StatelessWidget {
   const AuthButtonLabel({
-    required this.current,
-    required this.alternate,
+    required this.label,
+    required this.loadingLabel,
+    required this.loading,
+    this.idleIcon,
+    this.spinnerSize = AppSizes.iconSmall,
     super.key,
   });
 
-  final String current;
-  final String alternate;
+  final String label;
+  final String loadingLabel;
+  final bool loading;
+  final Widget? idleIcon;
+  final double spinnerSize;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    alignment: Alignment.center,
-    children: [
-      // Reserve the same room for either label, including at large text scales.
-      ExcludeSemantics(
-        child: Opacity(
-          opacity: 0,
-          child: Text.rich(
-            TextSpan(text: alternate),
-            textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    final textStyle = DefaultTextStyle.of(context);
+    final current = loading ? loadingLabel : label;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        // Measure the alternate content without mounting another indicator.
+        ExcludeSemantics(
+          child: Opacity(
+            opacity: 0,
+            child: _withIcon(
+              RichText(
+                text: TextSpan(
+                  text: loading ? label : loadingLabel,
+                  style: textStyle.style,
+                ),
+                textAlign: TextAlign.center,
+                textScaler: MediaQuery.textScalerOf(context),
+              ),
+              !loading || idleIcon != null
+                  ? SizedBox.square(dimension: spinnerSize)
+                  : null,
+              pending: !loading,
+            ),
           ),
         ),
-      ),
-      MotionEntrance(
-        key: ValueKey(current),
-        duration: AppMotion.fast,
-        offset: Offset.zero,
-        child: Text(current, textAlign: TextAlign.center),
-      ),
-    ],
-  );
+        Semantics(
+          liveRegion: loading,
+          label: current,
+          excludeSemantics: true,
+          child: MotionEntrance(
+            key: ValueKey(current),
+            duration: AppMotion.fast,
+            offset: Offset.zero,
+            startOpacity: loading ? .92 : .7,
+            child: _withIcon(
+              Text(current, textAlign: TextAlign.center),
+              loading
+                  ? FitSpinner(size: spinnerSize, color: textStyle.style.color)
+                  : idleIcon,
+              pending: loading,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _withIcon(Widget text, Widget? icon, {required bool pending}) {
+    if (icon == null) return text;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: pending ? AppSpacing.compactInset : AppSpacing.sm,
+      children: [
+        icon,
+        Flexible(child: text),
+      ],
+    );
+  }
 }

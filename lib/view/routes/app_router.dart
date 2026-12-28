@@ -17,6 +17,7 @@ import '../admin/pages/staff_accounts_page.dart';
 import '../admin/pages/staff_shift_management_page.dart';
 import '../admin/pages/staff_account_history_page.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
+import '../../widgets/app_startup_view.dart';
 import '../authorization/pages/profile_page.dart';
 import '../authorization/pages/user_management_page.dart';
 import '../authorization/pages/assigned_clients_page.dart';
@@ -152,6 +153,12 @@ Page<void> _publicPage(
 final _routerRefreshProvider = Provider<_RouterRefreshNotifier>((ref) {
   final notifier = _RouterRefreshNotifier();
   ref.listen(authenticationStateProvider, (_, _) => notifier.refresh());
+  ref.listen(
+    authenticationControllerProvider.select((action) => action.isLoading),
+    (previous, next) {
+      if (previous == true && !next) notifier.refresh();
+    },
+  );
   ref.listen(staffPasswordChangeRequiredProvider, (_, _) => notifier.refresh());
   ref.listen(routeSessionProvider, (previous, next) {
     if (next.hasValue && !next.isLoading) {
@@ -436,7 +443,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               }
               // The redirect above sends every other path here to the
               // role's own Home; this only shows until it has run.
-              return const Scaffold(body: FitLoadingState());
+              return const AppStartupView();
             },
           ),
         ),
@@ -798,7 +805,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.welcome,
         path: AppRoutes.welcomePath,
-        builder: (context, state) => const WelcomePage(),
+        builder: (context, state) =>
+            const _AuthenticationEntry(child: WelcomePage()),
       ),
       GoRoute(
         name: AppRoutes.about,
@@ -851,8 +859,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.login,
         path: AppRoutes.loginPath,
-        pageBuilder: (context, state) =>
-            _publicPage(context, state, const LoginPage()),
+        pageBuilder: (context, state) => _publicPage(
+          context,
+          state,
+          const _AuthenticationEntry(child: LoginPage()),
+        ),
       ),
       GoRoute(
         name: AppRoutes.signup,
@@ -862,7 +873,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return _publicPage(
             context,
             state,
-            SignupPage(animateHeader: !nativeBack),
+            _AuthenticationEntry(child: SignupPage(animateHeader: !nativeBack)),
             sharedHeader: !nativeBack,
           );
         },
@@ -1293,6 +1304,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+class _AuthenticationEntry extends ConsumerWidget {
+  const _AuthenticationEntry({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authenticationStateProvider);
+    if (auth.isLoading && !auth.hasValue) return const AppStartupView();
+    return child;
+  }
+}
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   final navigatorKey = GlobalKey<NavigatorState>();

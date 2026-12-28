@@ -78,6 +78,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   }
 
   Future<void> _google() async {
+    if (ref.read(authenticationControllerProvider).isLoading) return;
     if (!_checkAgreement()) {
       _scrollTo(_agreement.currentContext);
       return;
@@ -269,11 +270,14 @@ class _SignupPageState extends ConsumerState<SignupPage> {
               onPressed: busy ? null : _submit,
               label: 'Create account',
               loadingLabel: 'Creating account…',
-              loading: busy && !action.isGoogleSignIn,
+              loading:
+                  action.pendingAction == AuthenticationAction.registration,
             ),
             const AuthenticationDivider(),
             GoogleSignInButton(
-              isLoading: busy && action.isGoogleSignIn,
+              isLoading:
+                  action.pendingAction ==
+                  AuthenticationAction.googleRegistration,
               onPressed: busy ? null : _google,
             ),
             Wrap(

@@ -7,6 +7,7 @@ import 'package:fitnep/main.dart' as app;
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
+import 'package:fitnep/widgets/app_startup_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
 import '../support/reduced_motion.dart';
+import '../support/auth_ui_capture.dart';
 
 void main() {
   setUpAll(() async {
@@ -38,6 +40,12 @@ void main() {
             deviceBrightness;
         addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
+        if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
+          await tester.runAsync(loadAuthCaptureFonts);
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(390, 844);
+          addTearDown(tester.view.reset);
+        }
         final ready = Completer<void>();
         await tester.pumpWidget(
           ProviderScope(
@@ -48,21 +56,20 @@ void main() {
                 (ref) => ready.future,
               ),
             ],
-            child: await app.prepareApp(),
+            child: authCaptureBoundary(await app.prepareApp()),
           ),
         );
 
         final wordmark = _asset(AppAssets.transparentWordmark);
         expect(Theme.of(tester.element(wordmark)).brightness, appBrightness);
-        final mountains = _asset(
-          appBrightness == Brightness.dark
-              ? AppAssets.himalayaDark
-              : AppAssets.himalayaLight,
-        );
-        expect(mountains, findsOneWidget);
+        expect(find.byType(AppStartupView), findsOneWidget);
         expect(
           tester.widget<Image>(wordmark).color,
           Theme.of(tester.element(wordmark)).colorScheme.primary,
+        );
+        await captureAuthUi(
+          tester,
+          'restoration-loading-${appBrightness.name}',
         );
         ready.complete();
         await tester.pumpAndSettle();
@@ -93,7 +100,7 @@ void main() {
   );
 
   testWidgets(
-    "Given a signed-out startup, when it runs before Firebase is ready, then the welcome screen shows",
+    'Session restoration leaves the welcome screen hidden until identity is known',
     (tester) async {
       final ready = Completer<void>();
       await tester.pumpWidget(
@@ -107,7 +114,8 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Learn about FitNep'), findsOneWidget);
+      expect(find.byType(AppStartupView), findsOneWidget);
+      expect(find.text('Learn about FitNep'), findsNothing);
       expect(_asset(AppAssets.transparentWordmark), findsOneWidget);
       ready.complete();
       await tester.pumpAndSettle();
@@ -136,7 +144,8 @@ void main() {
           child: const FitNepApp(),
         ),
       );
-      await tester.pump();
+      ready.complete();
+      await tester.pumpAndSettle();
       final carousel = find.byKey(const Key('welcome_carousel'));
       expect(
         tester
@@ -162,7 +171,6 @@ void main() {
       expect(bounds.top, greaterThanOrEqualTo(0));
       expect(bounds.bottom, lessThanOrEqualTo(568));
       expect(tester.takeException(), isNull);
-      ready.complete();
       await tester.pumpAndSettle();
     },
   );

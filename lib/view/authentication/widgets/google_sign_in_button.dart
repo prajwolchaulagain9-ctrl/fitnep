@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../constants/app_assets.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/motion_press.dart';
+import '../../theme/app_theme.dart';
 import 'auth_submit_button.dart';
 
 class GoogleSignInButton extends StatelessWidget {
@@ -17,40 +18,38 @@ class GoogleSignInButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const idle = 'Continue with Google';
-    const loading = 'Connecting to Google…';
-    final duration = AppMotion.duration(context, AppMotion.fast);
+    final theme = Theme.of(context);
+    final progressTheme = AppTheme.preLoginProgressTheme(context);
+    final foreground = theme.colorScheme.onSurface;
+    final enabled = !isLoading && onPressed != null;
     final logo = Image.asset(
       AppAssets.googleLogo,
-      key: const ValueKey('google-logo'),
       width: 20,
       height: 20,
       excludeFromSemantics: true,
     );
     return MotionPress(
-      enabled: onPressed != null,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
+      enabled: enabled,
+      child: OutlinedButton(
+        onPressed: enabled ? onPressed : null,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(double.infinity, AppSizes.button),
-          foregroundColor: Theme.of(context).colorScheme.onSurface,
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+          foregroundColor: foreground,
+          disabledForegroundColor: isLoading
+              ? progressTheme.colorScheme.onSurface
+              : null,
+          disabledBackgroundColor: isLoading
+              ? progressTheme.scaffoldBackgroundColor
+              : null,
+          animationDuration: isLoading ? Duration.zero : null,
+          side: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
-        icon: SizedBox.square(
-          dimension: 20,
-          child: Center(
-            child: duration == Duration.zero
-                ? logo
-                : AnimatedSwitcher(
-                    duration: duration,
-                    switchInCurve: AppMotion.easeOut,
-                    child: isLoading ? const FitSpinner() : logo,
-                  ),
-          ),
-        ),
-        label: AuthButtonLabel(
-          current: isLoading ? loading : idle,
-          alternate: isLoading ? idle : loading,
+        child: AuthButtonLabel(
+          label: 'Continue with Google',
+          loadingLabel: 'Connecting…',
+          loading: isLoading,
+          idleIcon: logo,
+          spinnerSize: 20,
         ),
       ),
     );

@@ -191,11 +191,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               onPressed: busy ? null : _submit,
               label: 'Log in',
               loadingLabel: 'Logging in…',
-              loading: busy && !action.isGoogleSignIn,
+              loading: action.pendingAction == AuthenticationAction.login,
             ),
             const AuthenticationDivider(),
             GoogleSignInButton(
-              isLoading: busy && action.isGoogleSignIn,
+              isLoading:
+                  action.pendingAction == AuthenticationAction.googleLogin,
               onPressed: busy
                   ? null
                   : () => ref

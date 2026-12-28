@@ -144,6 +144,13 @@ abstract final class AppTheme {
       ? scheme.primary
       : AppColors.darkFilledButton;
 
+  // Keep the foreground and surface paired while the rest of the theme animates.
+  static ThemeData preLoginProgressTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.extension<PreLoginPalette>() == null) return theme;
+    return theme.brightness == Brightness.dark ? dark : light;
+  }
+
   static OutlineInputBorder fieldBorder(
     Color color, {
     double width = 1,
