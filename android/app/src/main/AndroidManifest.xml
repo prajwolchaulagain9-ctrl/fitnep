@@ -4,7 +4,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.HEALTH_CONNECT_PERMISSIONS_READ" />
     <!-- Secure-storage tokens must not be restored without their device keys. -->
     <application
         android:allowBackup="false"

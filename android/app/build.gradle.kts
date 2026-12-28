@@ -72,7 +72,3 @@ kotlin {
 flutter {
     source = "../.."
 }
-
-dependencies {
-    implementation("androidx.health:health-connect-client:1.0.0")
-}

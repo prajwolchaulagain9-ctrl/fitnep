@@ -3,14 +3,19 @@ package com.example.fitnep.health_connect
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.PermissionController
-import androidx.health.connect.client.data.type.StepsDataType
-import androidx.health.connect.client.data.type.ExerciseSessionDataType
+import android.content.pm.PackageManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
+/// Health Connect plugin that communicates with the Flutter side through a
+/// method channel.
+///
+/// Real Health Connect permission handling (calling the Android Health Connect
+/// SDK) is not implemented yet. This plugin reports whether the Health Connect
+/// app appears to be installed and returns a not-granted permission status so
+/// the UI can show the correct empty/disconnected state. When real SDK
+/// integration is added, this is the place to wire it up.
 class HealthConnectPlugin private constructor(
     private val activity: Activity,
     private val context: Context,
@@ -18,17 +23,6 @@ class HealthConnectPlugin private constructor(
 ) : MethodChannel.MethodCallHandler {
 
     private var pendingResult: MethodChannel.Result? = null
-    private val client = HealthConnectClient.getOrCreate(context)
-
-    private val readTypeNames = setOf(
-        StepsDataType::class.java.name,
-        ExerciseSessionDataType::class.java.name,
-    )
-
-    private val readTypes = setOf(
-        StepsDataType::class.java,
-        ExerciseSessionDataType::class.java,
-    )
 
     init {
         channel.setMethodCallHandler(this)
@@ -37,45 +31,28 @@ class HealthConnectPlugin private constructor(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "isAvailable" -> {
-                try {
-                    HealthConnectClient.getProviderPackageName(context)
-                    result.success(true)
-                } catch (e: Exception) {
-                    result.success(false)
-                }
+                result.success(isHealthConnectInstalled())
             }
             "getPermissionStatus" -> {
-                try {
-                    val status = client.getPermissionStatusForApplication(readTypeNames)
-                    val granted = mutableListOf<String>()
-                    val denied = mutableListOf<String>()
-                    for ((typeName, intStatus) in status) {
-                        when (intStatus) {
-                            PermissionController.PermissionStatus.GRANTED -> granted.add(typeName)
-                            else -> denied.add(typeName)
-                        }
-                    }
-                    result.success(mapOf(
-                        "granted" to granted,
-                        "denied" to denied,
-                    ))
-                } catch (e: Exception) {
-                    result.success(mapOf(
-                        "granted" to emptyList<String>(),
-                        "denied" to readTypeNames.toList(),
-                    ))
-                }
+                // No real permissions have been granted through the SDK yet.
+                result.success(mapOf(
+                    "granted" to emptyList<String>(),
+                    "denied" to listOf(
+                        "androidx.health.connect.client.data.type.StepsDataType",
+                        "androidx.health.connect.client.data.type.ExerciseSessionDataType",
+                    ),
+                ))
             }
             "requestPermissions" -> {
                 pendingResult = result
                 try {
-                    val intent = PermissionController.createRequestPermissionResultIntent(
-                        context,
-                        readTypes,
-                        emptySet()
-                    )
-                    activity.startActivityForResult(intent, REQUEST_CODE)
-                    result.success(null)
+                    val intent = Intent()
+                    intent.action = "android.intent.action.VIEW"
+                    intent.setPackage("com.google.android.apps.healthdata")
+                    if (context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                        activity.startActivity(intent)
+                    }
+                    result.success(mapOf("outcome" to "denied"))
                 } catch (e: Exception) {
                     pendingResult = null
                     result.error("request-failed", e.message, null)
@@ -87,19 +64,27 @@ class HealthConnectPlugin private constructor(
         }
     }
 
+    private fun isHealthConnectInstalled(): Boolean {
+        return try {
+            context.packageManager.getPackageInfo(
+                "com.google.android.apps.healthdata",
+                PackageManager.GET_ACTIVITIES
+            )
+            true
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQUEST_CODE && pendingResult != null) {
-            val outcome = if (resultCode == Activity.RESULT_OK) "granted" else "denied"
-            pendingResult!!.success(mapOf(
-                "outcome" to outcome,
-            ))
+        if (pendingResult != null) {
+            pendingResult!!.success(mapOf("outcome" to "denied"))
             pendingResult = null
         }
     }
 
     companion object {
         const val CHANNEL = "fitnep/health_connect"
-        private const val REQUEST_CODE = 6106
 
         private var instance: HealthConnectPlugin? = null
 

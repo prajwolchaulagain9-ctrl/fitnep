@@ -15,6 +15,7 @@ class ClientHealthDataSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
+    final records = ref.watch(healthDataRecordsProvider);
     final theme = Theme.of(context);
 
     return FitCard(
@@ -38,12 +39,66 @@ class ClientHealthDataSection extends ConsumerWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      connected
-                          ? 'Your phone shares steps and activity with FitNep.'
-                          : _sectionMessage(status),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                    records.when(
+                      data: (result) {
+                        if (result.isLoading) {
+                          return Text(
+                            'Loading…',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          );
+                        }
+                        if (result.hasError) {
+                          return Text(
+                            'Could not load',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          );
+                        }
+                        final latest = result.latest;
+                        if (latest == null) {
+                          return Text(
+                            _sectionMessage(status),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              latest.isMock
+                                  ? 'Mock data: ${latest.steps} steps'
+                                  : '${latest.steps} steps',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (latest.isMock)
+                              Text(
+                                'source: MOCK_FIXTURE · isMock: true',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                      loading: () => Text(
+                        'Loading…',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      // ignore: unnecessary_underscores
+                      error: (_, __) => Text(
+                        'Could not load',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
                       ),
                     ),
                   ],

@@ -1,8 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/client/health_data_record.dart';
+import '../../model/shared/app_config.dart';
+import '../../repo/client/health_data_repository.dart';
 import 'health_connect_service.dart'
     show HealthConnectService, HealthConnectStatus;
 export 'health_connect_service.dart' show HealthConnectStatus;
+import 'health_connect_repository.dart'
+    show healthConnectHealthDataRepositoryProvider;
 
 /// Whether the client's phone health data is connected to FitNep.
 ///
@@ -53,3 +58,26 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
     return status;
   }
 }
+
+/// Selects the mock or production health-data repository based on
+/// [AppConfig.healthDataMockEnabled]. Mock mode is opt-in and disabled by
+/// default so mock data never appears in production unless explicitly enabled.
+final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
+  if (AppConfig.healthDataMockEnabled) {
+    return const MockHealthDataRepository();
+  }
+  return ref.watch(healthConnectHealthDataRepositoryProvider);
+});
+
+/// Reads step count and activity minutes from the selected repository.
+///
+/// When mock mode is enabled, returns fixture records explicitly labelled
+/// `source: MOCK_FIXTURE` and `isMock: true`. When mock mode is disabled,
+/// returns real Health Connect status (empty records until reads are
+/// implemented). Never mixes mock and real records.
+final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
+  (ref) async {
+    final repository = ref.watch(healthDataRepositoryProvider);
+    return repository.getStepsAndActivity();
+  },
+);

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/client/health_data_record.dart';
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// Connect the client's phone to FitNep so steps and activity minutes are
 /// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
-/// Health Connect permission handling replaces the Part 1 toggle. The screen
-/// shows an empty state when disconnected and never invents readings.
+/// Health Connect permission handling replaces the Part 1 toggle. Part 4 adds
+/// mock fixture data for development and demonstration. The screen shows an
+/// empty state when disconnected and never invents readings.
 class ClientHealthDataPage extends ConsumerWidget {
   const ClientHealthDataPage({super.key});
 
@@ -15,6 +17,7 @@ class ClientHealthDataPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
+    final records = ref.watch(healthDataRecordsProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -39,23 +42,11 @@ class ClientHealthDataPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Steps today'),
           const SizedBox(height: AppSpacing.md),
-          StatTile(
-            icon: Icons.directions_walk_rounded,
-            label: 'Steps',
-            value: '—',
-            caption: connected ? 'No data yet' : _statusCaption(status),
-            tone: connected ? FitTone.info : FitTone.neutral,
-          ),
+          _StepsCard(records: records),
           const SizedBox(height: AppSpacing.md),
           const SectionHeader(title: 'Activity minutes'),
           const SizedBox(height: AppSpacing.md),
-          StatTile(
-            icon: Icons.fitness_center_rounded,
-            label: 'Active minutes',
-            value: '—',
-            caption: connected ? 'No data yet' : _statusCaption(status),
-            tone: connected ? FitTone.info : FitTone.neutral,
-          ),
+          _ActivityMinutesCard(records: records),
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Connection status'),
           const SizedBox(height: AppSpacing.md),
@@ -104,6 +95,8 @@ class ClientHealthDataPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.section),
+          _RecordsSection(records: records),
+          const SizedBox(height: AppSpacing.section),
           if (!connected)
             FitNotice(
               tone: FitTone.info,
@@ -124,14 +117,6 @@ class ClientHealthDataPage extends ConsumerWidget {
       ),
     );
   }
-
-  String _statusCaption(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => 'No data yet',
-        HealthConnectStatus.unavailable => 'Health Connect unavailable',
-        HealthConnectStatus.partiallyGranted => 'Partially connected',
-        HealthConnectStatus.error => 'Could not check',
-        _ => 'Not connected',
-      };
 
   IconData _statusIcon(HealthConnectStatus status) => switch (status) {
         HealthConnectStatus.granted => Icons.check_circle_rounded,
@@ -220,4 +205,338 @@ class ClientHealthDataPage extends ConsumerWidget {
         break;
     }
   }
+}
+
+/// Shows the latest step count from the records, or an empty/loading state.
+class _StepsCard extends ConsumerWidget {
+  const _StepsCard({required this.records});
+
+  final AsyncValue<HealthDataResult> records;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return records.when(
+      data: (result) => _MetricCard(
+        icon: Icons.directions_walk_rounded,
+        label: 'Steps',
+        value: result.latest?.steps.toString() ?? '—',
+        caption: result.latest != null
+            ? '${result.latest!.recordedAtDisplay} · ${_sourceLabel(result.latest!)}'
+            : _emptyCaption(result),
+        tone: result.latest != null ? FitTone.info : FitTone.neutral,
+        isMock: result.latest?.isMock ?? false,
+        loading: result.isLoading,
+        error: result.hasError ? result.error : null,
+      ),
+      loading: () => _MetricCard(
+        icon: Icons.directions_walk_rounded,
+        label: 'Steps',
+        value: '—',
+        caption: 'Loading',
+        tone: FitTone.neutral,
+        isMock: false,
+        loading: true,
+      ),
+      error: (error, _) => _MetricCard(
+        icon: Icons.directions_walk_rounded,
+        label: 'Steps',
+        value: '—',
+        caption: 'Could not load',
+        tone: FitTone.danger,
+        isMock: false,
+        error: error.toString(),
+      ),
+    );
+  }
+}
+
+/// Shows the latest active minutes from the records, or an empty/loading state.
+class _ActivityMinutesCard extends ConsumerWidget {
+  const _ActivityMinutesCard({required this.records});
+
+  final AsyncValue<HealthDataResult> records;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return records.when(
+      data: (result) => _MetricCard(
+        icon: Icons.fitness_center_rounded,
+        label: 'Active minutes',
+        value: result.latest?.activeMinutes.toString() ?? '—',
+        caption: result.latest != null
+            ? '${result.latest!.recordedAtDisplay} · ${_sourceLabel(result.latest!)}'
+            : _emptyCaption(result),
+        tone: result.latest != null ? FitTone.info : FitTone.neutral,
+        isMock: result.latest?.isMock ?? false,
+        loading: result.isLoading,
+        error: result.hasError ? result.error : null,
+      ),
+      loading: () => _MetricCard(
+        icon: Icons.fitness_center_rounded,
+        label: 'Active minutes',
+        value: '—',
+        caption: 'Loading',
+        tone: FitTone.neutral,
+        isMock: false,
+        loading: true,
+      ),
+      error: (error, _) => _MetricCard(
+        icon: Icons.fitness_center_rounded,
+        label: 'Active minutes',
+        value: '—',
+        caption: 'Could not load',
+        tone: FitTone.danger,
+        isMock: false,
+        error: error.toString(),
+      ),
+    );
+  }
+}
+
+/// A metric card that shows loading, mock-labelled, or real values.
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.caption,
+    required this.tone,
+    this.isMock = false,
+    this.loading = false,
+    this.error,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final String caption;
+  final FitTone tone;
+  final bool isMock;
+  final bool loading;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FitCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              IconBadge(
+                icon: icon,
+                tone: tone,
+                size: AppSizes.badgeSmall,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    if (loading)
+                      Text(
+                        'Loading…',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    else if (error != null)
+                      Text(
+                        error!,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.error,
+                        ),
+                      )
+                    else
+                      Row(
+                        children: [
+                          Text(
+                            value,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (isMock) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: AppSpacing.xxs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primaryContainer,
+                                borderRadius: AppRadius.medium,
+                              ),
+                              child: Text(
+                                'MOCK',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      caption,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shows the list of health data records with source labels.
+class _RecordsSection extends ConsumerWidget {
+  const _RecordsSection({required this.records});
+
+  final AsyncValue<HealthDataResult> records;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return records.when(
+      data: (result) {
+        if (result.isLoading) {
+          return const FitLoadingState(label: 'Loading health data…');
+        }
+        if (result.hasError) {
+          return FitInlineError(
+            title: 'Could not load health data',
+            message: result.error ?? 'An unexpected error occurred.',
+            onRetry: () => ref.invalidate(healthDataRecordsProvider),
+          );
+        }
+        if (!result.hasData) {
+          return FitEmptyState(
+            icon: Icons.info_outline_rounded,
+            title: 'No health data yet',
+            message: 'Connect your phone to see steps and activity minutes.',
+          );
+        }
+        return FitCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: AppLayout.cardPadding,
+                child: Text(
+                  'Recent activity',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const Divider(height: 1),
+              for (final record in result.records)
+                _RecordTile(record: record),
+            ],
+          ),
+        );
+      },
+      loading: () => const FitLoadingState(label: 'Loading health data…'),
+      error: (error, _) => FitInlineError(
+        title: 'Could not load health data',
+        message: error.toString(),
+        onRetry: () => ref.invalidate(healthDataRecordsProvider),
+      ),
+    );
+  }
+}
+
+/// One row in the recent activity list, with an explicit MOCK label.
+class _RecordTile extends StatelessWidget {
+  const _RecordTile({required this.record});
+
+  final HealthDataRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      leading: IconBadge(
+        icon: record.isMock
+            ? Icons.flash_on_rounded
+            : Icons.phone_android_rounded,
+        tone: record.isMock ? FitTone.info : FitTone.brand,
+        size: AppSizes.badgeSmall,
+      ),
+      title: Text(
+        '${record.steps} steps · ${record.activeMinutes} min',
+        style: theme.textTheme.bodyMedium,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            record.recordedAtDisplay,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs,
+                  vertical: AppSpacing.xxs,
+                ),
+                decoration: BoxDecoration(
+                  color: record.isMock
+                      ? theme.colorScheme.primaryContainer
+                      : theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: AppRadius.medium,
+                ),
+                child: Text(
+                  record.isMock ? 'MOCK_FIXTURE' : record.source,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: record.isMock
+                        ? theme.colorScheme.onPrimaryContainer
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                'isMock: ${record.isMock}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _emptyCaption(HealthDataResult result) {
+  if (result.hasError) {
+    return 'Could not load. Tap Try connecting.';
+  }
+  if (result.isLoading) {
+    return 'Loading';
+  }
+  return 'Not connected';
+}
+
+String _sourceLabel(HealthDataRecord record) {
+  return record.isMock ? 'MOCK_FIXTURE' : record.source;
 }
