@@ -1,6 +1,8 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { HttpsError } from "firebase-functions/v2/https";
 
+export const SIGNUP_EMAIL_CODE_TTL_MINUTES = 10;
+
 export interface EmailIdentity {
   uid: string;
   email: string;
@@ -77,7 +79,7 @@ export class SignupEmailCodeService {
           email: identity.email,
           nonce,
           digest: this.digest(identity, nonce, code),
-          expiresAt: now + 600_000,
+          expiresAt: now + SIGNUP_EMAIL_CODE_TTL_MINUTES * 60_000,
           resendAt: now + 60_000,
           windowStart: sameWindow ? previous.windowStart : now,
           sends: sends + 1,

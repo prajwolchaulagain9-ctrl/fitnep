@@ -116,6 +116,27 @@ class PasswordRecoveryService {
     }
   }
 
+  Future<List<String>?> passwordRequirements() async {
+    try {
+      // Firebase fetches the policy and evaluates this sample locally.
+      final status = await auth.validatePassword(auth, 'a');
+      final policy = status.passwordPolicy;
+      return [
+        'At least ${policy.minPasswordLength} characters',
+        if (policy.maxPasswordLength case final int max)
+          'at most $max characters',
+        if (policy.containsLowercaseCharacter == true) 'a lowercase letter',
+        if (policy.containsUppercaseCharacter == true) 'an uppercase letter',
+        if (policy.containsNumericCharacter == true) 'a number',
+        if (policy.containsNonAlphanumericCharacter == true)
+          'a special character',
+      ];
+    } catch (_) {
+      // The form can still submit through the authoritative policy check.
+      return null;
+    }
+  }
+
   Future<void> confirm(String code, String password) async {
     if (password.isEmpty) {
       throw const RecoveryFailure('Enter your new password.');

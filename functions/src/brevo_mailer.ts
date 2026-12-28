@@ -1,4 +1,5 @@
 import { HttpsError } from "firebase-functions/v2/https";
+import { signupVerificationEmail } from "./auth_email_templates";
 
 export class BrevoMailer {
   constructor(private readonly environment: NodeJS.ProcessEnv, private readonly transport: typeof fetch = fetch) {}
@@ -12,14 +13,19 @@ export class BrevoMailer {
     }
   }
 
-  async send(email: string, subject: string, textContent: string): Promise<string> {
+  sendSignupVerification(email: string, code: string): Promise<string> {
+    const { subject, textContent, htmlContent } = signupVerificationEmail(code, this.environment.AUTH_EMAIL_ASSET_BASE_URL);
+    return this.send(email, subject, textContent, htmlContent);
+  }
+
+  async send(email: string, subject: string, textContent: string, htmlContent?: string): Promise<string> {
     this.assertConfigured();
     const response = await this.transport("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: { "api-key": this.environment.BREVO_API_KEY!.trim(), "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
         sender: { email: this.environment.BREVO_SENDER_EMAIL!.trim(), name: this.environment.BREVO_SENDER_NAME || "FitNep" },
-        to: [{ email }], subject, textContent,
+        to: [{ email }], subject, textContent, htmlContent,
       }),
       signal: AbortSignal.timeout(15_000),
     });

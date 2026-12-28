@@ -12,6 +12,7 @@ class PasswordFormField extends StatefulWidget {
     this.onChanged,
     this.helperText,
     this.focusNode,
+    this.showPrefixIcon = true,
   });
   final TextEditingController controller;
   final String label;
@@ -22,6 +23,7 @@ class PasswordFormField extends StatefulWidget {
   final ValueChanged<String>? onChanged;
   final String? helperText;
   final FocusNode? focusNode;
+  final bool showPrefixIcon;
 
   @override
   State<PasswordFormField> createState() => _PasswordFormFieldState();
@@ -45,7 +47,9 @@ class _PasswordFormFieldState extends State<PasswordFormField> {
     decoration: InputDecoration(
       labelText: widget.label,
       helperText: widget.helperText,
-      prefixIcon: const Icon(Icons.lock_outline_rounded),
+      prefixIcon: widget.showPrefixIcon
+          ? const Icon(Icons.lock_outline_rounded)
+          : null,
       suffixIcon: IconButton(
         tooltip: _hidden
             ? 'Show ${widget.label.toLowerCase()}'

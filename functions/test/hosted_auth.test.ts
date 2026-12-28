@@ -84,6 +84,8 @@ it("hosted signup sends a Brevo OTP for the authenticated email and verifies the
     const mail = JSON.parse(options!.body as string);
     assert.equal(mail.to[0].email, identity.email);
     deliveredCode = mail.textContent.match(/\b\d{6}\b/)[0];
+    assert.equal(mail.subject, "Verify your FitNep email address");
+    assert(mail.htmlContent.includes(`>${deliveredCode}</span>`));
     return new Response(JSON.stringify({ messageId: "accepted-otp-mail" }), { status: 201 });
   });
   const sent = await request(app).post("/auth/signup/otp/send").set("Authorization", "Bearer synthetic-token").send({}).expect(200);

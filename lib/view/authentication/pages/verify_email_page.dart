@@ -10,6 +10,7 @@ import '../../../repo/authentication/email_verification_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../sign_out_to_welcome.dart';
+import '../widgets/auth_illustration.dart';
 import '../widgets/auth_page.dart';
 import '../widgets/verification_code_field.dart';
 
@@ -183,7 +184,7 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _VerificationIllustration(
+          AuthIllustration(
             icon: _usingLink
                 ? Icons.mark_email_read_outlined
                 : Icons.mail_outline_rounded,
@@ -331,10 +332,7 @@ class EmailVerificationSuccessPage extends StatelessWidget {
     showBackButton: false,
     child: Column(
       children: [
-        const _VerificationIllustration(
-          icon: Icons.check_rounded,
-          scaleIn: true,
-        ),
+        const AuthIllustration(icon: Icons.check_rounded, scaleIn: true),
         const SizedBox(height: AppSpacing.lg),
         Semantics(
           liveRegion: true,
@@ -350,45 +348,4 @@ class EmailVerificationSuccessPage extends StatelessWidget {
       ],
     ),
   );
-}
-
-class _VerificationIllustration extends StatelessWidget {
-  const _VerificationIllustration({required this.icon, this.scaleIn = false});
-
-  final IconData icon;
-  final bool scaleIn;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Center(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: reduceMotion
-            ? Duration.zero
-            : scaleIn
-            ? const Duration(milliseconds: 480)
-            : AppMotion.medium,
-        curve: Curves.easeOutCubic,
-        builder: (context, progress, child) => Opacity(
-          opacity: progress,
-          child: Transform.scale(
-            scale: scaleIn ? .75 + .25 * progress : 1,
-            child: child,
-          ),
-        ),
-        child: Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.primary.withValues(alpha: .07),
-            border: Border.all(color: colors.primary.withValues(alpha: .15)),
-          ),
-          child: Icon(icon, size: 25, color: colors.primary),
-        ),
-      ),
-    );
-  }
 }

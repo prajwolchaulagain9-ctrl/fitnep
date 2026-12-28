@@ -5,12 +5,14 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/constants/app_assets.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/repo/authentication/password_recovery_service.dart';
+import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitnep/widgets/password_form_field.dart';
@@ -29,6 +31,8 @@ class _Recovery extends PasswordRecoveryService {
   int resets = 0;
   int signOuts = 0;
   String? password;
+  final verifiedCodes = <String>[];
+  List<String>? requirements = const ['At least 9 characters', 'a number'];
 
   @override
   Future<void> request(String email) async {
@@ -39,9 +43,13 @@ class _Recovery extends PasswordRecoveryService {
 
   @override
   Future<String> verify(String code) async {
+    verifiedCodes.add(code);
     if (error != null) throw error!;
     return 'client@example.com';
   }
+
+  @override
+  Future<List<String>?> passwordRequirements() async => requirements;
 
   @override
   Future<void> confirm(String code, String newPassword) async {
@@ -131,6 +139,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Password updated'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
+      expect(find.text('Back to login'), findsNothing);
       await tester.tap(find.text('Finish signing out'));
       await tester.pumpAndSettle();
       expect(recovery.resets, 1);
@@ -171,9 +180,11 @@ void main() {
       final recovery = _Recovery()..pending = Completer<void>();
       await _open(tester, recovery, AppRoutes.forgotPasswordPath);
       await tester.tap(find.text('Send reset link'));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(recovery.requests, 0);
       await tester.enterText(find.byType(TextFormField), 'client@example.com');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Send reset link'));
       await tester.tap(find.text('Send reset link'));
       await tester.pump();
       await tester.tap(find.text('Sending…'));
@@ -201,6 +212,18 @@ void main() {
       await tester.tap(find.text('Send reset link'));
       await tester.pumpAndSettle();
       expect(find.text('Check your email'), findsOneWidget);
+      expect(find.text('client@example.com'), findsNothing);
+      expect(find.textContaining('Resend'), findsNothing);
+      await tester.tap(find.text('Try another email'));
+      await tester.pumpAndSettle();
+      expect(find.text('Forgot your password?'), findsOneWidget);
+      final input = tester.widget<TextFormField>(find.byType(TextFormField));
+      expect(input.controller!.text, isEmpty);
+      useReducedMotion(tester);
+      await tester.ensureVisible(find.text('Back to login'));
+      await tester.tap(find.text('Back to login'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginPage), findsOneWidget);
     },
   );
 
@@ -222,11 +245,19 @@ void main() {
       expect(recovery.resets, 0);
       expect(find.text('Your passwords do not match.'), findsOneWidget);
       await tester.enterText(fields.at(1), '  Stronger!12  ');
+      await tester.pumpAndSettle();
+      expect(find.text('Passwords match'), findsOneWidget);
+      expect(find.text('Your passwords do not match.'), findsNothing);
       await tester.ensureVisible(find.text('Update password'));
       await tester.tap(find.text('Update password'));
       await tester.pumpAndSettle();
       expect(recovery.password, '  Stronger!12  ');
       expect(find.text('Password updated'), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(
+        find.text('Your password has been changed successfully.'),
+        findsOneWidget,
+      );
       expect(find.byType(TextFormField), findsNothing);
       useReducedMotion(tester);
       await tester.tap(find.text('Back to login'));
@@ -276,6 +307,163 @@ void main() {
         tester.widget<TextField>(find.byType(TextField).first).obscureText,
         isTrue,
       );
+    },
+  );
+
+  testWidgets(
+    'Recovery accepts the emailed link or its action code and keeps the form behind verification',
+    (tester) async {
+      final recovery = _Recovery();
+      final container = await _open(
+        tester,
+        recovery,
+        AppRoutes.forgotPasswordPath,
+      );
+      await tester.enterText(find.byType(TextFormField), 'client@example.com');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final useLink = find.text('Use a reset link');
+      await tester.ensureVisible(useLink);
+      await tester.tap(useLink);
+      await tester.pumpAndSettle();
+
+      for (final input in [
+        'https://example.com/action?mode=resetPassword&oobCode=valid_code',
+        'valid_code',
+      ]) {
+        expect(find.byType(PasswordFormField), findsNothing);
+        await tester.enterText(find.byType(TextField), input);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(find.text('Create a new password'), findsOneWidget);
+        expect(find.byType(PasswordFormField), findsNWidgets(2));
+        expect(find.text('At least 9 characters, a number.'), findsOneWidget);
+        container.read(appRouterProvider).go(AppRoutes.forgotPasswordPath);
+        await tester.pumpAndSettle();
+        container.read(appRouterProvider).go(AppRoutes.resetPasswordPath);
+        await tester.pumpAndSettle();
+      }
+      expect(recovery.verifiedCodes, ['valid_code', 'valid_code']);
+      expect(recovery.resets, 0);
+    },
+  );
+
+  testWidgets('A non-recovery deep link never reaches reset verification', (
+    tester,
+  ) async {
+    final recovery = _Recovery();
+    await _open(
+      tester,
+      recovery,
+      '/reset-password?mode=verifyEmail&oobCode=valid_code',
+    );
+    expect(recovery.verifiedCodes, isEmpty);
+    expect(find.byType(PasswordFormField), findsNothing);
+    expect(
+      find.text('Use the password reset link from your email.'),
+      findsOneWidget,
+    );
+    expect(find.text('Request a new reset link'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Link verification and password updates are retryable after network failures',
+    (tester) async {
+      const networkError = RecoveryFailure(
+        'Check your connection and try again.',
+      );
+      final recovery = _Recovery()
+        ..error = networkError
+        ..requirements = null;
+      await _open(
+        tester,
+        recovery,
+        '/reset-password?mode=resetPassword&oobCode=valid_code',
+      );
+      expect(find.byType(PasswordFormField), findsNothing);
+      expect(find.text(networkError.message), findsOneWidget);
+      recovery.error = null;
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create a new password'), findsOneWidget);
+
+      recovery.error = networkError;
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.first, 'Stronger!12');
+      await tester.enterText(fields.last, 'Stronger!12');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text(networkError.message), findsOneWidget);
+      expect(find.text('Password updated'), findsNothing);
+      expect(
+        tester.widget<TextFormField>(fields.first).controller!.text,
+        'Stronger!12',
+      );
+      recovery.error = null;
+      final update = find.text('Update password');
+      await tester.ensureVisible(update);
+      await tester.tap(update);
+      await tester.pumpAndSettle();
+      expect(find.text('Password updated'), findsOneWidget);
+      expect(recovery.password, 'Stronger!12');
+    },
+  );
+
+  testWidgets(
+    'The reset form preserves focus and accessible feedback in both themes at 320 px',
+    (tester) async {
+      useReducedMotion(tester);
+      final semantics = tester.ensureSemantics();
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final container = await _open(
+        tester,
+        _Recovery(),
+        '/reset-password?mode=resetPassword&oobCode=valid_code',
+      );
+      expect(
+        find.byKey(const ValueKey(AppAssets.himalayaLight)),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('FitNep'), findsOneWidget);
+      final fields = find.byType(TextFormField);
+      await tester.ensureVisible(fields.first);
+      await tester.enterText(fields.first, 'Stronger!12');
+      await tester.ensureVisible(fields.last);
+      await tester.enterText(fields.last, 'Stronger!12');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(fields.last);
+      final editable = find.byType(EditableText).last;
+      final focus = tester.widget<EditableText>(editable).focusNode;
+      expect(focus.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey(AppAssets.himalayaDark)),
+        findsOneWidget,
+      );
+      expect(tester.widget<EditableText>(editable).focusNode, same(focus));
+      expect(focus.hasFocus, isTrue);
+      expect(
+        tester.widget<EditableText>(editable).controller.text,
+        'Stronger!12',
+      );
+      final feedback = find.text('Passwords match');
+      await tester.ensureVisible(feedback);
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(feedback), isSemantics(isLiveRegion: true));
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
     },
   );
 
