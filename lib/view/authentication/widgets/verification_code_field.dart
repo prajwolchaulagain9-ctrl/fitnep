@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../theme/app_theme.dart';
 
 class VerificationCodeField extends StatefulWidget {
   const VerificationCodeField({
@@ -34,7 +35,7 @@ class _VerificationCodeFieldState extends State<VerificationCodeField>
   final _focus = FocusNode();
   late final _shake = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: AppMotion.medium,
   );
 
   static final _formatters = [
@@ -72,6 +73,8 @@ class _VerificationCodeFieldState extends State<VerificationCodeField>
     if (widget.incorrectAttempts != oldWidget.incorrectAttempts &&
         !MediaQuery.disableAnimationsOf(context)) {
       _shake.forward(from: 0);
+    } else if (!widget.hasError && _shake.isAnimating) {
+      _shake.reset();
     }
   }
 
@@ -85,22 +88,12 @@ class _VerificationCodeFieldState extends State<VerificationCodeField>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final digitSize = MediaQuery.textScalerOf(context)
-        .scale(26)
-        .clamp(26.0, 44.0);
-    final theme = Theme.of(context);
-    final digitStyle = theme.textTheme.titleLarge!.copyWith(
-      fontSize: digitSize,
-      fontWeight: FontWeight.w600,
-      fontFeatures: const [FontFeature.tabularFigures()],
-      letterSpacing: 0,
-      color: theme.colorScheme.onSurface,
-    );
+    final digitStyle = AppTheme.verificationDigitText(context);
     final digitWidth = TextPainter.computeWidth(
       text: TextSpan(text: '0', style: digitStyle),
       textDirection: TextDirection.ltr,
     );
-    final height = math.max(58.0, digitSize * 1.4);
+    final height = math.max(58.0, digitStyle.fontSize! * 1.4);
 
     return Center(
       child: ConstrainedBox(
@@ -117,7 +110,9 @@ class _VerificationCodeFieldState extends State<VerificationCodeField>
                   offset: Offset(
                     reduceMotion
                         ? 0
-                        : math.sin(progress * 4 * math.pi) * (1 - progress) * 5,
+                        : math.sin(progress * 4 * math.pi) *
+                              math.sin(progress * math.pi) *
+                              5,
                     0,
                   ),
                   child: child,
@@ -186,15 +181,7 @@ class _VerificationCodeFieldState extends State<VerificationCodeField>
                             color: Colors.transparent,
                             letterSpacing: step - digitWidth,
                           ),
-                          decoration: const InputDecoration(
-                            filled: false,
-                            isDense: true,
-                            counterText: '',
-                            contentPadding: EdgeInsets.zero,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                          ),
+                          decoration: AppTheme.verificationCodeInput,
                           keyboardType: TextInputType.number,
                           textInputAction: TextInputAction.done,
                           autofillHints: const [AutofillHints.oneTimeCode],
@@ -239,36 +226,42 @@ class _DigitBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return AnimatedContainer(
+    final content = AnimatedSwitcher(
       duration: duration,
-      width: width,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: hasError
-            ? colors.error.withValues(alpha: .05)
-            : digit.isEmpty
-            ? colors.surface
-            : colors.primary.withValues(alpha: .06),
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(
-          color: hasError
-              ? colors.error
-              : active
-              ? colors.primary
-              : colors.outlineVariant,
-          width: active ? 2 : 1,
+      switchInCurve: AppMotion.easeOut,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween(begin: .96, end: 1.0).animate(animation),
+          child: child,
         ),
       ),
-      child: AnimatedSwitcher(
-        duration: duration,
-        transitionBuilder: (child, animation) => FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(
-            scale: Tween(begin: .9, end: 1.0).animate(animation),
-            child: child,
+      child: Text(digit, key: ValueKey(digit), style: style),
+    );
+    return TweenAnimationBuilder<double>(
+      duration: duration,
+      curve: AppMotion.easeOut,
+      tween: Tween(end: active ? 1 : 0),
+      child: content,
+      builder: (context, focus, child) => Container(
+        width: width,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: hasError
+              ? colors.error.withValues(alpha: .05)
+              : digit.isEmpty
+              ? colors.surface
+              : colors.primary.withValues(alpha: .06),
+          borderRadius: AppRadius.verificationDigit,
+          border: Border.all(
+            color: hasError
+                ? colors.error
+                : Color.lerp(colors.outlineVariant, colors.primary, focus)!,
+            width: 1 + focus,
           ),
         ),
-        child: Text(digit, key: ValueKey(digit), style: style),
+        child: child,
       ),
     );
   }

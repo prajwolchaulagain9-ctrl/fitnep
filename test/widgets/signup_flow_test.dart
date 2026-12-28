@@ -965,6 +965,51 @@ void main() {
   );
 
   testWidgets(
+    'Incorrect OTP keeps the error readable and skips the shake with reduced motion',
+    (tester) async {
+      final auth = _Auth();
+      final verification = _Verification(auth);
+      await _open(
+        tester,
+        auth,
+        verification: verification,
+        reduceMotion: false,
+      );
+      await auth.createUserWithEmailAndPassword(
+        email: 'client@example.com',
+        password: 'unused',
+      );
+      await tester.pumpAndSettle();
+
+      final field = find.byType(TextFormField);
+      final error = find.text('That code is incorrect. Please try again.');
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '654321');
+      await tester.pumpAndSettle();
+      final rest = tester.getTopLeft(field).dx;
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      final displacement = (tester.getTopLeft(field).dx - rest).abs();
+      expect(displacement, inExclusiveRange(3.0, 5.0));
+      expect(error, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(field).dx, rest);
+
+      useReducedMotion(tester);
+      await tester.enterText(field, '111111');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(tester.getTopLeft(field).dx, rest);
+      expect(error, findsOneWidget);
+      expect(verification.verifyAttempts, 2);
+      expect(tester.takeException(), isNull);
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
     'Verification uses the delivery cooldown and retains the code after a network error',
     (tester) async {
       final auth = _Auth();

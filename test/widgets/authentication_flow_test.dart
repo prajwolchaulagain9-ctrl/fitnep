@@ -13,6 +13,7 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/repo/authorization/published_diet_plan_cache.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/authentication/pages/login_page.dart';
+import 'package:fitnep/view/authentication/pages/signup_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
@@ -443,7 +444,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     expect(position(), closeTo(opening, .1));
     await tester.pump(const Duration(milliseconds: 170));
-    expect(position(), closeTo(opening - 4.5, .1));
+    expect(position(), inExclusiveRange(opening - 4.5, opening));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    final paused = position();
+    await tester.pump(const Duration(seconds: 1));
+    expect(position(), paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(position(), lessThan(paused));
 
     final email = find.byType(TextFormField).first;
     final emailField = find.descendant(
@@ -517,6 +527,27 @@ void main() {
     expect(tester.getRect(dark), viewport);
     expect(tester.widget<Image>(logo).color, AppTheme.dark.colorScheme.primary);
 
+    final field = find.byType(EditableText).first;
+    await tester.enterText(field, 'client@example.com');
+    final input = tester.widget<EditableText>(field);
+    await tester.tap(find.byTooltip('Use light theme'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.tap(find.byTooltip('Use dark theme'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    await tester.tap(find.byTooltip('Use light theme'));
+    await tester.pump();
+    await tester.pump(AppMotion.theme);
+    await tester.pump();
+    expect(tester.getRect(light), viewport);
+    expect(dark, findsNothing);
+    expect(logo, findsOneWidget);
+    expect(tester.widget<EditableText>(field).focusNode, same(input.focusNode));
+    expect(input.focusNode.hasFocus, isTrue);
+    expect(input.controller.text, 'client@example.com');
+    input.focusNode.unfocus();
+
     tester.platformDispatcher.textScaleFactorTestValue = 1.75;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pump();
@@ -533,6 +564,43 @@ void main() {
     expect(tester.takeException(), isNull);
     await _close(tester, auth);
   });
+
+  testWidgets('Signup supports iOS interactive back and keeps login input', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(430, 932);
+    addTearDown(tester.view.reset);
+    final auth = _Auth();
+    final container = await _open(
+      tester,
+      auth,
+      MemorySessionPreferenceStore(),
+      reduceMotion: false,
+    );
+    final router = container.read(appRouterProvider);
+    router.goNamed(AppRoutes.login);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    final email = find.byType(EditableText).first;
+    await tester.enterText(email, 'client@example.com');
+    unawaited(router.pushNamed<void>(AppRoutes.signup));
+    await tester.pumpAndSettle();
+    final page = find.byType(SignupPage);
+    final route = ModalRoute.of(tester.element(page))! as PageRoute<void>;
+    expect(route.popGestureEnabled, isTrue);
+    await tester.dragFrom(const Offset(5, 300), const Offset(370, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    expect(page, findsNothing);
+    expect(
+      tester.widget<EditableText>(email).controller.text,
+      'client@example.com',
+    );
+    expect(tester.takeException(), isNull);
+    await _close(tester, auth);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
   testWidgets(
     'The dark login ticker updates at noon while the screen stays open',

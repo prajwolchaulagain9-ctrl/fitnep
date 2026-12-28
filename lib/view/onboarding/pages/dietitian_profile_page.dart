@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../model/dietitians/dietitian_profile.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/motion_entrance.dart';
 import '../widgets/dietitian_expertise_labels.dart';
 import '../widgets/dietitian_profile_header.dart';
 
@@ -204,13 +205,15 @@ class _DisclosureState extends State<_Disclosure> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      AnimatedSize(
+      MotionSize(
         alignment: AlignmentDirectional.topStart,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : AppMotion.fast,
-        curve: Curves.easeInOut,
-        child: widget.builder(_expanded),
+        duration: AppMotion.standard,
+        child: MotionEntrance(
+          key: ValueKey(_expanded),
+          startOpacity: .9,
+          offset: Offset.zero,
+          child: widget.builder(_expanded),
+        ),
       ),
       Semantics(
         expanded: _expanded,

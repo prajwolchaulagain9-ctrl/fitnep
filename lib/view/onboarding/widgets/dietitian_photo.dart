@@ -45,6 +45,18 @@ class DietitianPhotoView extends StatelessWidget {
               alignment: focus,
               filterQuality: FilterQuality.medium,
               semanticLabel: 'Photo of ${dietitian.name}',
+              frameBuilder: (context, child, frame, synchronous) {
+                if (synchronous || MediaQuery.disableAnimationsOf(context)) {
+                  return child;
+                }
+                return AnimatedOpacity(
+                  duration: AppMotion.fast,
+                  curve: AppMotion.easeOut,
+                  opacity: frame == null ? 0 : 1,
+                  alwaysIncludeSemantics: true,
+                  child: child,
+                );
+              },
               errorBuilder: (_, _, _) => Transform.scale(
                 // Undoes the zoom, which is meant for the picture only.
                 scale: 1 / photo.zoom,

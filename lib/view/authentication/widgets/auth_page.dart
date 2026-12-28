@@ -9,6 +9,7 @@ class AuthPage extends StatelessWidget {
     required this.child,
     this.compact = false,
     this.showBackButton = true,
+    this.enterHeader = false,
     this.transition = kAlwaysCompleteAnimation,
     super.key,
   });
@@ -16,6 +17,7 @@ class AuthPage extends StatelessWidget {
   final Widget child;
   final bool compact;
   final bool showBackButton;
+  final bool enterHeader;
   final Animation<double> transition;
 
   @override
@@ -28,6 +30,7 @@ class AuthPage extends StatelessWidget {
         AuthHero(
           compact: compact,
           showBackButton: showBackButton,
+          enter: enterHeader,
           transition: transition,
         ),
         Padding(

@@ -59,6 +59,7 @@ abstract final class AppRadius {
 
   /// Text fields and dropdowns.
   static const field = BorderRadius.all(Radius.circular(14));
+  static const verificationDigit = BorderRadius.all(Radius.circular(13));
 
   /// Bottom tabs, menus, selectable tiles and images.
   static const large = BorderRadius.all(Radius.circular(16));
@@ -155,8 +156,20 @@ abstract final class AppSizes {
 /// Animation lengths. Skip animations when
 /// `MediaQuery.disableAnimationsOf(context)` is true.
 abstract final class AppMotion {
+  static const press = Duration(milliseconds: 100);
   static const fast = Duration(milliseconds: 160);
   static const medium = Duration(milliseconds: 240);
+  static const standard = Duration(milliseconds: 280);
+  static const screen = Duration(milliseconds: 320);
+  static const theme = Duration(milliseconds: 360);
+  static const entrance = Duration(milliseconds: 420);
+  static const success = Duration(milliseconds: 480);
+  static const stagger = Duration(milliseconds: 50);
+  static const easeOut = Curves.easeOutCubic;
+  static const easeInOut = Curves.easeInOutCubic;
+
+  static Duration duration(BuildContext context, Duration normal) =>
+      MediaQuery.disableAnimationsOf(context) ? Duration.zero : normal;
 
   /// The bottom bar's expanding tab, and its curve.
   static const tabBar = Duration(milliseconds: 320);

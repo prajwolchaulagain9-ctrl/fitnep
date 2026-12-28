@@ -276,8 +276,25 @@ void main() {
       expect(pages.page, inExclusiveRange(0, 1));
       expect(tester.getRect(daylight), mountains);
       expect(tester.getRect(footer), footerBounds);
+      final beforeReversal = pages.page!;
+      final partlyShownIcon = tester.getRect(
+        find.byIcon(Icons.assignment_outlined),
+      );
       await swipe.moveBy(
-        const Offset(-140, 0),
+        const Offset(50, 0),
+        timeStamp: const Duration(milliseconds: 110),
+      );
+      await tester.pump();
+      expect(pages.page, lessThan(beforeReversal));
+      final backingIcon = tester.getRect(
+        find.byIcon(Icons.assignment_outlined),
+      );
+      expect(backingIcon.center.dx, greaterThan(partlyShownIcon.center.dx));
+      expect(backingIcon.width, lessThan(partlyShownIcon.width));
+      expect(tester.getRect(daylight), mountains);
+      expect(tester.getRect(footer), footerBounds);
+      await swipe.moveBy(
+        const Offset(-190, 0),
         timeStamp: const Duration(milliseconds: 160),
       );
       await swipe.up(timeStamp: const Duration(milliseconds: 240));

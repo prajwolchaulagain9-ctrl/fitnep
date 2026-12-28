@@ -5,8 +5,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
 import '../../shared/role_home.dart';
+import '../../shared/motion_entrance.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/password_form_field.dart';
+import '../../../widgets/pre_login_field_surface.dart';
+import '../widgets/auth_submit_button.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -74,16 +77,23 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final action = ref.watch(authenticationControllerProvider);
 
     return AuthPage(
+      enterHeader: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          RoleGreeting(
-            name: null,
-            greetingKey: const Key('login_greeting'),
-            onLoginTap: _emailFocus.requestFocus,
+          MotionEntrance(
+            offset: Offset.zero,
+            child: RoleGreeting(
+              name: null,
+              greetingKey: const Key('login_greeting'),
+              onLoginTap: _emailFocus.requestFocus,
+            ),
           ),
           const SizedBox(height: AppSpacing.xl),
-          _form(context, action),
+          MotionEntrance(
+            delay: AppMotion.stagger,
+            child: _form(context, action),
+          ),
         ],
       ),
     );
@@ -97,41 +107,44 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (action.errorMessage case final message?)
-              if (action.isNetworkFailure) ...[
-                FitErrorText(message),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: busy ? null : _submit,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Try again'),
-                  ),
+            if (action.errorMessage case final message?
+                when action.isNetworkFailure) ...[
+              FitErrorText(message),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: busy ? null : _submit,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
                 ),
-                const SizedBox(height: AppSpacing.xxs),
-              ] else
-                RecoveryMessage(message),
-            TextFormField(
-              controller: _emailController,
-              focusNode: _emailFocus,
-              readOnly: busy,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [
-                AutofillHints.username,
-                AutofillHints.email,
-              ],
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Email address',
-                hintText: 'you@example.com',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
               ),
-              validator: PasswordRecoveryService.emailError,
-              onChanged: (_) => _clearError(),
+              const SizedBox(height: AppSpacing.xxs),
+            ] else
+              RecoveryMessage(action.errorMessage),
+            PreLoginFieldSurface(
+              child: TextFormField(
+                controller: _emailController,
+                focusNode: _emailFocus,
+                readOnly: busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [
+                  AutofillHints.username,
+                  AutofillHints.email,
+                ],
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  hintText: 'you@example.com',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                ),
+                validator: PasswordRecoveryService.emailError,
+                onChanged: (_) => _clearError(),
+              ),
             ),
             const SizedBox(height: 12),
             PasswordFormField(
+              preLoginMotion: true,
               controller: _passwordController,
               label: 'Password',
               enabled: !busy,
@@ -174,11 +187,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               ],
             ),
             const SizedBox(height: 12),
-            FilledButton(
+            AuthSubmitButton(
               onPressed: busy ? null : _submit,
-              child: Text(
-                busy && !action.isGoogleSignIn ? 'Logging in\u2026' : 'Log in',
-              ),
+              label: 'Log in',
+              loadingLabel: 'Logging in…',
+              loading: busy && !action.isGoogleSignIn,
             ),
             const AuthenticationDivider(),
             GoogleSignInButton(

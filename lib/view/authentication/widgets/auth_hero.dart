@@ -6,27 +6,27 @@ import 'package:flutter/material.dart';
 import '../../../constants/app_assets.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/himalayan_artwork.dart';
+import '../../shared/motion_entrance.dart';
 import '../../shared/top_back_button.dart';
 
 class AuthHero extends StatelessWidget {
   const AuthHero({
     this.compact = false,
     this.showBackButton = true,
+    this.enter = false,
     this.transition = kAlwaysCompleteAnimation,
     super.key,
   });
 
   final bool compact;
   final bool showBackButton;
+  final bool enter;
   final Animation<double> transition;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final mountains = colors.brightness == Brightness.dark
-        ? AppAssets.himalayaDark
-        : AppAssets.himalayaLight;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -37,22 +37,28 @@ class AuthHero extends StatelessWidget {
         );
         return AnimatedBuilder(
           animation: transition,
-          child: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : AppMotion.fast,
-            child: Image.asset(
-              mountains,
-              key: ValueKey(mountains),
-              width: width,
-              height: fullHeight,
-              fit: BoxFit.cover,
-              excludeFromSemantics: true,
-            ),
-          ),
+          child: enter
+              ? const MotionEntrance(
+                  duration: AppMotion.entrance,
+                  offset: Offset.zero,
+                  startOpacity: 0,
+                  child: HimalayanArtwork(),
+                )
+              : const HimalayanArtwork(),
           builder: (context, artwork) {
             final progress = compact ? transition.value : 0.0;
             final height = lerpDouble(fullHeight, compactHeight, progress)!;
+            final logo = Image.asset(
+              AppAssets.transparentWordmark,
+              width: lerpDouble(
+                width * .38,
+                (width * .27).clamp(80.0, 100.0),
+                progress,
+              ),
+              color: colors.primary,
+              colorBlendMode: BlendMode.srcIn,
+              semanticLabel: 'FitNep',
+            );
             return SizedBox(
               height: height,
               child: Stack(
@@ -81,17 +87,15 @@ class AuthHero extends StatelessWidget {
                     artwork!,
                   Align(
                     alignment: const Alignment(0, .32),
-                    child: Image.asset(
-                      AppAssets.transparentWordmark,
-                      width: lerpDouble(
-                        width * .38,
-                        (width * .27).clamp(80.0, 100.0),
-                        progress,
-                      ),
-                      color: colors.primary,
-                      colorBlendMode: BlendMode.srcIn,
-                      semanticLabel: 'FitNep',
-                    ),
+                    child: enter
+                        ? MotionEntrance(
+                            duration: AppMotion.standard,
+                            delay: AppMotion.stagger,
+                            offset: Offset.zero,
+                            startScale: .96,
+                            child: logo,
+                          )
+                        : logo,
                   ),
                   PositionedDirectional(
                     top: AppSpacing.xxs,

@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../constants/app_assets.dart';
 import '../../../model/dietitians/dietitian_profile.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/himalayan_artwork.dart';
+import '../../shared/motion_entrance.dart';
+import '../../shared/motion_press.dart';
 import '../../shared/top_back_button.dart';
+import '../../theme/app_theme.dart';
 import '../widgets/dietitian_expertise_labels.dart';
 import '../widgets/dietitian_photo.dart';
 
@@ -36,10 +39,14 @@ class DietitiansPage extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-              for (final dietitian in fitnepDietitians)
-                _DietitianCard(
-                  key: Key('dietitian_card_${dietitian.id}'),
-                  dietitian: dietitian,
+              for (final (index, dietitian) in fitnepDietitians.indexed)
+                MotionEntrance(
+                  key: ValueKey(dietitian.id),
+                  delay: AppMotion.stagger * index,
+                  child: _DietitianCard(
+                    key: Key('dietitian_card_${dietitian.id}'),
+                    dietitian: dietitian,
+                  ),
                 ),
             ],
           ),
@@ -56,8 +63,7 @@ class _DirectoryHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final mountains = dark ? AppAssets.himalayaDark : AppAssets.himalayaLight;
+    final night = PreLoginPalette.nightOf(context);
     final background = theme.scaffoldBackgroundColor;
     final largeText = MediaQuery.textScalerOf(context).scale(32) > 42;
 
@@ -73,23 +79,10 @@ class _DirectoryHeader extends StatelessWidget {
                 stops: const [.24, 1],
                 colors: [
                   Colors.transparent,
-                  colors.onSurface.withValues(alpha: dark ? .75 : .52),
+                  colors.onSurface.withValues(alpha: .52 + .23 * night),
                 ],
               ).createShader(bounds, textDirection: Directionality.of(context)),
-              child: AnimatedSwitcher(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : AppMotion.fast,
-                child: Image.asset(
-                  mountains,
-                  key: ValueKey(mountains),
-                  width: double.infinity,
-                  height: double.infinity,
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topCenter,
-                  excludeFromSemantics: true,
-                ),
-              ),
+              child: const HimalayanArtwork(),
             ),
           ),
         ),
@@ -207,68 +200,73 @@ class _DietitianCard extends StatelessWidget {
     return MergeSemantics(
       child: Semantics(
         button: true,
-        child: FitCard(
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.card,
-            side: border.copyWith(color: border.color.withValues(alpha: .55)),
-          ),
-          onTap: () => context.pushNamed(
-            AppRoutes.dietitianProfile,
-            pathParameters: {'id': dietitian.id},
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: AppSpacing.md,
-            children: [
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  // Give the credentials the full width when scaled text needs it.
-                  final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
-                  final textWidth = 156 * scale;
-                  if (constraints.maxWidth <
-                      DietitianPhotoView.cardSize + AppSpacing.md + textWidth) {
-                    return Column(
+        child: MotionPress(
+          child: FitCard(
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.card,
+              side: border.copyWith(color: border.color.withValues(alpha: .55)),
+            ),
+            onTap: () => context.pushNamed(
+              AppRoutes.dietitianProfile,
+              pathParameters: {'id': dietitian.id},
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: AppSpacing.md,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    // Give the credentials the full width when scaled text needs it.
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(15) / 15;
+                    final textWidth = 156 * scale;
+                    if (constraints.maxWidth <
+                        DietitianPhotoView.cardSize +
+                            AppSpacing.md +
+                            textWidth) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: AppSpacing.sm,
+                        children: [photo, credentials],
+                      );
+                    }
+                    return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: AppSpacing.sm,
-                      children: [photo, credentials],
+                      spacing: AppSpacing.md,
+                      children: [
+                        photo,
+                        Expanded(child: credentials),
+                      ],
                     );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: AppSpacing.md,
+                  },
+                ),
+                if (dietitian.expertise.isNotEmpty)
+                  DietitianExpertiseLabels(areas: dietitian.expertise.take(3)),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Row(
+                    key: Key('dietitian_view_profile_${dietitian.id}'),
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: AppSpacing.xs,
                     children: [
-                      photo,
-                      Expanded(child: credentials),
-                    ],
-                  );
-                },
-              ),
-              if (dietitian.expertise.isNotEmpty)
-                DietitianExpertiseLabels(areas: dietitian.expertise.take(3)),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Row(
-                  key: Key('dietitian_view_profile_${dietitian.id}'),
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: AppSpacing.xs,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'View profile',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: colors.primary,
+                      Flexible(
+                        child: Text(
+                          'View profile',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: colors.primary,
+                          ),
                         ),
                       ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: AppSizes.iconSmall,
-                      color: colors.primary,
-                    ),
-                  ],
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: AppSizes.iconSmall,
+                        color: colors.primary,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

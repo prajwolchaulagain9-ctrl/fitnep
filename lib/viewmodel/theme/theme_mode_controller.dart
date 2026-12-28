@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../view/theme/app_tokens.dart';
+
 final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(
   ThemeModeController.new,
 );
@@ -95,13 +97,33 @@ class ThemeModeButton extends ConsumerWidget {
   const ThemeModeButton({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = switch (ref.watch(themeModeProvider)) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
+    final icon = Icon(
+      dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+      key: ValueKey(dark),
+      size: 22,
+    );
     return IconButton(
       key: const Key('theme_mode_button'),
       tooltip: dark ? 'Use light theme' : 'Use dark theme',
-      icon: Icon(
-        dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-        size: 22,
+      icon: ExcludeSemantics(
+        child: AnimatedSwitcher(
+          duration: AppMotion.duration(context, AppMotion.fast),
+          switchInCurve: AppMotion.easeOut,
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: RotationTransition(
+              turns: Tween(begin: -.045, end: 0.0).animate(animation),
+              child: child,
+            ),
+          ),
+          child: icon,
+        ),
       ),
       onPressed: () => ref
           .read(themeModeProvider.notifier)

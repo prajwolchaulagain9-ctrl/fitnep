@@ -124,6 +124,7 @@ void main() {
           );
           expect(hero, reducedMotion ? findsNothing : findsOneWidget);
 
+          final cardTop = tester.getTopLeft(card);
           await tester.tap(portrait);
           if (!reducedMotion) {
             await tester.pump();
@@ -173,6 +174,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(DietitianProfilePage), findsNothing);
           expect(find.byType(DietitiansPage), findsOneWidget);
+          expect(tester.getTopLeft(card), cardTop);
         }
 
         // The arrow is at the top of the listing, which is scrolled down.

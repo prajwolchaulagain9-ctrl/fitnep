@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../widgets/password_form_field.dart';
+import '../../../widgets/pre_login_field_surface.dart';
+import '../widgets/auth_submit_button.dart';
 import '../../routes/app_routes.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../widgets/auth_illustration.dart';
 import '../widgets/auth_page.dart';
+import '../../shared/motion_entrance.dart';
 
 class RecoveryPage extends StatelessWidget {
   const RecoveryPage({
@@ -54,12 +57,16 @@ class RecoveryPage extends StatelessWidget {
 
 class RecoveryMessage extends StatelessWidget {
   const RecoveryMessage(this.message, {super.key});
-  final String message;
+  final String? message;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-    child: FitErrorText(message),
+  Widget build(BuildContext context) => MotionSize(
+    child: message != null
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+            child: FitErrorText(message!),
+          )
+        : const SizedBox.shrink(),
   );
 }
 
@@ -137,30 +144,33 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
             child: const Text('Try another email'),
           ),
         ] else ...[
-          if (_error case final message?) RecoveryMessage(message),
+          RecoveryMessage(_error),
           Form(
             key: _form,
             autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-            child: TextFormField(
-              controller: _email,
-              readOnly: _busy,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.email],
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Email address',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
+            child: PreLoginFieldSurface(
+              child: TextFormField(
+                controller: _email,
+                readOnly: _busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.email],
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                ),
+                validator: PasswordRecoveryService.emailError,
+                onFieldSubmitted: (_) => _send(),
               ),
-              validator: PasswordRecoveryService.emailError,
-              onFieldSubmitted: (_) => _send(),
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
-          _RecoveryButton(
-            busy: _busy,
-            label: _busy ? 'Sending…' : 'Send reset link',
-            onPressed: _send,
+          AuthSubmitButton(
+            loading: _busy,
+            label: 'Send reset link',
+            loadingLabel: 'Sending…',
+            onPressed: _busy ? null : _send,
           ),
           const SizedBox(height: AppSpacing.sm),
           TextButton(
@@ -354,16 +364,15 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_error case final message?) RecoveryMessage(message),
+            RecoveryMessage(_error),
             if (_complete)
-              _RecoveryButton(
-                busy: _busy,
-                label: _busy
-                    ? 'Signing out…'
+              AuthSubmitButton(
+                loading: _busy,
+                label: _needsSignOut ? 'Finish signing out' : 'Back to login',
+                loadingLabel: 'Signing out…',
+                onPressed: _busy
+                    ? null
                     : _needsSignOut
-                    ? 'Finish signing out'
-                    : 'Back to login',
-                onPressed: _needsSignOut
                     ? _finishSignOut
                     : () => context.goNamed(AppRoutes.login),
               )
@@ -373,24 +382,27 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 child: const Text('Request a new reset link'),
               )
             else if (_code == null) ...[
-              TextField(
-                controller: _link,
-                readOnly: _busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Reset link or code',
-                  prefixIcon: Icon(Icons.link_rounded),
+              PreLoginFieldSurface(
+                child: TextField(
+                  controller: _link,
+                  readOnly: _busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Reset link or code',
+                    prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                  onSubmitted: (_) => _verify(),
                 ),
-                onSubmitted: (_) => _verify(),
               ),
               const SizedBox(height: AppSpacing.xl),
-              _RecoveryButton(
-                busy: _busy,
-                label: _busy ? 'Checking…' : 'Continue',
-                onPressed: _verify,
+              AuthSubmitButton(
+                loading: _busy,
+                label: 'Continue',
+                loadingLabel: 'Checking…',
+                onPressed: _busy ? null : _verify,
               ),
             ] else
               _passwordForm(),
@@ -409,6 +421,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PasswordFormField(
+            preLoginMotion: true,
             controller: _password,
             label: 'New password',
             enabled: !_busy,
@@ -419,6 +432,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           PasswordFormField(
+            preLoginMotion: true,
             controller: _confirmation,
             label: 'Confirm new password',
             enabled: !_busy,
@@ -443,10 +457,11 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
             },
           ),
           const SizedBox(height: AppSpacing.xl),
-          _RecoveryButton(
-            busy: _busy,
-            label: _busy ? 'Updating…' : 'Update password',
-            onPressed: _reset,
+          AuthSubmitButton(
+            loading: _busy,
+            label: 'Update password',
+            loadingLabel: 'Updating…',
+            onPressed: _busy ? null : _reset,
           ),
         ],
       ),
@@ -484,12 +499,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
               ),
             )
           : const SizedBox.shrink();
-      if (MediaQuery.disableAnimationsOf(context)) return feedback;
-      return AnimatedSize(
-        duration: AppMotion.fast,
-        alignment: Alignment.topCenter,
-        child: feedback,
-      );
+      return MotionSize(child: feedback);
     },
   );
 }
@@ -515,60 +525,30 @@ class _RecoveryScreen extends StatelessWidget {
     return InputDecorationTheme(
       data: theme.inputDecorationTheme.copyWith(errorMaxLines: 4),
       child: AuthPage(
-        key: ValueKey(title),
         compact: true,
         showBackButton: showBackButton,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AuthIllustration(icon: icon, scaleIn: icon == Icons.check_rounded),
-            const SizedBox(height: AppSpacing.lg),
-            Semantics(
-              liveRegion: true,
-              child: AuthHeading(title: title, description: description),
-            ),
-            const SizedBox(height: AppSpacing.xl),
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : AppMotion.medium,
-              curve: Curves.easeOutCubic,
-              builder: (context, progress, child) => Opacity(
-                opacity: progress,
-                child: Transform.translate(
-                  offset: Offset(0, AppSpacing.xs * (1 - progress)),
-                  child: child,
-                ),
+        child: MotionEntrance(
+          key: ValueKey(title),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AuthIllustration(
+                icon: icon,
+                scaleIn: icon == Icons.check_rounded,
               ),
-              child: child,
-            ),
-          ],
+              const SizedBox(height: AppSpacing.lg),
+              Semantics(
+                liveRegion: true,
+                child: AuthHeading(title: title, description: description),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              child,
+            ],
+          ),
         ),
       ),
     );
   }
-}
-
-class _RecoveryButton extends StatelessWidget {
-  const _RecoveryButton({
-    required this.busy,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final bool busy;
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => FilledButton.icon(
-    onPressed: busy ? null : onPressed,
-    icon: busy && !MediaQuery.disableAnimationsOf(context)
-        ? const FitSpinner()
-        : null,
-    label: Text(label, textAlign: TextAlign.center),
-  );
 }
 
 bool _validateRecoveryForm(BuildContext context, GlobalKey<FormState> form) {

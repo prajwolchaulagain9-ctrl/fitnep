@@ -89,8 +89,8 @@ class FitNepApp extends ConsumerWidget {
       themeAnimationDuration:
           MediaQuery.maybeDisableAnimationsOf(context) == true
           ? Duration.zero
-          : AppMotion.fast,
-      themeAnimationCurve: Curves.easeOutCubic,
+          : AppMotion.theme,
+      themeAnimationCurve: AppMotion.easeInOut,
       routerConfig: router,
       builder: (context, child) {
         final switchAccount = signedIn

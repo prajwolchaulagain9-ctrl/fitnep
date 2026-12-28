@@ -153,6 +153,29 @@ abstract final class AppTheme {
     borderSide: BorderSide(color: color, width: width),
   );
 
+  /// The single editable control sits on top of the six painted code cells.
+  static const verificationCodeInput = InputDecoration(
+    filled: false,
+    isDense: true,
+    counterText: '',
+    contentPadding: EdgeInsets.zero,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+  );
+
+  static TextStyle verificationDigitText(BuildContext context) {
+    final theme = Theme.of(context);
+    final size = theme.textTheme.headlineMedium!.fontSize!;
+    return theme.textTheme.titleLarge!.copyWith(
+      fontSize: MediaQuery.textScalerOf(context).scale(size).clamp(size, 44.0),
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      letterSpacing: 0,
+      color: theme.colorScheme.onSurface,
+    );
+  }
+
   static ThemeData _build(Brightness brightness) {
     final isLight = brightness == Brightness.light;
     final scheme =
@@ -346,6 +369,13 @@ abstract final class AppTheme {
     OutlineInputBorder border(Color color, [double width = 1]) =>
         fieldBorder(color, width: width);
     return base.copyWith(
+      extensions: [
+        PreLoginPalette(
+          night: isLight ? 0 : 1,
+          field: fieldSurface,
+          focusedField: focusedFieldSurface,
+        ),
+      ],
       // Ink responses also cover tappable cards, list rows and chips.
       splashColor: pressedTint,
       highlightColor: scheme.primary.withValues(alpha: .05),
@@ -610,6 +640,45 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
+    );
+  }
+}
+
+class PreLoginPalette extends ThemeExtension<PreLoginPalette> {
+  const PreLoginPalette({
+    required this.night,
+    required this.field,
+    required this.focusedField,
+  });
+
+  final double night;
+  final Color field;
+  final Color focusedField;
+
+  static double nightOf(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<PreLoginPalette>()?.night ??
+        (theme.brightness == Brightness.dark ? 1 : 0);
+  }
+
+  @override
+  PreLoginPalette copyWith({
+    double? night,
+    Color? field,
+    Color? focusedField,
+  }) => PreLoginPalette(
+    night: night ?? this.night,
+    field: field ?? this.field,
+    focusedField: focusedField ?? this.focusedField,
+  );
+
+  @override
+  PreLoginPalette lerp(PreLoginPalette? other, double t) {
+    if (other == null) return this;
+    return PreLoginPalette(
+      night: night + (other.night - night) * t,
+      field: Color.lerp(field, other.field, t)!,
+      focusedField: Color.lerp(focusedField, other.focusedField, t)!,
     );
   }
 }

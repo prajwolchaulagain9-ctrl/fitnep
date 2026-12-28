@@ -9,6 +9,8 @@ import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/himalayan_artwork.dart';
+import '../../shared/motion_press.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -20,6 +22,7 @@ class WelcomePage extends StatefulWidget {
 class _WelcomePageState extends State<WelcomePage> {
   final _pages = PageController();
   int _page = 0;
+  bool _openingSignup = false;
   static const _slides = [
     (
       icon: Icons.inventory_2_outlined,
@@ -57,9 +60,19 @@ class _WelcomePageState extends State<WelcomePage> {
     }
     _pages.animateToPage(
       page,
-      duration: AppMotion.medium,
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.standard,
+      curve: AppMotion.easeOut,
     );
+  }
+
+  Future<void> _openSignup() async {
+    if (_openingSignup) return;
+    _openingSignup = true;
+    try {
+      await context.pushNamed(AppRoutes.signup);
+    } finally {
+      _openingSignup = false;
+    }
   }
 
   @override
@@ -174,7 +187,7 @@ class _WelcomePageState extends State<WelcomePage> {
                 maintainSize: true,
                 child: TextButton(
                   key: const Key('welcome_skip_button'),
-                  onPressed: () => context.pushNamed(AppRoutes.signup),
+                  onPressed: _openSignup,
                   child: const Text('Skip'),
                 ),
               ),
@@ -265,6 +278,8 @@ class _WelcomePageState extends State<WelcomePage> {
                 itemBuilder: (context, index) {
                   final slide = _slides[index];
                   return _WelcomeSlide(
+                    pages: _pages,
+                    index: index,
                     icon: slide.icon,
                     iconDiameter: iconDiameter,
                     iconGap: iconGap,
@@ -326,9 +341,8 @@ class _WelcomePageState extends State<WelcomePage> {
 
   Widget _actions(BuildContext context, bool lastPage) {
     final colors = Theme.of(context).colorScheme;
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : AppMotion.fast;
+    final duration = AppMotion.duration(context, AppMotion.fast);
+    final inactive = Color.lerp(colors.outline, colors.outlineVariant, .35);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.xxl,
@@ -355,21 +369,28 @@ class _WelcomePageState extends State<WelcomePage> {
                     child: SizedBox.square(
                       dimension: AppSizes.tapTarget,
                       child: Center(
-                        child: AnimatedContainer(
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          width: index == _page ? 24 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: index == _page
-                                ? colors.primary
-                                : Color.lerp(
-                                    colors.outline,
-                                    colors.outlineVariant,
-                                    .35,
-                                  ),
-                            borderRadius: AppRadius.bar,
-                          ),
+                        child: ListenableBuilder(
+                          listenable: _pages,
+                          builder: (context, _) {
+                            final page =
+                                duration == Duration.zero || !_pages.hasClients
+                                ? _page.toDouble()
+                                : _pages.page ?? _page.toDouble();
+                            final selected =
+                                1 - (page - index).abs().clamp(0.0, 1.0);
+                            return Container(
+                              width: 8 + 16 * selected,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: Color.lerp(
+                                  inactive,
+                                  colors.primary,
+                                  selected,
+                                ),
+                                borderRadius: AppRadius.bar,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -378,34 +399,35 @@ class _WelcomePageState extends State<WelcomePage> {
               ),
             ),
           ),
-          FilledButton(
-            key: const Key('welcome_next_button'),
-            onPressed: () => lastPage
-                ? context.pushNamed(AppRoutes.signup)
-                : _showPage(_page + 1),
-            child: Row(
-              children: [
-                const SizedBox(width: AppSizes.icon),
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: duration,
-                    layoutBuilder: (current, previous) => Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (final child in previous)
-                          ExcludeSemantics(child: child),
-                        ?current,
-                      ],
-                    ),
-                    child: Text(
-                      lastPage ? 'Get started' : 'Next',
-                      key: ValueKey(lastPage),
-                      textAlign: TextAlign.center,
+          MotionPress(
+            child: FilledButton(
+              key: const Key('welcome_next_button'),
+              onPressed: lastPage ? _openSignup : () => _showPage(_page + 1),
+              child: Row(
+                children: [
+                  const SizedBox(width: AppSizes.icon),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      switchInCurve: AppMotion.easeOut,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          for (final child in previous)
+                            ExcludeSemantics(child: child),
+                          ?current,
+                        ],
+                      ),
+                      child: Text(
+                        lastPage ? 'Get started' : 'Next',
+                        key: ValueKey(lastPage),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
-                ),
-                const Icon(Icons.arrow_forward_rounded, size: AppSizes.icon),
-              ],
+                  const Icon(Icons.arrow_forward_rounded, size: AppSizes.icon),
+                ],
+              ),
             ),
           ),
         ],
@@ -420,9 +442,6 @@ class _WelcomeMountains extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final mountains = colors.brightness == Brightness.dark
-        ? AppAssets.himalayaDark
-        : AppAssets.himalayaLight;
     final tint = colors.onSurface.withValues(alpha: .4);
     return IgnorePointer(
       child: ShaderMask(
@@ -433,18 +452,9 @@ class _WelcomeMountains extends StatelessWidget {
           stops: const [0, .28, .55, 1],
           colors: [Colors.transparent, tint, tint, Colors.transparent],
         ).createShader(bounds),
-        child: AnimatedSwitcher(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : AppMotion.fast,
-          child: Image.asset(
-            mountains,
-            key: ValueKey(mountains),
-            width: double.infinity,
-            height: double.infinity,
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
-          ),
+        child: const HimalayanArtwork(
+          fit: BoxFit.contain,
+          alignment: Alignment.center,
         ),
       ),
     );
@@ -453,12 +463,16 @@ class _WelcomeMountains extends StatelessWidget {
 
 class _WelcomeSlide extends StatelessWidget {
   const _WelcomeSlide({
+    required this.pages,
+    required this.index,
     required this.icon,
     required this.iconDiameter,
     required this.iconGap,
     required this.copy,
   });
 
+  final PageController pages;
+  final int index;
   final IconData icon;
   final double iconDiameter;
   final double iconGap;
@@ -493,26 +507,40 @@ class _WelcomeSlide extends StatelessWidget {
         ),
       ),
     );
-    final duration = MediaQuery.disableAnimationsOf(context)
-        ? Duration.zero
-        : AppMotion.medium;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final direction = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: duration == Duration.zero ? 1 : 0, end: 1),
-        duration: duration,
-        curve: Curves.easeOutCubic,
+      child: ListenableBuilder(
+        listenable: pages,
         child: copy,
-        builder: (context, progress, child) => Column(
-          children: [
-            Opacity(
-              opacity: .65 + .35 * progress,
-              child: Transform.scale(scale: .93 + .07 * progress, child: badge),
-            ),
-            SizedBox(height: iconGap),
-            Opacity(opacity: .82 + .18 * progress, child: child),
-          ],
-        ),
+        builder: (context, child) {
+          final page = reduced || !pages.hasClients
+              ? index.toDouble()
+              : pages.page ?? index.toDouble();
+          final delta = (index - page).clamp(-1.0, 1.0);
+          final distance = delta.abs();
+          return Column(
+            children: [
+              Opacity(
+                opacity: 1 - .25 * distance,
+                child: Transform.translate(
+                  offset: Offset(-12 * delta * direction, 0),
+                  child: Transform.scale(
+                    scale: 1 - .06 * distance,
+                    child: badge,
+                  ),
+                ),
+              ),
+              SizedBox(height: iconGap),
+              Opacity(
+                opacity: 1 - .22 * distance,
+                alwaysIncludeSemantics: true,
+                child: child,
+              ),
+            ],
+          );
+        },
       ),
     );
   }

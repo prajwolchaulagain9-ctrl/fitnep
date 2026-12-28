@@ -12,7 +12,9 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../sign_out_to_welcome.dart';
 import '../widgets/auth_illustration.dart';
 import '../widgets/auth_page.dart';
+import '../widgets/auth_submit_button.dart';
 import '../widgets/verification_code_field.dart';
+import '../../shared/motion_entrance.dart';
 
 class VerifyEmailPage extends ConsumerStatefulWidget {
   const VerifyEmailPage({super.key});
@@ -237,27 +239,30 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
             ),
             const SizedBox(height: AppSpacing.lg),
           ],
-          if (_invalidCode &&
-              _code.text.length != VerificationCodeField.length) ...[
-            const Align(
-              alignment: Alignment.center,
-              child: FitErrorText('Enter the 6-digit code from your email.'),
+          MotionSize(
+            child: Column(
+              children: [
+                if (_invalidCode &&
+                    _code.text.length != VerificationCodeField.length)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.md),
+                    child: FitErrorText(
+                      'Enter the 6-digit code from your email.',
+                    ),
+                  ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: FitErrorText(error),
+                  ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          if (error != null) ...[
-            Align(alignment: Alignment.center, child: FitErrorText(error)),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          FilledButton(
+          ),
+          AuthSubmitButton(
             onPressed: busy ? null : _verify,
-            child: Text(
-              _busy
-                  ? 'Please wait\u2026'
-                  : _usingLink
-                  ? 'I verified my email'
-                  : 'Verify email',
-            ),
+            label: _usingLink ? 'I verified my email' : 'Verify email',
+            loading: _busy,
+            loadingLabel: 'Please wait…',
           ),
           const SizedBox(height: AppSpacing.lg),
           if (_sent)
@@ -266,29 +271,38 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium,
             ),
-          Center(
-            child: _remaining > 0
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.md,
-                    ),
-                    child: Text(
-                      'Resend $deliveryType in ${_remaining}s',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: AppSizes.tapTarget),
+            child: Center(
+              child: MotionEntrance(
+                key: ValueKey(_remaining > 0),
+                duration: AppMotion.fast,
+                offset: Offset.zero,
+                child: _remaining > 0
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.md,
+                        ),
+                        child: Text(
+                          'Resend $deliveryType in ${_remaining}s',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      )
+                    : TextButton(
+                        onPressed: busy ? null : () => _send(resend: _sent),
+                        child: Text(
+                          _sent
+                              ? 'Resend $deliveryType'
+                              : 'Send verification email',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
-                    ),
-                  )
-                : TextButton(
-                    onPressed: busy ? null : () => _send(resend: _sent),
-                    child: Text(
-                      _sent
-                          ? 'Resend $deliveryType'
-                          : 'Send verification email',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
+              ),
+            ),
           ),
           if (!_usingLink && _error != null && _remaining == 0)
             Center(

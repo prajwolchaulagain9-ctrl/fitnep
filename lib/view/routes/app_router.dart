@@ -2,6 +2,7 @@ import '../health_assessment/pages/client_intake_page.dart';
 import '../health_assessment/pages/intake_editor_page.dart';
 import '../health_assessment/pages/intake_history_page.dart';
 
+import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -99,6 +100,54 @@ import '../../viewmodel/admin/client_list_controller.dart';
 import '../../viewmodel/admin/client_profile_controller.dart';
 import '../../viewmodel/admin/audit_log_controller.dart';
 import '../../viewmodel/admin/package_management_controller.dart';
+
+bool _usesNativeBack(BuildContext context) =>
+    Theme.of(context).platform == TargetPlatform.iOS;
+
+Page<void> _publicPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child, {
+  bool fadeThrough = false,
+  bool sharedHeader = false,
+}) {
+  final arguments = {...state.pathParameters, ...state.uri.queryParameters};
+  final reduced = MediaQuery.disableAnimationsOf(context);
+  if (_usesNativeBack(context) && !reduced) {
+    // Keep the Cupertino route's interactive edge gesture.
+    return MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name,
+      arguments: arguments,
+      restorationId: state.pageKey.value,
+      child: child,
+    );
+  }
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    arguments: arguments,
+    restorationId: state.pageKey.value,
+    transitionDuration: reduced ? Duration.zero : AppMotion.screen,
+    reverseTransitionDuration: reduced ? Duration.zero : AppMotion.screen,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (sharedHeader || MediaQuery.disableAnimationsOf(context)) return child;
+      if (fadeThrough) {
+        return FadeThroughTransition(
+          animation: animation,
+          secondaryAnimation: kAlwaysDismissedAnimation,
+          fillColor: Theme.of(context).scaffoldBackgroundColor,
+          child: child,
+        );
+      }
+      return FadeTransition(
+        opacity: animation.drive(CurveTween(curve: AppMotion.easeOut)),
+        child: child,
+      );
+    },
+  );
+}
 
 final _routerRefreshProvider = Provider<_RouterRefreshNotifier>((ref) {
   final notifier = _RouterRefreshNotifier();
@@ -754,12 +803,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.about,
         path: AppRoutes.aboutPath,
-        builder: (context, state) => const AboutPage(),
+        pageBuilder: (context, state) =>
+            _publicPage(context, state, const AboutPage(), fadeThrough: true),
       ),
       GoRoute(
         name: AppRoutes.dietitians,
         path: AppRoutes.dietitiansPath,
-        builder: (context, state) => const DietitiansPage(),
+        pageBuilder: (context, state) => _publicPage(
+          context,
+          state,
+          const DietitiansPage(),
+          fadeThrough: true,
+        ),
         routes: [
           GoRoute(
             name: AppRoutes.dietitianProfile,
@@ -796,35 +851,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.login,
         path: AppRoutes.loginPath,
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) =>
+            _publicPage(context, state, const LoginPage()),
       ),
       GoRoute(
         name: AppRoutes.signup,
         path: AppRoutes.signupPath,
         pageBuilder: (context, state) {
-          final duration = MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 320);
-          return CustomTransitionPage<void>(
-            key: state.pageKey,
-            name: state.name,
-            transitionDuration: duration,
-            reverseTransitionDuration: duration,
-            // The page animates its logo and form without moving the artwork.
-            transitionsBuilder: (
-              context,
-              animation,
-              secondaryAnimation,
-              child,
-            ) => child,
-            child: const SignupPage(),
+          final nativeBack = _usesNativeBack(context);
+          return _publicPage(
+            context,
+            state,
+            SignupPage(animateHeader: !nativeBack),
+            sharedHeader: !nativeBack,
           );
         },
       ),
       GoRoute(
         name: AppRoutes.verifyEmail,
         path: AppRoutes.verifyEmailPath,
-        builder: (context, state) => const VerifyEmailPage(),
+        pageBuilder: (context, state) =>
+            _publicPage(context, state, const VerifyEmailPage()),
       ),
       GoRoute(
         name: AppRoutes.privacyPolicy,

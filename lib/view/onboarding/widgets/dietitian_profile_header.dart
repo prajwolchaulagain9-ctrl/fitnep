@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../../constants/app_assets.dart';
 import '../../../model/dietitians/dietitian_profile.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../shared/himalayan_artwork.dart';
+import '../../shared/motion_entrance.dart';
 import '../../shared/top_back_button.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/app_tokens.dart';
 import 'dietitian_photo.dart';
 
@@ -20,12 +22,13 @@ class DietitianProfileBar extends StatelessWidget {
       builder: (context, constraints) {
         final progress =
             ((constraints.scrollOffset -
-                        DietitianProfileHeader._portraitBottom) /
+                        DietitianProfileHeader._portraitBottom -
+                        AppSpacing.lg) /
                     AppSpacing.xxxl)
                 .clamp(0.0, 1.0);
         final titleOpacity = reduceMotion
             ? (progress == 1 ? 1.0 : 0.0)
-            : progress;
+            : AppMotion.easeInOut.transform(progress);
         return PinnedHeaderSliver(
           child: Material(
             color: theme.scaffoldBackgroundColor,
@@ -85,8 +88,7 @@ class DietitianProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
-    final mountains = dark ? AppAssets.himalayaDark : AppAssets.himalayaLight;
+    final night = PreLoginPalette.nightOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -102,24 +104,11 @@ class DietitianProfileHeader extends StatelessWidget {
                   end: Alignment.bottomCenter,
                   stops: const [.48, 1],
                   colors: [
-                    colors.onSurface.withValues(alpha: dark ? .88 : .78),
+                    colors.onSurface.withValues(alpha: .78 + .10 * night),
                     Colors.transparent,
                   ],
                 ).createShader(bounds),
-                child: AnimatedSwitcher(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : AppMotion.fast,
-                  child: Image.asset(
-                    mountains,
-                    key: ValueKey(mountains),
-                    width: double.infinity,
-                    height: double.infinity,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    excludeFromSemantics: true,
-                  ),
-                ),
+                child: const HimalayanArtwork(),
               ),
             ),
             Padding(
@@ -139,33 +128,36 @@ class DietitianProfileHeader extends StatelessWidget {
             AppSpacing.xxl,
             0,
           ),
-          child: Column(
-            spacing: AppSpacing.xxs,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  dietitian.name,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineMedium,
-                ),
-              ),
-              Text(
-                dietitian.designation,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: colors.primary,
-                ),
-              ),
-              if (dietitian.currentRole case final role?)
-                Text(
-                  role,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
+          child: MotionEntrance(
+            offset: const Offset(0, 6),
+            child: Column(
+              spacing: AppSpacing.xxs,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    dietitian.name,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineMedium,
                   ),
                 ),
-            ],
+                Text(
+                  dietitian.designation,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.primary,
+                  ),
+                ),
+                if (dietitian.currentRole case final role?)
+                  Text(
+                    role,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ],

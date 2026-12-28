@@ -184,7 +184,7 @@ class _LoginGreeting extends StatefulWidget {
 }
 
 class _LoginGreetingState extends State<_LoginGreeting>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const _prompt = 'Please log in to your FitNep account.';
   static const _pixelsPerSecond = 45;
   static const _pause = Duration(seconds: 1);
@@ -193,6 +193,27 @@ class _LoginGreetingState extends State<_LoginGreeting>
   late final _scroll = AnimationController(vsync: this);
   final _pressedPointers = <int>{};
   Duration? _period;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final binding = WidgetsBinding.instance;
+    _foreground =
+        binding.lifecycleState == null ||
+        binding.lifecycleState == AppLifecycleState.resumed;
+    binding.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _resume();
+    } else {
+      _scroll.stop();
+    }
+  }
 
   void _updatePeriod(Duration? period) {
     if (period == _period) return;
@@ -202,7 +223,8 @@ class _LoginGreetingState extends State<_LoginGreeting>
   }
 
   void _resume() {
-    if (_period case final period? when _pressedPointers.isEmpty) {
+    if (_period case final period?
+        when _foreground && _pressedPointers.isEmpty) {
       _scroll.repeat(period: period);
     }
   }
@@ -213,6 +235,7 @@ class _LoginGreetingState extends State<_LoginGreeting>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     super.dispose();
   }
@@ -362,12 +385,12 @@ class _LoginGreetingState extends State<_LoginGreeting>
                     (elapsed - _pause.inMicroseconds) / travel.inMicroseconds;
                 final reset = elapsed - resetMidpoint.inMicroseconds;
                 final fade = reset.abs() / AppMotion.fast.inMicroseconds;
-                final opacity = Curves.easeInOut.transform(
+                final opacity = AppMotion.easeInOut.transform(
                   fade.clamp(0.0, 1.0),
                 );
                 // Jump to the start at the fully transparent point of the fade.
                 final offset = reset < 0
-                    ? distance * outbound.clamp(0.0, 1.0)
+                    ? _easeTravel(distance, outbound.clamp(0.0, 1.0))
                     : 0.0;
                 final centerMask = maskColor.withValues(alpha: opacity);
                 return ShaderMask(
@@ -402,4 +425,19 @@ class _LoginGreetingState extends State<_LoginGreeting>
       },
     );
   }
+
+  static double _easeTravel(double distance, double progress) {
+    final offset = distance * progress;
+    final edge = math.min(
+      distance / 2,
+      _pixelsPerSecond * AppMotion.fast.inMilliseconds / 1000,
+    );
+    // Ease into and out of the constant-speed reading portion of the marquee.
+    final remaining = distance - offset;
+    if (offset < edge) return edge * _easeEdge(offset / edge);
+    if (remaining < edge) return distance - edge * _easeEdge(remaining / edge);
+    return offset;
+  }
+
+  static double _easeEdge(double t) => t * t * (2 - t);
 }

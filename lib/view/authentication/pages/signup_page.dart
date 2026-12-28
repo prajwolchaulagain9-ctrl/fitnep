@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../shared/motion_entrance.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/password_form_field.dart';
+import '../../../widgets/pre_login_field_surface.dart';
+import '../widgets/auth_submit_button.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -14,7 +17,9 @@ import '../widgets/google_sign_in_button.dart';
 import 'password_recovery_pages.dart';
 
 class SignupPage extends ConsumerStatefulWidget {
-  const SignupPage({super.key});
+  const SignupPage({this.animateHeader = true, super.key});
+
+  final bool animateHeader;
   @override
   ConsumerState<SignupPage> createState() => _SignupPageState();
 }
@@ -103,14 +108,15 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   @override
   Widget build(BuildContext context) {
     final action = ref.watch(authenticationControllerProvider);
-    final routeAnimation = MediaQuery.disableAnimationsOf(context)
+    final routeAnimation =
+        !widget.animateHeader || MediaQuery.disableAnimationsOf(context)
         ? kAlwaysCompleteAnimation
         : ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
     final heading = routeAnimation.drive(
-      CurveTween(curve: const Interval(0, .72, curve: Curves.easeOut)),
+      CurveTween(curve: const Interval(0, .78, curve: AppMotion.easeOut)),
     );
     final form = routeAnimation.drive(
-      CurveTween(curve: const Interval(.16, 1, curve: Curves.easeOutCubic)),
+      CurveTween(curve: const Interval(.12, 1, curve: AppMotion.easeOut)),
     );
     return AuthPage(
       compact: true,
@@ -136,14 +142,21 @@ class _SignupPageState extends ConsumerState<SignupPage> {
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
-          FadeTransition(
-            opacity: form,
-            child: SlideTransition(
-              position: form.drive(
-                Tween(begin: const Offset(0, .02), end: Offset.zero),
+          AnimatedBuilder(
+            animation: form,
+            builder: (context, child) => Opacity(
+              opacity: form.value,
+              alwaysIncludeSemantics: true,
+              child: Transform.translate(
+                offset: Offset(
+                  (Directionality.of(context) == TextDirection.rtl ? -8 : 8) *
+                      (1 - form.value),
+                  8 * (1 - form.value),
+                ),
+                child: child,
               ),
-              child: _formContent(context, action),
             ),
+            child: _formContent(context, action),
           ),
         ],
       ),
@@ -158,46 +171,50 @@ class _SignupPageState extends ConsumerState<SignupPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (action.errorMessage != null)
-              RecoveryMessage(action.errorMessage!),
-            TextFormField(
-              controller: _name,
-              readOnly: busy,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [AutofillHints.name],
-              decoration: const InputDecoration(
-                labelText: 'Full name',
-                prefixIcon: Icon(Icons.person_outline_rounded),
+            RecoveryMessage(action.errorMessage),
+            PreLoginFieldSurface(
+              child: TextFormField(
+                controller: _name,
+                readOnly: busy,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [AutofillHints.name],
+                decoration: const InputDecoration(
+                  labelText: 'Full name',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter your name.'
+                    : value.trim().length > 100
+                    ? 'Use 100 characters or fewer.'
+                    : null,
+                onChanged: _clearError,
               ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Enter your name.'
-                  : value.trim().length > 100
-                  ? 'Use 100 characters or fewer.'
-                  : null,
-              onChanged: _clearError,
             ),
             const SizedBox(height: 12),
-            TextFormField(
-              controller: _email,
-              readOnly: busy,
-              keyboardType: TextInputType.emailAddress,
-              textInputAction: TextInputAction.next,
-              autofillHints: const [
-                AutofillHints.email,
-                AutofillHints.username,
-              ],
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Email address',
-                hintText: 'you@example.com',
-                prefixIcon: Icon(Icons.mail_outline_rounded),
+            PreLoginFieldSurface(
+              child: TextFormField(
+                controller: _email,
+                readOnly: busy,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                autofillHints: const [
+                  AutofillHints.email,
+                  AutofillHints.username,
+                ],
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  hintText: 'you@example.com',
+                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                ),
+                validator: PasswordRecoveryService.emailError,
+                onChanged: _clearError,
               ),
-              validator: PasswordRecoveryService.emailError,
-              onChanged: _clearError,
             ),
             const SizedBox(height: 12),
             PasswordFormField(
+              preLoginMotion: true,
               controller: _password,
               focusNode: _passwordFocus,
               label: 'Password',
@@ -211,6 +228,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
             ),
             const SizedBox(height: 12),
             PasswordFormField(
+              preLoginMotion: true,
               controller: _confirmation,
               label: 'Confirm password',
               enabled: !busy,
@@ -244,16 +262,14 @@ class _SignupPageState extends ConsumerState<SignupPage> {
                       }),
               ),
             ),
-            if (_consentError != null) RecoveryMessage(_consentError!),
+            RecoveryMessage(_consentError),
             const LegalLinks(),
             const SizedBox(height: 8),
-            FilledButton(
+            AuthSubmitButton(
               onPressed: busy ? null : _submit,
-              child: Text(
-                busy && !action.isGoogleSignIn
-                    ? 'Creating account…'
-                    : 'Create account',
-              ),
+              label: 'Create account',
+              loadingLabel: 'Creating account…',
+              loading: busy && !action.isGoogleSignIn,
             ),
             const AuthenticationDivider(),
             GoogleSignInButton(
@@ -285,27 +301,30 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   Widget _passwordFeedback() => ListenableBuilder(
     listenable: Listenable.merge([_password, _confirmation, _passwordFocus]),
     builder: (context, _) {
-      if (!_passwordFocus.hasFocus &&
-          _password.text.isEmpty &&
-          _confirmation.text.isEmpty) {
-        return const SizedBox.shrink();
-      }
-      return Padding(
-        padding: const EdgeInsets.only(top: AppSpacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AppSpacing.xxs,
-          children: [
-            _requirement(
-              context,
-              'At least $_minimumPasswordLength characters',
-              _password.text.length >= _minimumPasswordLength,
-            ),
-            if (_confirmation.text.isNotEmpty &&
-                _confirmation.text == _password.text)
-              _requirement(context, 'Passwords match', true),
-          ],
-        ),
+      final show =
+          _passwordFocus.hasFocus ||
+          _password.text.isNotEmpty ||
+          _confirmation.text.isNotEmpty;
+      return MotionSize(
+        child: !show
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: AppSpacing.xxs,
+                  children: [
+                    _requirement(
+                      context,
+                      'At least $_minimumPasswordLength characters',
+                      _password.text.length >= _minimumPasswordLength,
+                    ),
+                    if (_confirmation.text.isNotEmpty &&
+                        _confirmation.text == _password.text)
+                      _requirement(context, 'Passwords match', true),
+                  ],
+                ),
+              ),
       );
     },
   );
@@ -321,12 +340,17 @@ class _SignupPageState extends ConsumerState<SignupPage> {
       child: Row(
         spacing: AppSpacing.xs,
         children: [
-          Icon(
-            satisfied
-                ? Icons.check_circle_outline_rounded
-                : Icons.radio_button_unchecked_rounded,
-            color: color,
-            size: AppSizes.iconSmall,
+          AnimatedSwitcher(
+            duration: AppMotion.duration(context, AppMotion.fast),
+            switchInCurve: AppMotion.easeOut,
+            child: Icon(
+              satisfied
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              key: ValueKey(satisfied),
+              color: color,
+              size: AppSizes.iconSmall,
+            ),
           ),
           Expanded(
             child: Text(
