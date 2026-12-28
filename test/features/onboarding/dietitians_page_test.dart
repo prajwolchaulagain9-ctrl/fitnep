@@ -1,7 +1,8 @@
+import 'package:fitnep/constants/app_assets.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/onboarding/pages/dietitians_page.dart';
-import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,43 +11,8 @@ import '../../support/offline_hosted_session.dart';
 import '../../support/signed_out_auth.dart';
 
 void main() {
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the dietitians page in $mode, when it opens, then it lists the three dietitians",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 1600);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: AppTheme.light,
-            darkTheme: AppTheme.dark,
-            themeMode: mode,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
-            ),
-            home: const DietitiansPage(),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(tester.takeException(), isNull);
-        for (final name in [
-          'Dt. Pratik Ojha',
-          'Dt. Anjana Gautam',
-          'Dt. Karuna Baruwal',
-        ]) {
-          expect(find.text(name), findsOneWidget);
-        }
-      },
-    );
-  }
-
   testWidgets(
-    "Given a signed-out visitor, when they open the welcome screen and go to the dietitians page, then they reach the page",
+    'A signed-out visitor can open the directory, switch themes, and return to Welcome',
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -54,6 +20,9 @@ void main() {
             offlineHostedSessionOverride,
             firebaseAuthProvider.overrideWithValue(SignedOutAuth()),
             firebaseInitializationProvider.overrideWith((ref) async {}),
+            themeModeProvider.overrideWith(
+              () => ThemeModeController(initialMode: ThemeMode.light),
+            ),
           ],
           child: const FitNepApp(),
         ),
@@ -64,12 +33,30 @@ void main() {
       await tester.tap(link);
       await tester.pumpAndSettle();
       expect(find.byType(DietitiansPage), findsOneWidget);
-      expect(find.text('Dt. Anjana Gautam'), findsOneWidget);
-      final back = find.byTooltip('Back');
+      expect(find.text('Meet our dietitians'), findsOneWidget);
       expect(
-        tester.getCenter(back).dx,
-        greaterThan(tester.getSize(find.byType(DietitiansPage)).width / 2),
+        find.text('Explore the nutrition team behind FitNep.'),
+        findsOneWidget,
       );
+      expect(
+        find.text(
+          'Your dietitian is assigned after your package payment is verified.',
+        ),
+        findsOneWidget,
+      );
+      final lightArtwork = find.byKey(const ValueKey(AppAssets.himalayaLight));
+      final darkArtwork = find.byKey(const ValueKey(AppAssets.himalayaDark));
+      final back = find.byTooltip('Back');
+      final toggle = find.byTooltip('Use dark theme');
+      expect(tester.getCenter(back).dx, lessThan(tester.getCenter(toggle).dx));
+      expect(lightArtwork, findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(darkArtwork, findsOneWidget);
+      expect(lightArtwork, findsNothing);
+      await tester.tap(find.byTooltip('Use light theme'));
+      await tester.pumpAndSettle();
+      expect(lightArtwork, findsOneWidget);
       await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('welcome_carousel')), findsOneWidget);

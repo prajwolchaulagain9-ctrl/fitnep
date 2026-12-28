@@ -764,8 +764,32 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             name: AppRoutes.dietitianProfile,
             path: ':id',
-            builder: (context, state) =>
-                DietitianProfilePage(dietitianId: state.pathParameters['id']),
+            pageBuilder: (context, state) {
+              final profile = DietitianProfilePage(
+                dietitianId: state.pathParameters['id'],
+              );
+              final arguments = {
+                ...state.pathParameters,
+                ...state.uri.queryParameters,
+              };
+              if (MediaQuery.disableAnimationsOf(context)) {
+                return NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name,
+                  arguments: arguments,
+                  restorationId: state.pageKey.value,
+                  child: profile,
+                );
+              }
+              // An animated route gives the portrait Hero time to fly.
+              return MaterialPage<void>(
+                key: state.pageKey,
+                name: state.name,
+                arguments: arguments,
+                restorationId: state.pageKey.value,
+                child: profile,
+              );
+            },
           ),
         ],
       ),
