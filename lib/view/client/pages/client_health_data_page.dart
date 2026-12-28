@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 
 /// Connect the client's phone to FitNep so steps and activity minutes are
 /// tracked automatically. Part 1 of "Connect My Phone's Health Data": no
@@ -104,7 +106,7 @@ class ClientHealthDataPage extends ConsumerWidget {
                   child: FilledButton.icon(
                     key: const Key('client_health_data_connect'),
                     onPressed:
-                        connected ? null : () => _connectHealthData(ref, context),
+                        connected ? null : () => _connectHealthData(context),
                     icon: const Icon(Icons.phone_android_rounded),
                     label: const Text('Connect Health Data'),
                   ),
@@ -122,7 +124,7 @@ class ClientHealthDataPage extends ConsumerWidget {
                   'Connect Health Data to see the connection flow; no readings '
                   'are shown until your phone shares them.',
               action: TextButton(
-                onPressed: () => _connectHealthData(ref, context),
+                onPressed: () => _connectHealthData(context),
                 child: const Text('Try connecting'),
               ),
             ),
@@ -131,12 +133,7 @@ class ClientHealthDataPage extends ConsumerWidget {
     );
   }
 
-  void _connectHealthData(WidgetRef ref, BuildContext context) {
-    ref.read(clientHealthDataConnectedProvider.notifier).setConnected(true);
-    ScaffoldMessenger.of(context).showMessage(
-      'Health data connection is being set up. Real Health Connect '
-      'permission handling comes in the next part.',
-      tone: FitTone.info,
-    );
+  void _connectHealthData(BuildContext context) {
+    context.push(AppRoutes.clientHealthPermissionExplanation);
   }
 }
