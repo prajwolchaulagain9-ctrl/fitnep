@@ -118,6 +118,9 @@ abstract final class AppRoutes {
   static const clientWaterIntake = '/client/water-intake';
   static const clientWaterIntakeName = 'client-water-intake';
 
+  static const clientHealthData = '/client/health-data';
+  static const clientHealthDataName = 'client-health-data';
+
   static const clientRecordWeight = '/client/record-weight';
   static const clientRecordWeightName = 'client-record-weight';
 

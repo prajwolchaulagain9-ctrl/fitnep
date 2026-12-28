@@ -21,6 +21,7 @@ import '../../shared/role_home.dart';
 import '../widgets/client_bmi_check_in_card.dart';
 import '../widgets/client_bottom_navigation.dart';
 import '../widgets/client_engagement_sections.dart';
+import '../widgets/client_health_data_section.dart';
 import '../widgets/client_health_overview.dart';
 import '../widgets/client_quick_access.dart';
 
@@ -100,6 +101,8 @@ class ClientHomePage extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         ClientHealthOverview(clientId: clientId),
+        const SizedBox(height: AppSpacing.section),
+        const ClientHealthDataSection(),
         ClientEngagementSections(clientId: clientId),
         ClientBmiCheckInCard(clientId: clientId, dueOnly: true),
         ClientOnboardingProgressCard(
