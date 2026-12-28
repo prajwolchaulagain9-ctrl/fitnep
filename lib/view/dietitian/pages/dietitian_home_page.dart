@@ -139,9 +139,10 @@ class _DietitianHomePageState extends ConsumerState<DietitianHomePage> {
     final concerns = requests.hasError ? null : requests.value;
     final concernsLoading = requests.isLoading && concerns == null;
     // Present only while the agenda shows its data.
+    final now = ref.watch(dietitianDashboardClockProvider)();
     final today = agenda.whenOrNull(
       data: (items) =>
-          summarizeDietitianAgenda(items, DateTime.now()).todayScheduled.length,
+          summarizeDietitianAgenda(items, now).todayScheduled.length,
     );
     final mine = followUps.hasError
         ? null

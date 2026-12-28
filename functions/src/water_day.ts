@@ -19,8 +19,11 @@ export type WaterDay = {
   stored_count: number;
 };
 
+export const waterClientRef = (db: Firestore, clientId: string) =>
+  db.doc(`client_water_intake/${clientId}`);
+
 export const waterDayRef = (db: Firestore, clientId: string, date: string) =>
-  db.doc(`client_water_intake/${clientId}/days/${date}`);
+  waterClientRef(db, clientId).collection("days").doc(date);
 
 /**
  * One day's water, added up from its entries and never from a stored counter.

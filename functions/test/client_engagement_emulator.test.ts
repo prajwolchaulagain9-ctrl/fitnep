@@ -84,9 +84,10 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     today = nepalCalendarDate(Date.now());
   }
   /** Runs one step at another time of the backend's clock. */
-  async function at<T>(context: TestContext, instant: number, run: () => Promise<T>): Promise<T> {
-    const clock = context.mock.method(Date, "now", () => instant);
-    try { return await run(); } finally { clock.mock.restore(); }
+  async function at<T>(instant: number, run: () => Promise<T>): Promise<T> {
+    const previous = Date.now;
+    Date.now = () => instant;
+    try { return await run(); } finally { Date.now = previous; }
   }
 
   const water = (amount_ml: number, id: string, uid = "client", clientId = "client") => request(api)
@@ -153,14 +154,38 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     assert.equal((await tracker()).total_ml, 1010);
 
     // A lost answer retried just after midnight is still the same entry.
-    const late = await at(context, nepal(0, "23:59:59.900"), () => water(500, "late").expect(201));
+    const late = await at(nepal(0, "23:59:59.900"), () => water(500, "late").expect(201));
     assert.equal(late.body.data.entry.date, today);
-    const retried = await at(context, nepal(1, "00:00:01"), () => water(500, "late").expect(200));
+    const retried = await at(nepal(1, "00:00:01"), () => water(500, "late").expect(200));
     assert.deepEqual([retried.body.data.already_recorded, retried.body.data.date, retried.body.data.total_ml],
       [true, dateAt(1), 0]);
     assert.equal((await entries(dateAt(1))).size, 0);
-    const next = await at(context, nepal(1, "00:00:02"), () => water(250, "next-day").expect(201));
+    const next = await at(nepal(1, "00:00:02"), () => water(250, "next-day").expect(201));
     assert.equal(next.body.data.entry.date, dateAt(1));
+  });
+
+  it("replays a voided request after several Nepal days, including one saved before request indexing", async context => {
+    tenDaysAgo(context);
+    const first = (await water(250, "before-index").expect(201)).body.data.entry;
+    const dayRef = db.doc(`client_water_intake/client/days/${today}`);
+    await db.doc(`client_water_intake/client/requests/${first.id}`).delete();
+    await dayRef.update({ target_source: "default" });
+    const second = (await water(500, "after-index").expect(201)).body.data.entry;
+    await undo(second.id).expect(200);
+    await undo(first.id).expect(200);
+
+    await at(nepal(4, "12:00:00"), async () => {
+      for (const [label, entry] of [["before-index", first], ["after-index", second]]) {
+        const response = await water(entry.amount_ml, label).expect(200);
+        assert.deepEqual(response.body.data, {
+          already_recorded: true, undone: true, entry,
+          date: dateAt(4), total_ml: 0, target_ml: 2000, target_source: "default", latest_entry_id: null,
+        });
+        assert.equal((await water(entry.amount_ml + 1, label).expect(409)).body.code, "request-conflict");
+      }
+    });
+    assert.equal((await entries(dateAt(4))).size, 0);
+    assert.equal((await db.doc(`client_water_intake/client/requests/${first.id}`).get()).get("date"), today);
   });
 
   it("undoes only today's latest entry, once, and keeps it in the history", async context => {
@@ -183,7 +208,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     await request(api).post("/clients/client/water-intake/undo").set(bearer("client"))
       .send({ entry_id: first, amount_ml: 5 }).expect(400);
     // Yesterday's entry cannot be undone after midnight.
-    await at(context, nepal(1, "00:00:01"), () => undo(first).expect(404));
+    await at(nepal(1, "00:00:01"), () => undo(first).expect(404));
     await undo(first).expect(200);
     assert.equal((await tracker()).total_ml, 0);
     const audits = await db.collection("audit_events").where("action", "==", "water_intake.undone").get();
@@ -192,19 +217,20 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
   });
 
   it("compares with yesterday at the same Nepal time and returns the last seven days", async context => {
+    tenDaysAgo(context);
     const seed = [["08:00", 250], ["10:30", 330], ["10:31", 500], ["21:00", 1000]] as const;
     for (const [time, amount] of seed) {
-      await at(context, nepal(-1, `${time}:00`), () => water(amount, `y-${time.replace(":", "")}`).expect(201));
+      await at(nepal(-1, `${time}:00`), () => water(amount, `y-${time.replace(":", "")}`).expect(201));
     }
-    await at(context, nepal(-3, "12:00:00"), () => water(1500, "three-days").expect(201));
-    await at(context, nepal(-7, "12:00:00"), () => water(900, "too-old").expect(201));
-    const day = await at(context, nepal(0, "10:30:00"), async () => { await water(400, "today").expect(201); return tracker(); });
+    await at(nepal(-3, "12:00:00"), () => water(1500, "three-days").expect(201));
+    await at(nepal(-7, "12:00:00"), () => water(900, "too-old").expect(201));
+    const day = await at(nepal(0, "10:30:00"), async () => { await water(400, "today").expect(201); return tracker(); });
     assert.deepEqual(day.yesterday, { date: dateAt(-1), total_by_now_ml: 580 });
     assert.deepEqual(day.week.map((entry: { date: string; total_ml: number }) => [entry.date, entry.total_ml]), [
       [dateAt(-6), 0], [dateAt(-5), 0], [dateAt(-4), 0], [dateAt(-3), 1500], [dateAt(-2), 0], [dateAt(-1), 2080],
       [today, 400]]);
     // Just after midnight nothing of yesterday counts yet.
-    const early = await at(context, nepal(0, "00:05:00"), tracker);
+    const early = await at(nepal(0, "00:05:00"), tracker);
     assert.equal(early.yesterday.total_by_now_ml, 0);
     const response = await request(api).get("/clients/client/water-intake").set(bearer("client")).expect(200);
     assert.equal(response.headers["cache-control"], "no-store");
@@ -241,7 +267,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     const now = await tracker();
     assert.deepEqual([now.target_ml, now.target_source, now.next_target.target_ml], [2000, "default", 2800]);
     await water(1000, "before").expect(201);
-    const tomorrow = await at(context, nepal(1, "09:00:00"), async () => {
+    const tomorrow = await at(nepal(1, "09:00:00"), async () => {
       await water(500, "after").expect(201); return tracker();
     });
     assert.deepEqual([tomorrow.target_ml, tomorrow.target_source, tomorrow.next_target], [2800, "dietitian", null]);
@@ -265,7 +291,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
   });
 
   it("keeps water, goals and badges to their own client", async () => {
-    await water(250, "own").expect(201);
+    const saved = await water(250, "own").expect(201);
     for (const uid of ["other-client", "staff", "dietitian", "ceo"]) {
       await request(api).get("/clients/client/water-intake").set(bearer(uid)).expect(403);
       await request(api).get("/clients/client/engagement").set(bearer(uid)).expect(403);
@@ -276,7 +302,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     const base = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/`;
     for (const path of ["client_engagement/client", "client_engagement/client/badges/hydration_hero",
       `client_engagement/client/days/${today}`, "client_water_targets/client", "client_water_targets/client/history/1",
-      `client_water_intake/client/days/${today}`]) {
+      `client_water_intake/client/days/${today}`, `client_water_intake/client/requests/${saved.body.data.entry.id}`]) {
       for (const uid of ["client", "dietitian", "staff", "ceo"]) {
         assert.equal((await fetch(base + path, { headers: bearer(uid) })).status, 403, `${uid} read ${path}`);
         assert.equal((await fetch(base + path, { method: "PATCH",
@@ -288,6 +314,27 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     await db.doc("privacy_acceptances/client").delete();
     await water(250, "no-privacy").expect(403);
     assert.equal((await entries()).size, 1);
+  });
+
+  it("returns the historical target after later changes, even for days without entries", async context => {
+    tenDaysAgo(context);
+    await target(2400, 0).expect(200);
+    await target(2600, 1).expect(200);
+    await at(nepal(1, "12:00:00"), () => water(250, "historical-target").expect(201));
+    await at(nepal(2, "12:00:00"), () => target(2800, 2).expect(200));
+    await at(nepal(3, "12:00:00"), () => target(3000, 3).expect(200));
+
+    await at(nepal(4, "12:00:00"), async () => {
+      const week = (await tracker()).week;
+      assert.equal(week.find((day: { date: string }) => day.date === dateAt(1)).target_ml, 2600);
+      for (const [date, total, amount, source] of [
+        [today, 0, 2000, "default"], [dateAt(1), 250, 2600, "dietitian"], [dateAt(2), 0, 2600, "dietitian"],
+      ]) {
+        const { body: { data } } = await request(api).get("/clients/client/water-intake")
+          .query({ date }).set(bearer("client")).expect(200);
+        assert.deepEqual([data.date, data.total_ml, data.target_ml, data.target_source], [date, total, amount, source]);
+      }
+    });
   });
 
   it("counts every recorded meal, skipped ones too, and leaves an unassigned workout out", async () => {
@@ -348,11 +395,11 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     assert.equal(larger.streak.current_days, 1);
   });
 
-  it("keeps meal tracking after the membership expires and past days when plans are hidden", async context => {
+  it("keeps meal tracking after the membership expires and past days when plans are hidden", async () => {
     await seedOnboarding(nepal(-6, "08:00:00"));
     await publish(1, nepal(-5, "08:00:00"), ["Breakfast", "Dinner"]);
     // Yesterday: water but only one of two meals, so the day was missed.
-    await at(context, nepal(-1, "20:00:00"), async () => {
+    await at(nepal(-1, "20:00:00"), async () => {
       await meal(0, 1, "followed", dateAt(-1)).expect(200);
       await water(500, "yesterday").expect(201);
     });
@@ -375,7 +422,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     tenDaysAgo(context);
     for (let day = -6; day < 0; day++) {
       // Alternate the first and last minute of the day.
-      await at(context, nepal(day, day % 2 ? "00:00:30" : "23:59:30"), () => water(250, `day${day}`).expect(201));
+      await at(nepal(day, day % 2 ? "00:00:30" : "23:59:30"), () => water(250, `day${day}`).expect(201));
     }
     const morning = await engagement();
     assert.equal(morning.streak.current_days, 6);
@@ -392,15 +439,15 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     await water(250, "seventh-again").expect(201);
     assert.equal((await badge("consistency_star")).earned, true);
     // Kept for good after the day ends, also when the streak breaks.
-    const later = await at(context, nepal(5, "09:00:00"), engagement);
+    const later = await at(nepal(5, "09:00:00"), engagement);
     assert.equal(later.streak.current_days, 0);
     assert.equal(later.badges.find((entry: { id: string }) => entry.id === "consistency_star").earned_on, today);
   });
 
-  it("awards Comeback Champion only after at least three missed days", async context => {
-    await at(context, nepal(-7, "12:00:00"), () => water(250, "start").expect(201));
+  it("awards Comeback Champion only after at least three missed days", async () => {
+    await at(nepal(-7, "12:00:00"), () => water(250, "start").expect(201));
     // Two missed days.
-    await at(context, nepal(-4, "12:00:00"), () => water(250, "early").expect(201));
+    await at(nepal(-4, "12:00:00"), () => water(250, "early").expect(201));
     assert.equal((await badge("comeback_champion")).earned, false);
     // Three missed days: -3, -2 and -1.
     await water(250, "comeback").expect(201);
@@ -429,8 +476,8 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     assert.equal((await db.doc("client_engagement/client/badges/hydration_hero").get()).get("status"), "reversed");
   });
 
-  it("takes Comeback Champion back on a same-day undo, restores the last tracked date and can earn it again", async context => {
-    await at(context, nepal(-4, "12:00:00"), () => water(250, "start").expect(201));
+  it("takes Comeback Champion back on a same-day undo, restores the last tracked date and can earn it again", async () => {
+    await at(nepal(-4, "12:00:00"), () => water(250, "start").expect(201));
     const head = async () => (await db.doc("client_engagement/client").get()).get("last_tracked_date");
     const stored = async () => (await db.doc("client_engagement/client/badges/comeback_champion").get()).data()!;
     const entry = (await water(250, "comeback").expect(201)).body.data.entry.id;
@@ -481,7 +528,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     await publish(2, Date.now() - 500, ["Breakfast", "Dinner", "Snack"]);
     assert.deepEqual(await badge("meal_champion"), earned);
     // Completing another day neither moves the date nor adds a second record.
-    const next = await at(context, nepal(1, "20:00:00"), async () => {
+    const next = await at(nepal(1, "20:00:00"), async () => {
       for (const index of [0, 1, 2]) await meal(index, 2, "followed", dateAt(1)).expect(200);
       return engagement();
     });

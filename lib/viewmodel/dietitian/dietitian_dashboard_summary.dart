@@ -1,5 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../model/consultations/consultation.dart';
 import '../../model/shared/nepal_time.dart';
+
+final dietitianDashboardClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
 
 /// Consultation counts for the dietitian home screen, worked out from the
 /// agenda the app already loads. Nothing here reads client health records.
