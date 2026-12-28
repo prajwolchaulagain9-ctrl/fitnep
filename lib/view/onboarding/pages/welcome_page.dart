@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../routes/app_routes.dart';
-import '../../../widgets/fitnep_wordmark.dart';
+import '../../../constants/app_assets.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 
 class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
@@ -49,11 +51,13 @@ class _WelcomePageState extends State<WelcomePage> {
   }
 
   void _showPage(int page) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pages.jumpToPage(page);
+      return;
+    }
     _pages.animateToPage(
       page,
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : AppMotion.medium,
+      duration: AppMotion.medium,
       curve: Curves.easeOutCubic,
     );
   }
@@ -61,237 +65,506 @@ class _WelcomePageState extends State<WelcomePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final lastPage = _page == _slides.length - 1;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: AppLayout.formWidth),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 16, 0),
-                  child: Row(
-                    children: [
-                      const FitNepWordmark(width: 38, animate: true),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          'FitNep',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: theme.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = math.min(constraints.maxWidth, AppLayout.formWidth);
+              return SingleChildScrollView(
+                child: Center(
+                  child: SizedBox(
+                    width: width,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
                       ),
-                      if (!lastPage)
-                        TextButton(
-                          key: const Key('welcome_skip_button'),
-                          onPressed: () => context.pushNamed(AppRoutes.signup),
-                          child: const Text('Skip'),
-                        ),
-                      const ThemeModeButton(),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: PageView.builder(
-                    key: const Key('welcome_carousel'),
-                    controller: _pages,
-                    itemCount: _slides.length,
-                    onPageChanged: (page) => setState(() => _page = page),
-                    itemBuilder: (context, index) {
-                      final slide = _slides[index];
-                      return LayoutBuilder(
-                        builder: (context, constraints) {
-                          const horizontalPadding = 24.0;
-                          const verticalPadding = 16.0;
-                          final contentWidth = math.max(
-                            0.0,
-                            constraints.maxWidth - 2 * horizontalPadding,
-                          );
-                          final iconSize = math.min(
-                            contentWidth,
-                            (constraints.maxHeight * 0.28).clamp(64.0, 128.0),
-                          );
-                          return SingleChildScrollView(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: horizontalPadding,
-                              vertical: verticalPadding,
-                            ),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: math.max(
-                                  0.0,
-                                  constraints.maxHeight - 2 * verticalPadding,
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Personal nutrition support',
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.labelLarge?.copyWith(
-                                      color: colors.primary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Here’s how it works',
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  ExcludeSemantics(
-                                    child: Center(
-                                      child: SizedBox.square(
-                                        dimension: iconSize,
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            gradient: fitHeroGradient(
-                                              context,
-                                              begin: Alignment.topLeft,
-                                              end: Alignment.bottomRight,
-                                            ),
-                                            border: Border.all(
-                                              color: colors.outlineVariant,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            slide.icon,
-                                            size: iconSize * 0.5,
-                                            color: colors.primary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                  Semantics(
-                                    header: true,
-                                    child: Text(
-                                      slide.title,
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.headlineMedium,
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.md),
-                                  Text(
-                                    slide.description,
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.bodyLarge?.copyWith(
-                                      color: colors.onSurfaceVariant,
-                                      height: 1.6,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Semantics(
-                        label: 'Welcome page ${_page + 1} of ${_slides.length}',
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(
-                            _slides.length,
-                            (index) => Semantics(
-                              button: true,
-                              selected: index == _page,
-                              label: 'Page ${index + 1}',
-                              child: InkWell(
-                                borderRadius: AppRadius.hero,
-                                onTap: () => _showPage(index),
-                                child: SizedBox(
-                                  width: AppSizes.tapTarget,
-                                  height: AppSizes.tapTarget,
-                                  child: Center(
-                                    child: AnimatedContainer(
-                                      duration:
-                                          MediaQuery.disableAnimationsOf(
-                                            context,
-                                          )
-                                          ? Duration.zero
-                                          : AppMotion.fast,
-                                      width: index == _page ? 24 : 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(
-                                        color: index == _page
-                                            ? colors.primary
-                                            : colors.outlineVariant,
-                                        borderRadius: AppRadius.bar,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        key: const Key('welcome_next_button'),
-                        onPressed: () => lastPage
-                            ? context.pushNamed(AppRoutes.signup)
-                            : _showPage(_page + 1),
-                        label: Text(lastPage ? 'Get started' : 'Next'),
-                        icon: const Icon(Icons.arrow_forward_rounded),
-                        iconAlignment: IconAlignment.end,
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Already have an account?',
-                            style: theme.textTheme.bodySmall,
+                          _navigation(context, lastPage),
+                          Column(
+                            children: [
+                              _carousel(context, width),
+                              _actions(context, lastPage),
+                            ],
                           ),
-                          TextButton(
-                            key: const Key('welcome_login_button'),
-                            onPressed: () => context.pushNamed(AppRoutes.login),
-                            child: const Text('Log in'),
-                          ),
-                          TextButton(
-                            onPressed: () => context.pushNamed(AppRoutes.about),
-                            child: const Text('Learn about FitNep'),
-                          ),
-                          TextButton(
-                            key: const Key('welcome_dietitians_button'),
-                            onPressed: () =>
-                                context.pushNamed(AppRoutes.dietitians),
-                            child: const Text('Our dietitians'),
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              AppSpacing.xxl,
+                              AppSpacing.xxs,
+                              AppSpacing.xxl,
+                              AppSpacing.md,
+                            ),
+                            child: _WelcomeFooter(),
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _navigation(BuildContext context, bool lastPage) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xxl,
+        AppSpacing.sm,
+        AppSpacing.lg,
+        AppSpacing.lg,
+      ),
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        overflowSpacing: AppSpacing.xxs,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: AppSpacing.sm,
+            children: [
+              // The Login asset includes older lettering below the emblem.
+              ExcludeSemantics(
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: .62,
+                    widthFactor: .55,
+                    child: Image.asset(
+                      AppAssets.transparentWordmark,
+                      width: 54,
+                      color: colors.primary,
+                      colorBlendMode: BlendMode.srcIn,
+                    ),
+                  ),
+                ),
+              ),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('FitNep', style: theme.textTheme.titleLarge),
+                    Text(
+                      FitNepWordmark.tagline,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Visibility(
+                visible: !lastPage,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: TextButton(
+                  key: const Key('welcome_skip_button'),
+                  onPressed: () => context.pushNamed(AppRoutes.signup),
+                  child: const Text('Skip'),
+                ),
+              ),
+              IconButtonTheme(
+                data: IconButtonThemeData(
+                  style: IconButton.styleFrom(foregroundColor: colors.primary),
+                ),
+                child: const ThemeModeButton(),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _carousel(BuildContext context, double width) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final compact = width < 360;
+    final iconDiameter = (width * .32).clamp(120.0, 136.0);
+    final iconGap = compact ? AppSpacing.lg : AppSpacing.xxl;
+    final titleStyle = theme.textTheme.headlineMedium!;
+    final descriptionStyle =
+        (compact ? theme.textTheme.bodyMedium! : theme.textTheme.bodyLarge!)
+            .copyWith(color: colors.onSurfaceVariant);
+
+    // Give every slide room for its copy at the current text scale without
+    // changing the footer position as pages move horizontally.
+    final textWidth = math.max(0.0, width - 2 * AppSpacing.xxl);
+    final copyHeight = _slides
+        .map((slide) {
+          return _textHeight(context, slide.title, titleStyle, textWidth) +
+              AppSpacing.sm +
+              _textHeight(
+                context,
+                slide.description,
+                descriptionStyle,
+                textWidth,
+              );
+        })
+        .reduce(math.max);
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+          child: Column(
+            spacing: AppSpacing.xxs,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  'Personal nutrition support',
+                  textAlign: TextAlign.center,
+                  style: compact ? theme.textTheme.titleLarge : titleStyle,
+                ),
+              ),
+              Text(
+                'Here’s how it works',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: compact ? AppSpacing.md : AppSpacing.xl),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: -AppSpacing.xxxl,
+              height: width * 1280 / 2048,
+              child: const _WelcomeMountains(),
+            ),
+            SizedBox(
+              height: iconDiameter + iconGap + copyHeight,
+              child: PageView.builder(
+                key: const Key('welcome_carousel'),
+                controller: _pages,
+                itemCount: _slides.length,
+                onPageChanged: (page) => setState(() => _page = page),
+                itemBuilder: (context, index) {
+                  final slide = _slides[index];
+                  return _WelcomeSlide(
+                    icon: slide.icon,
+                    iconDiameter: iconDiameter,
+                    iconGap: iconGap,
+                    copy: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: AppSpacing.sm,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            slide.title,
+                            textAlign: TextAlign.center,
+                            style: titleStyle,
+                          ),
+                        ),
+                        Text(
+                          slide.description,
+                          textAlign: TextAlign.center,
+                          style: descriptionStyle,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  double _textHeight(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double width,
+  ) {
+    final defaults = DefaultTextStyle.of(context);
+    final paragraphStyle = defaults.style.merge(style);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: MediaQuery.boldTextOf(context)
+            ? paragraphStyle.merge(const TextStyle(fontWeight: FontWeight.bold))
+            : paragraphStyle,
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      textHeightBehavior:
+          defaults.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+    )..layout(maxWidth: width);
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
+
+  Widget _actions(BuildContext context, bool lastPage) {
+    final colors = Theme.of(context).colorScheme;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : AppMotion.fast;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xxl,
+        AppSpacing.xxs,
+        AppSpacing.xxl,
+        AppSpacing.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            label: 'Welcome page ${_page + 1} of ${_slides.length}',
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                _slides.length,
+                (index) => Semantics(
+                  button: true,
+                  selected: index == _page,
+                  label: 'Page ${index + 1}',
+                  child: InkWell(
+                    borderRadius: AppRadius.hero,
+                    onTap: () => _showPage(index),
+                    child: SizedBox.square(
+                      dimension: AppSizes.tapTarget,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: duration,
+                          curve: Curves.easeOutCubic,
+                          width: index == _page ? 24 : 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: index == _page
+                                ? colors.primary
+                                : Color.lerp(
+                                    colors.outline,
+                                    colors.outlineVariant,
+                                    .35,
+                                  ),
+                            borderRadius: AppRadius.bar,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          FilledButton(
+            key: const Key('welcome_next_button'),
+            onPressed: () => lastPage
+                ? context.pushNamed(AppRoutes.signup)
+                : _showPage(_page + 1),
+            child: Row(
+              children: [
+                const SizedBox(width: AppSizes.icon),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: duration,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (final child in previous)
+                          ExcludeSemantics(child: child),
+                        ?current,
+                      ],
+                    ),
+                    child: Text(
+                      lastPage ? 'Get started' : 'Next',
+                      key: ValueKey(lastPage),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_forward_rounded, size: AppSizes.icon),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WelcomeMountains extends StatelessWidget {
+  const _WelcomeMountains();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final mountains = colors.brightness == Brightness.dark
+        ? AppAssets.himalayaDark
+        : AppAssets.himalayaLight;
+    final tint = colors.onSurface.withValues(alpha: .4);
+    return IgnorePointer(
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0, .28, .55, 1],
+          colors: [Colors.transparent, tint, tint, Colors.transparent],
+        ).createShader(bounds),
+        child: AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : AppMotion.fast,
+          child: Image.asset(
+            mountains,
+            key: ValueKey(mountains),
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeSlide extends StatelessWidget {
+  const _WelcomeSlide({
+    required this.icon,
+    required this.iconDiameter,
+    required this.iconGap,
+    required this.copy,
+  });
+
+  final IconData icon;
+  final double iconDiameter;
+  final double iconGap;
+  final Widget copy;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final badge = ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: iconDiameter,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: colors.primary.withValues(alpha: .24)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xxs),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    Color.lerp(colors.primaryContainer, colors.primary, .09)!,
+                    colors.primaryContainer,
+                  ],
+                ),
+              ),
+              child: Icon(icon, size: 58, color: colors.primary),
             ),
           ),
         ),
       ),
+    );
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : AppMotion.medium;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: duration == Duration.zero ? 1 : 0, end: 1),
+        duration: duration,
+        curve: Curves.easeOutCubic,
+        child: copy,
+        builder: (context, progress, child) => Column(
+          children: [
+            Opacity(
+              opacity: .65 + .35 * progress,
+              child: Transform.scale(scale: .93 + .07 * progress, child: badge),
+            ),
+            SizedBox(height: iconGap),
+            Opacity(opacity: .82 + .18 * progress, child: child),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WelcomeFooter extends StatelessWidget {
+  const _WelcomeFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    final linkStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+    );
+    return Column(
+      children: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Already have an account?',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            TextButton(
+              key: const Key('welcome_login_button'),
+              style: linkStyle,
+              onPressed: () => context.pushNamed(AppRoutes.login),
+              child: const Text('Log in', textAlign: TextAlign.center),
+            ),
+          ],
+        ),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            TextButton(
+              style: linkStyle,
+              onPressed: () => context.pushNamed(AppRoutes.about),
+              child: const Text(
+                'Learn about FitNep',
+                textAlign: TextAlign.center,
+              ),
+            ),
+            TextButton(
+              key: const Key('welcome_dietitians_button'),
+              style: linkStyle,
+              onPressed: () => context.pushNamed(AppRoutes.dietitians),
+              child: const Text('Our dietitians', textAlign: TextAlign.center),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

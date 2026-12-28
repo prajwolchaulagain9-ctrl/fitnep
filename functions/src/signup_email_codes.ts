@@ -15,7 +15,6 @@ const otpHashSecret = defineSecret("SIGNUP_OTP_HASH_SECRET");
 const enabled = defineBoolean("SIGNUP_EMAIL_OTP_ENABLED", { default: true });
 const senderEmail = defineString("BREVO_SENDER_EMAIL", { default: "" });
 const senderName = defineString("BREVO_SENDER_NAME", { default: "FitNep" });
-const artworkBase = defineString("AUTH_EMAIL_ASSET_BASE_URL", { default: "" });
 
 class FirestoreEmailCodeStore implements EmailCodeStore {
   async mutate<T>(uid: string, change: (record: EmailCodeRecord | undefined) => {
@@ -72,7 +71,6 @@ function createService(): SignupEmailCodeService {
     BREVO_API_KEY: brevoApiKey.value(),
     BREVO_SENDER_EMAIL: senderEmail.value(),
     BREVO_SENDER_NAME: senderName.value(),
-    AUTH_EMAIL_ASSET_BASE_URL: artworkBase.value(),
   });
   return new SignupEmailCodeService(
     new FirestoreEmailCodeStore(),

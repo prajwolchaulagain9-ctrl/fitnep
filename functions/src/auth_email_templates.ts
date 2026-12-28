@@ -11,23 +11,11 @@ const palette = {
   code: "#E9EDDF",
 };
 
-function logoSrc(value?: string): string | undefined {
-  const url = URL.parse(value?.trim() ?? "");
-  if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return;
-  if (!url.pathname.endsWith("/")) url.pathname += "/";
-  return new URL("fitnep-logo.png", url).href
-    .replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
+const welcome = "Welcome to FitNep!";
+const signoff = "FitNep Team";
 
-function layout(subject: string, heading: string, content: string, note: string, assetBaseUrl?: string): string {
+function layout(subject: string, heading: string, greeting: string, content: string, note: string): string {
   const { ivory, paper, olive, ink, muted, border } = palette;
-  const source = logoSrc(assetBaseUrl);
-  const logo = source
-    ? `<img src="${source}" width="64" height="79" alt="FitNep"
-              style="display:block;margin:0 auto;border:0;color:inherit;font:700 19px ${font};">`
-    : "FitNep";
-
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -60,13 +48,13 @@ function layout(subject: string, heading: string, content: string, note: string,
       <!--[if mso]><table role="presentation" align="center" width="580" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
       <table role="presentation" align="center" width="100%" cellspacing="0" cellpadding="0" border="0" class="card" bgcolor="${paper}"
         style="width:100%;max-width:580px;table-layout:fixed;background-color:${paper};border:1px solid ${border};border-radius:16px;">
-        <tr><td align="center" class="brand" style="padding:24px 24px 0;color:${olive};font:700 22px/30px ${font};">${logo}</td></tr>
-        <tr><td align="center" class="ink" style="padding:16px 24px 28px;color:${ink};font:16px/24px ${font};">
+        <tr><td align="center" class="ink" style="padding:36px 24px 30px;color:${ink};font:16px/24px ${font};">
           <h1 style="margin:0 0 16px;font:700 28px/34px ${font};">${heading}</h1>
+          <p style="margin:0 0 8px;font-weight:700;">${greeting}</p>
           ${content}
           <div class="muted divider" style="margin:24px 0 0;padding-top:18px;border-top:1px solid ${border};color:${muted};font:14px/21px ${font};">
             <p style="margin:0 0 12px;">${note}</p>
-            <p class="brand" style="margin:0;color:${olive};font-weight:700;">FitNep Team</p>
+            <p style="margin:0;">Thanks,<br><strong class="brand" style="color:${olive};">${signoff}</strong></p>
           </div>
         </td></tr>
       </table>
@@ -77,20 +65,18 @@ function layout(subject: string, heading: string, content: string, note: string,
 </html>`;
 }
 
-export function signupVerificationEmail(code: string, assetBaseUrl?: string) {
+export function signupVerificationEmail(code: string) {
   if (typeof code !== "string" || code.length !== 6 || /[^0-9]/.test(code)) {
     throw new Error("A six-digit verification code is required.");
   }
   const subject = "Verify your FitNep email address";
   const heading = "Verify your email address";
-  const welcome = "Welcome to FitNep!";
   const instructions = "Enter the following verification code in your FitNep app to complete your registration.";
   const expiry = `This code expires in ${SIGNUP_EMAIL_CODE_TTL_MINUTES} minutes.`;
   const security = "For your security, never share this code with anyone.";
   const note = "If you didn't request this verification code, you can safely ignore this email.";
   const { code: tint, olive, border } = palette;
-  const content = `<p style="margin:0 0 6px;font-weight:700;">${welcome}</p>
-          <p style="margin:0 0 20px;">${instructions}</p>
+  const content = `<p style="margin:0 0 22px;">${instructions}</p>
           <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0">
             <tr><td align="center" class="code" bgcolor="${tint}" style="padding:12px 18px;background-color:${tint};border:1px solid ${border};border-radius:10px;color:${olive};">
               <span id="verification-code" dir="ltr" style="display:inline-block;white-space:nowrap;font:700 38px/48px SFMono-Regular,Consolas,'Liberation Mono',monospace;letter-spacing:5px;">${code}</span>
@@ -100,16 +86,17 @@ export function signupVerificationEmail(code: string, assetBaseUrl?: string) {
           <p class="muted" style="margin:0;color:${palette.muted};font-size:14px;line-height:21px;">${security}</p>`;
   return {
     subject,
-    textContent: [heading, welcome, instructions, code, expiry, security, note, "FitNep Team"].join("\n\n"),
-    htmlContent: layout(subject, heading, content, note, assetBaseUrl),
+    textContent: [heading, welcome, instructions, code, expiry, security, note, `Thanks,\n${signoff}`].join("\n\n"),
+    htmlContent: layout(subject, heading, welcome, content, note),
   };
 }
 
 // Firebase replaces the action placeholder with its existing link at send time.
-export function firebaseAuthEmail(action: "verify" | "reset", assetBaseUrl?: string) {
+export function firebaseAuthEmail(action: "verify" | "reset") {
   const verify = action === "verify";
   const subject = verify ? "Verify your FitNep email address" : "Reset your FitNep password";
   const heading = verify ? "Verify your email address" : "Reset your password";
+  const greeting = verify ? welcome : "Hi there,";
   const instructions = verify
     ? "Open the verification link to confirm your email address. Then return to the FitNep app to finish registration."
     : "Open the reset link to choose a new password for your FitNep account. You can also copy the link into FitNep.";
@@ -125,7 +112,7 @@ export function firebaseAuthEmail(action: "verify" | "reset", assetBaseUrl?: str
           </table>`;
   return {
     subject,
-    textContent: [heading, instructions, `${label}: %LINK%`, note, "FitNep Team"].join("\n\n"),
-    htmlContent: layout(subject, heading, content, note, assetBaseUrl),
+    textContent: [heading, greeting, instructions, `${label}\n%LINK%`, note, `Thanks,\n${signoff}`].join("\n\n"),
+    htmlContent: layout(subject, heading, greeting, content, note),
   };
 }

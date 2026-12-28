@@ -30,7 +30,7 @@ it("Brevo requires provider acceptance and preserves safe configuration errors",
     .send("recipient@fitnep.test", "OTP", "123456"));
 });
 
-it("the signup mail submits matching HTML and plain text to Brevo without losing leading zeroes", async () => {
+it("the signup mail submits image-free HTML and plain text to Brevo without losing leading zeroes", async () => {
   const mailer = new BrevoMailer({
     BREVO_API_KEY: "synthetic-key",
     BREVO_SENDER_EMAIL: "sender@fitnep.test",
@@ -43,40 +43,39 @@ it("the signup mail submits matching HTML and plain text to Brevo without losing
     assert.match(body.textContent, /\n\n042731\n\n/);
     assert.match(body.htmlContent, /<span id="verification-code"[^>]*>042731<\/span>/);
     for (const content of [body.htmlContent, body.textContent]) {
+      assert(content.includes("Welcome to FitNep!"));
+      assert(content.includes("Thanks,"));
+      assert(content.includes("FitNep Team"));
       assert(content.includes(`This code expires in ${SIGNUP_EMAIL_CODE_TTL_MINUTES} minutes.`));
       assert(!content.includes("recipient@fitnep.test"));
       assert(!content.includes("synthetic-key"));
     }
-    assert.match(body.htmlContent, /src="https:\/\/assets\.fitnep\.test\/brand&amp;email\/fitnep-logo\.png"[^>]* alt="FitNep"/);
-    assert.equal((body.htmlContent.match(/<img\b/g) ?? []).length, 1);
-    assert.doesNotMatch(body.htmlContent, /<script|<link|\/lib\/view\/assets|user-select\s*:\s*none/i);
+    assert.doesNotMatch(body.htmlContent, /<(?:img|svg|script|link)\b|url\(|user-select\s*:\s*none/i);
     assert.equal(body.templateId, undefined);
     return new Response('{"messageId":"accepted-otp"}', { status: 201 });
   });
   assert.equal(await mailer.sendSignupVerification("recipient@fitnep.test", "042731"), "accepted-otp");
 });
 
-it("signup HTML rejects malformed codes and omits absent or unsafe artwork configuration", () => {
+it("signup HTML rejects malformed codes", () => {
   for (const code of ["12345", "123456\n", "<img>x", "12345 ", "１２３４５６"]) {
     assert.throws(() => signupVerificationEmail(code), { message: "A six-digit verification code is required." });
-  }
-  for (const base of [undefined, "file:///tmp/assets", "http://assets.fitnep.test",
-    "https://user:password@assets.fitnep.test/", "https://assets.fitnep.test/?recipient=someone"]) {
-    const { htmlContent } = signupVerificationEmail("042731", base);
-    assert.doesNotMatch(htmlContent, /<img\b/);
-    assert.match(htmlContent, />FitNep<\/td>/);
-    assert.match(htmlContent, />042731<\/span>/);
   }
 });
 
 it("Firebase HTML and plain-text drafts preserve exactly one provider action link", () => {
-  for (const [action, label] of [["verify", "Verify email address"], ["reset", "Reset password"]] as const) {
+  for (const [action, label, greeting] of [
+    ["verify", "Verify email address", "Welcome to FitNep!"],
+    ["reset", "Reset password", "Hi there,"],
+  ] as const) {
     const email = firebaseAuthEmail(action);
     assert.match(email.htmlContent, /href="%LINK%"/);
     assert.equal((email.htmlContent.match(/%LINK%/g) ?? []).length, 1);
     assert(email.htmlContent.includes(`>${label}</a>`));
-    assert(email.textContent.includes(`${label}: %LINK%`));
-    assert.doesNotMatch(email.htmlContent, /verification-code|<img\b|<script|<link/i);
+    assert(email.textContent.includes(`${label}\n%LINK%`));
+    assert(email.htmlContent.includes(greeting));
+    assert(email.textContent.includes(greeting));
+    assert.doesNotMatch(email.htmlContent, /verification-code|<(?:img|svg|script|link)\b|url\(/i);
   }
 });
 

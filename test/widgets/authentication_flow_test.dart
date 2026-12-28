@@ -200,7 +200,9 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tester.tap(find.byKey(const Key('welcome_login_button')));
+      final welcomeLogin = find.byKey(const Key('welcome_login_button'));
+      await tester.ensureVisible(welcomeLogin);
+      await tester.tap(welcomeLogin);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).at(0),
@@ -263,7 +265,9 @@ void main() {
         ..signInError = FirebaseAuthException(code: 'invalid-credential');
       await _open(tester, auth, MemorySessionPreferenceStore());
 
-      await tester.tap(find.byKey(const Key('welcome_login_button')));
+      final welcomeLogin = find.byKey(const Key('welcome_login_button'));
+      await tester.ensureVisible(welcomeLogin);
+      await tester.tap(welcomeLogin);
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(TextFormField).at(0),

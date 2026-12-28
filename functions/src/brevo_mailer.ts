@@ -14,7 +14,7 @@ export class BrevoMailer {
   }
 
   sendSignupVerification(email: string, code: string): Promise<string> {
-    const { subject, textContent, htmlContent } = signupVerificationEmail(code, this.environment.AUTH_EMAIL_ASSET_BASE_URL);
+    const { subject, textContent, htmlContent } = signupVerificationEmail(code);
     return this.send(email, subject, textContent, htmlContent);
   }
 
