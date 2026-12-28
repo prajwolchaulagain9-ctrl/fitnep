@@ -125,6 +125,7 @@ class ClientHealthDataSection extends ConsumerWidget {
         HealthConnectStatus.granted => Icons.check_circle_rounded,
         HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
         HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+        HealthConnectStatus.denied => Icons.block_rounded,
         HealthConnectStatus.error => Icons.error_outline_rounded,
         _ => Icons.cloud_off_outlined,
       };
@@ -133,6 +134,7 @@ class ClientHealthDataSection extends ConsumerWidget {
         HealthConnectStatus.granted => FitTone.success,
         HealthConnectStatus.unavailable => FitTone.danger,
         HealthConnectStatus.partiallyGranted => FitTone.warning,
+        HealthConnectStatus.denied => FitTone.warning,
         HealthConnectStatus.error => FitTone.danger,
         _ => FitTone.danger,
       };
@@ -144,6 +146,8 @@ class ClientHealthDataSection extends ConsumerWidget {
             'Health Connect is not available on this device.',
         HealthConnectStatus.partiallyGranted =>
             'Some permissions granted. Steps and activity may be incomplete.',
+        HealthConnectStatus.denied =>
+            'Permission was denied. Steps and activity data will not be read.',
         HealthConnectStatus.error => 'Could not check connection status.',
         _ =>
             'Connect your phone to track steps and activity alongside your meals and water.',

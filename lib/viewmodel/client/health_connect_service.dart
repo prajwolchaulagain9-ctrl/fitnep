@@ -17,6 +17,9 @@ enum HealthConnectStatus {
 
   /// The permission request failed for an unexpected reason.
   error,
+
+  /// The client denied all requested permissions.
+  denied,
 }
 
 /// Dedicated service for Android Health Connect integration.
@@ -88,7 +91,7 @@ class HealthConnectService {
         case 'granted':
           return HealthConnectStatus.granted;
         case 'denied':
-          return HealthConnectStatus.partiallyGranted;
+          return HealthConnectStatus.denied;
         default:
           return HealthConnectStatus.notRequested;
       }

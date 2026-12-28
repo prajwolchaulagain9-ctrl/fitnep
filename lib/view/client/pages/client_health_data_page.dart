@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../model/client/health_data_record.dart';
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
 
 /// Connect the client's phone to FitNep so steps and activity minutes are
 /// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
@@ -130,6 +132,7 @@ class ClientHealthDataPage extends ConsumerWidget {
         HealthConnectStatus.granted => Icons.check_circle_rounded,
         HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
         HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+        HealthConnectStatus.denied => Icons.block_rounded,
         HealthConnectStatus.error => Icons.error_outline_rounded,
         _ => Icons.cloud_off_outlined,
       };
@@ -138,6 +141,7 @@ class ClientHealthDataPage extends ConsumerWidget {
         HealthConnectStatus.granted => FitTone.success,
         HealthConnectStatus.unavailable => FitTone.danger,
         HealthConnectStatus.partiallyGranted => FitTone.warning,
+        HealthConnectStatus.denied => FitTone.warning,
         HealthConnectStatus.error => FitTone.danger,
         _ => FitTone.danger,
       };
@@ -146,6 +150,7 @@ class ClientHealthDataPage extends ConsumerWidget {
         HealthConnectStatus.granted => 'Connected',
         HealthConnectStatus.unavailable => 'Health Connect Unavailable',
         HealthConnectStatus.partiallyGranted => 'Partially Connected',
+        HealthConnectStatus.denied => 'Permission Denied',
         HealthConnectStatus.error => 'Connection Error',
         _ => 'Not Connected',
       };
@@ -157,6 +162,9 @@ class ClientHealthDataPage extends ConsumerWidget {
             'Health Connect is not available on this device.',
         HealthConnectStatus.partiallyGranted =>
             'Some permissions were granted. Steps and activity data may be incomplete.',
+        HealthConnectStatus.denied =>
+            'Permission was denied. FitNep will not read your activity data. '
+            'You can try again or revoke through Android Health Connect settings.',
         HealthConnectStatus.error =>
             'Could not check Health Connect status. Try again.',
         _ =>
@@ -222,33 +230,10 @@ class ClientHealthDataPage extends ConsumerWidget {
   }
 
   Future<void> _connect(WidgetRef ref, BuildContext context) async {
-    final notifier = ref.read(clientHealthDataConnectedProvider.notifier);
-    final status = await notifier.connect();
-    if (!context.mounted) return;
-    switch (status) {
-      case HealthConnectStatus.granted:
-        ScaffoldMessenger.of(context).showMessage(
-          'Health data connected. Steps and activity minutes will appear here.',
-          tone: FitTone.success,
-        );
-      case HealthConnectStatus.unavailable:
-        ScaffoldMessenger.of(context).showMessage(
-          'Health Connect is not available on this device.',
-          tone: FitTone.danger,
-        );
-      case HealthConnectStatus.partiallyGranted:
-        ScaffoldMessenger.of(context).showMessage(
-          'Some permissions were granted. You can try again to grant all.',
-          tone: FitTone.warning,
-        );
-      case HealthConnectStatus.error:
-        ScaffoldMessenger.of(context).showMessage(
-          'Could not complete the connection. Try again.',
-          tone: FitTone.danger,
-        );
-      case HealthConnectStatus.notRequested:
-        break;
-    }
+    // Navigate to the permission explanation screen first. The Continue
+    // button there opens the permission request screen, which calls
+    // notifier.connect() to trigger the actual system permission request.
+    context.push(AppRoutes.clientHealthPermissionExplanation);
   }
 }
 

@@ -54,6 +54,12 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
           hasError: true,
           error: 'Some permissions were not granted.',
         );
+      case HealthConnectStatus.denied:
+        return const HealthDataResult(
+          records: [],
+          hasError: true,
+          error: 'Health data permission was denied.',
+        );
       case HealthConnectStatus.notRequested:
         return const HealthDataResult(
           records: [],

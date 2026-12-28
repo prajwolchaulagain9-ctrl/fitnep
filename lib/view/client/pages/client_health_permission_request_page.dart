@@ -95,6 +95,13 @@ class ClientHealthPermissionRequestPage extends ConsumerWidget {
           tone: FitTone.warning,
         );
         context.pop();
+      case HealthConnectStatus.denied:
+        ScaffoldMessenger.of(context).showMessage(
+          'Permission was denied. FitNep will not read your activity data. '
+          'You can try again from the Health Data screen.',
+          tone: FitTone.warning,
+        );
+        context.pop();
       case HealthConnectStatus.error:
         ScaffoldMessenger.of(context).showMessage(
           'Could not complete the connection. Check your connection and try again.',
