@@ -13,7 +13,8 @@ class ClientHealthDataSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final connected = ref.watch(clientHealthDataConnectedProvider);
+    final status = ref.watch(clientHealthDataConnectedProvider);
+    final connected = status == HealthConnectStatus.granted;
     final theme = Theme.of(context);
 
     return FitCard(
@@ -23,10 +24,8 @@ class ClientHealthDataSection extends ConsumerWidget {
           Row(
             children: [
               IconBadge(
-                icon: connected
-                    ? Icons.check_circle_rounded
-                    : Icons.cloud_off_outlined,
-                tone: connected ? FitTone.success : FitTone.danger,
+                icon: _statusIcon(status),
+                tone: _statusTone(status),
                 size: AppSizes.badgeSmall,
               ),
               const SizedBox(width: AppSpacing.md),
@@ -42,8 +41,7 @@ class ClientHealthDataSection extends ConsumerWidget {
                     Text(
                       connected
                           ? 'Your phone shares steps and activity with FitNep.'
-                          : 'Connect your phone to track steps and activity '
-                              'alongside your meals and water.',
+                          : _sectionMessage(status),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -66,4 +64,32 @@ class ClientHealthDataSection extends ConsumerWidget {
       ),
     );
   }
+
+  IconData _statusIcon(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => Icons.check_circle_rounded,
+        HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
+        HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+        HealthConnectStatus.error => Icons.error_outline_rounded,
+        _ => Icons.cloud_off_outlined,
+      };
+
+  FitTone _statusTone(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => FitTone.success,
+        HealthConnectStatus.unavailable => FitTone.danger,
+        HealthConnectStatus.partiallyGranted => FitTone.warning,
+        HealthConnectStatus.error => FitTone.danger,
+        _ => FitTone.danger,
+      };
+
+  String _sectionMessage(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted =>
+            'Your phone shares steps and activity with FitNep.',
+        HealthConnectStatus.unavailable =>
+            'Health Connect is not available on this device.',
+        HealthConnectStatus.partiallyGranted =>
+            'Some permissions granted. Steps and activity may be incomplete.',
+        HealthConnectStatus.error => 'Could not check connection status.',
+        _ =>
+            'Connect your phone to track steps and activity alongside your meals and water.',
+      };
 }

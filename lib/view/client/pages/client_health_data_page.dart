@@ -1,21 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../routes/app_routes.dart';
 
 /// Connect the client's phone to FitNep so steps and activity minutes are
-/// tracked automatically. Part 1 of "Connect My Phone's Health Data": no
-/// real Health Connect permissions are implemented yet, so the screen shows
-/// an empty state when disconnected and never invents readings.
+/// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
+/// Health Connect permission handling replaces the Part 1 toggle. The screen
+/// shows an empty state when disconnected and never invents readings.
 class ClientHealthDataPage extends ConsumerWidget {
   const ClientHealthDataPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final connected = ref.watch(clientHealthDataConnectedProvider);
+    final status = ref.watch(clientHealthDataConnectedProvider);
+    final connected = status == HealthConnectStatus.granted;
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -44,7 +43,7 @@ class ClientHealthDataPage extends ConsumerWidget {
             icon: Icons.directions_walk_rounded,
             label: 'Steps',
             value: '—',
-            caption: connected ? 'No data yet' : 'Not connected',
+            caption: connected ? 'No data yet' : _statusCaption(status),
             tone: connected ? FitTone.info : FitTone.neutral,
           ),
           const SizedBox(height: AppSpacing.md),
@@ -54,7 +53,7 @@ class ClientHealthDataPage extends ConsumerWidget {
             icon: Icons.fitness_center_rounded,
             label: 'Active minutes',
             value: '—',
-            caption: connected ? 'No data yet' : 'Not connected',
+            caption: connected ? 'No data yet' : _statusCaption(status),
             tone: connected ? FitTone.info : FitTone.neutral,
           ),
           const SizedBox(height: AppSpacing.section),
@@ -67,10 +66,8 @@ class ClientHealthDataPage extends ConsumerWidget {
                 Row(
                   children: [
                     IconBadge(
-                      icon: connected
-                          ? Icons.check_circle_rounded
-                          : Icons.cloud_off_outlined,
-                      tone: connected ? FitTone.success : FitTone.danger,
+                      icon: _statusIcon(status),
+                      tone: _statusTone(status),
                       size: AppSizes.badgeSmall,
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -79,18 +76,14 @@ class ClientHealthDataPage extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            connected ? 'Connected' : 'Not Connected',
+                            _statusTitle(status),
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: AppSpacing.xxs),
                           Text(
-                            connected
-                                ? 'Your phone is sharing activity data with '
-                                    'FitNep.'
-                                : 'Connect your phone to track steps and '
-                                    'activity.',
+                            _statusMessage(status),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
@@ -103,13 +96,9 @@ class ClientHealthDataPage extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.lg),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton.icon(
-                    key: const Key('client_health_data_connect'),
-                    onPressed:
-                        connected ? null : () => _connectHealthData(context),
-                    icon: const Icon(Icons.phone_android_rounded),
-                    label: const Text('Connect Health Data'),
-                  ),
+                  child: status == HealthConnectStatus.unavailable
+                      ? _unavailableButton()
+                      : _connectButton(ref, context, status),
                 ),
               ],
             ),
@@ -120,20 +109,115 @@ class ClientHealthDataPage extends ConsumerWidget {
               tone: FitTone.info,
               icon: Icons.info_outline_rounded,
               message:
-                  'Real Health Connect permission is not available yet. Tap '
-                  'Connect Health Data to see the connection flow; no readings '
-                  'are shown until your phone shares them.',
-              action: TextButton(
-                onPressed: () => _connectHealthData(context),
-                child: const Text('Try connecting'),
-              ),
+                  'Real Health Connect permission handling is available on '
+                  'Android. Tap Connect to review and grant the step count and '
+                  'activity permissions FitNep needs. No readings are shown '
+                  'until your phone shares them.',
+              action: status == HealthConnectStatus.unavailable
+                  ? null
+                  : TextButton(
+                      onPressed: () => _connect(ref, context),
+                      child: const Text('Try connecting'),
+                    ),
             ),
         ],
       ),
     );
   }
 
-  void _connectHealthData(BuildContext context) {
-    context.push(AppRoutes.clientHealthPermissionExplanation);
+  String _statusCaption(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => 'No data yet',
+        HealthConnectStatus.unavailable => 'Health Connect unavailable',
+        HealthConnectStatus.partiallyGranted => 'Partially connected',
+        HealthConnectStatus.error => 'Could not check',
+        _ => 'Not connected',
+      };
+
+  IconData _statusIcon(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => Icons.check_circle_rounded,
+        HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
+        HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+        HealthConnectStatus.error => Icons.error_outline_rounded,
+        _ => Icons.cloud_off_outlined,
+      };
+
+  FitTone _statusTone(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => FitTone.success,
+        HealthConnectStatus.unavailable => FitTone.danger,
+        HealthConnectStatus.partiallyGranted => FitTone.warning,
+        HealthConnectStatus.error => FitTone.danger,
+        _ => FitTone.danger,
+      };
+
+  String _statusTitle(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted => 'Connected',
+        HealthConnectStatus.unavailable => 'Health Connect Unavailable',
+        HealthConnectStatus.partiallyGranted => 'Partially Connected',
+        HealthConnectStatus.error => 'Connection Error',
+        _ => 'Not Connected',
+      };
+
+  String _statusMessage(HealthConnectStatus status) => switch (status) {
+        HealthConnectStatus.granted =>
+            'Your phone is sharing activity data with FitNep.',
+        HealthConnectStatus.unavailable =>
+            'Health Connect is not available on this device.',
+        HealthConnectStatus.partiallyGranted =>
+            'Some permissions were granted. Steps and activity data may be incomplete.',
+        HealthConnectStatus.error =>
+            'Could not check Health Connect status. Try again.',
+        _ =>
+            'Connect your phone to track steps and activity.',
+      };
+
+  Widget _connectButton(
+      WidgetRef ref, BuildContext context, HealthConnectStatus status) {
+    final canConnect = status != HealthConnectStatus.granted;
+    return FilledButton.icon(
+      key: const Key('client_health_data_connect'),
+      onPressed:
+          canConnect ? () => _connect(ref, context) : null,
+      icon: const Icon(Icons.phone_android_rounded),
+      label: const Text('Connect Health Data'),
+    );
+  }
+
+  Widget _unavailableButton() {
+    return OutlinedButton.icon(
+      key: const Key('client_health_data_unavailable'),
+      onPressed: null,
+      icon: const Icon(Icons.block_rounded),
+      label: const Text('Not available'),
+    );
+  }
+
+  Future<void> _connect(WidgetRef ref, BuildContext context) async {
+    final notifier = ref.read(clientHealthDataConnectedProvider.notifier);
+    final status = await notifier.connect();
+    if (!context.mounted) return;
+    switch (status) {
+      case HealthConnectStatus.granted:
+        ScaffoldMessenger.of(context).showMessage(
+          'Health data connected. Steps and activity minutes will appear here.',
+          tone: FitTone.success,
+        );
+      case HealthConnectStatus.unavailable:
+        ScaffoldMessenger.of(context).showMessage(
+          'Health Connect is not available on this device.',
+          tone: FitTone.danger,
+        );
+      case HealthConnectStatus.partiallyGranted:
+        ScaffoldMessenger.of(context).showMessage(
+          'Some permissions were granted. You can try again to grant all.',
+          tone: FitTone.warning,
+        );
+      case HealthConnectStatus.error:
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not complete the connection. Try again.',
+          tone: FitTone.danger,
+        );
+      case HealthConnectStatus.notRequested:
+        break;
+    }
   }
 }

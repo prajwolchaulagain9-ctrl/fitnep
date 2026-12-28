@@ -5,13 +5,13 @@ import 'package:go_router/go_router.dart';
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 
-/// The permission request flow screen. Part 2 of "Connect My Phone's Health
-/// Data": this is where the Android Health Connect system permission would be
+/// The permission request flow screen. Part 3 of "Connect My Phone's Health
+/// Data": this is where the Android Health Connect system permission is
 /// requested. The actual system permission request happens only after the
 /// client taps "Request Permission" here — not when this screen opens.
 ///
-/// Real Health Connect integration is not implemented yet, so this screen
-/// simulates the flow and explains what would happen next.
+/// Real Health Connect integration: this contacts the Android system through
+/// [HealthConnectService]. It does not fabricate readings.
 class ClientHealthPermissionRequestPage extends ConsumerWidget {
   const ClientHealthPermissionRequestPage({super.key});
 
@@ -71,16 +71,37 @@ class ClientHealthPermissionRequestPage extends ConsumerWidget {
     );
   }
 
-  void _requestPermission(WidgetRef ref, BuildContext context) {
-    // Real Health Connect permission handling comes in a later part. For now
-    // this simulates the request flow and updates the connection state so the
-    // Health Data screen reflects the result.
-    ref.read(clientHealthDataConnectedProvider.notifier).setConnected(true);
-    ScaffoldMessenger.of(context).showMessage(
-      'Health Connect permission would be requested here. Real system '
-      'permission handling comes in the next part.',
-      tone: FitTone.info,
-    );
-    if (context.mounted) context.pop();
+  Future<void> _requestPermission(WidgetRef ref, BuildContext context) async {
+    final notifier = ref.read(clientHealthDataConnectedProvider.notifier);
+    final status = await notifier.connect();
+    if (!context.mounted) return;
+
+    switch (status) {
+      case HealthConnectStatus.granted:
+        ScaffoldMessenger.of(context).showMessage(
+          'Health data connected. Your steps and activity minutes will appear on the Health Data screen.',
+          tone: FitTone.success,
+        );
+        context.pop();
+      case HealthConnectStatus.unavailable:
+        ScaffoldMessenger.of(context).showMessage(
+          'Health Connect is not available on this device.',
+          tone: FitTone.danger,
+        );
+        context.pop();
+      case HealthConnectStatus.partiallyGranted:
+        ScaffoldMessenger.of(context).showMessage(
+          'Some permissions were granted. You can try again to grant all requested data types.',
+          tone: FitTone.warning,
+        );
+        context.pop();
+      case HealthConnectStatus.error:
+        ScaffoldMessenger.of(context).showMessage(
+          'Could not complete the connection. Check your connection and try again.',
+          tone: FitTone.danger,
+        );
+      case HealthConnectStatus.notRequested:
+        break;
+    }
   }
 }
