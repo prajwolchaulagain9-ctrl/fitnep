@@ -85,4 +85,12 @@ class AppConfig {
   static bool get hasApiBaseUrl => apiBaseUrl.isNotEmpty;
   static bool get hostedSessionsEnabled =>
       hasApiBaseUrl && !useFirebaseEmulators;
+
+  /// When true, health data reads come from mock fixtures instead of Health
+  /// Connect. Defaults to false so mock data never appears in production
+  /// unless a developer explicitly enables it.
+  static const healthDataMockEnabled = bool.fromEnvironment(
+    'HEALTH_DATA_MOCK_ENABLED',
+    defaultValue: false,
+  );
 }

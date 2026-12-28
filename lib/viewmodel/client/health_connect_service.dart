@@ -1,0 +1,118 @@
+import 'package:flutter/services.dart';
+
+/// The result of checking Health Connect availability and permissions.
+enum HealthConnectStatus {
+  /// Health Connect is not available on this device (app not installed or
+  /// unsupported Android version).
+  unavailable,
+
+  /// Health Connect is available but no permissions have been granted yet.
+  notRequested,
+
+  /// Some but not all requested permissions were granted.
+  partiallyGranted,
+
+  /// All requested permissions (steps and activity) were granted.
+  granted,
+
+  /// The permission request failed for an unexpected reason.
+  error,
+
+  /// The client denied all requested permissions.
+  denied,
+}
+
+/// Dedicated service for Android Health Connect integration.
+///
+/// All Health Connect logic lives here so UI widgets never contain platform
+/// permission code. The service talks to the native Android plugin through a
+/// Flutter method channel.
+///
+/// Real Health Connect integration: this contacts the Android system. It does
+/// not fabricate readings. If Health Connect is unavailable or permissions are
+/// denied, the service reports that state truthfully.
+class HealthConnectService {
+  HealthConnectService();
+
+  static const _channel = MethodChannel('fitnep/health_connect');
+
+  /// Whether Health Connect is available on this device.
+  Future<bool> isAvailable() async {
+    try {
+      return await _channel.invokeMethod<bool>('isAvailable') == true;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+
+  /// The current permission status for steps and activity data.
+  Future<HealthConnectStatus> getStatus() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getPermissionStatus',
+      );
+      if (result == null) return HealthConnectStatus.notRequested;
+
+      final granted = (result['granted'] as List<dynamic>?)
+          ?.cast<String>()
+          .toList()
+          ?? <String>[];
+      final denied = (result['denied'] as List<dynamic>?)
+          ?.cast<String>()
+          .toList()
+          ?? <String>[];
+
+      if (granted.isNotEmpty && denied.isEmpty) {
+        return HealthConnectStatus.granted;
+      }
+      if (granted.isNotEmpty && denied.isNotEmpty) {
+        return HealthConnectStatus.partiallyGranted;
+      }
+      if (denied.isNotEmpty) {
+        return HealthConnectStatus.notRequested;
+      }
+      return HealthConnectStatus.notRequested;
+    } on PlatformException catch (_) {
+      return HealthConnectStatus.error;
+    }
+  }
+
+  /// Requests Health Connect permissions for steps and activity data.
+  ///
+  /// Returns the outcome of the request. The system permission dialog is shown
+  /// to the user; this method only returns after the user responds.
+  Future<HealthConnectStatus> requestPermissions() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'requestPermissions',
+      );
+      final outcome = result?['outcome'] as String?;
+      switch (outcome) {
+        case 'granted':
+          return HealthConnectStatus.granted;
+        case 'denied':
+          return HealthConnectStatus.denied;
+        default:
+          return HealthConnectStatus.notRequested;
+      }
+    } on PlatformException catch (_) {
+      return HealthConnectStatus.error;
+    }
+  }
+
+  /// Revokes Health Connect permissions.
+  ///
+  /// Returns true if the revocation request was sent to the system. On Android
+  /// there is no public API to programmatically revoke Health Connect
+  /// permissions, so this returns false and the client must revoke permission
+  /// through the Android Health Connect settings. FitNep stops its own reads
+  /// regardless of the return value.
+  Future<bool> revokePermissions() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('revokePermissions');
+      return result == true;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
+}

@@ -1,0 +1,153 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../model/client/health_data_record.dart';
+import '../../model/shared/app_config.dart';
+import '../../repo/client/health_data_repository.dart';
+import 'health_connect_service.dart'
+    show HealthConnectService, HealthConnectStatus;
+export 'health_connect_service.dart' show HealthConnectStatus;
+import 'health_connect_repository.dart'
+    show healthConnectHealthDataRepositoryProvider;
+import 'health_data_sync_controller.dart'
+    show healthDataSyncControllerProvider;
+
+/// Whether the client's phone health data is connected to FitNep.
+///
+/// Part 3 of "Connect My Phone's Health Data": real Health Connect permission
+/// handling replaces the Part 1 toggle. This provider now delegates to
+/// [HealthConnectService] which talks to the Android system through a method
+/// channel. No fabricated readings are ever shown.
+///
+/// The connection state reflects whether the client has granted Health Connect
+/// permissions for steps and activity data. If the client denies permission,
+/// other FitNep features continue to work normally.
+final clientHealthDataConnectedProvider =
+    NotifierProvider<_HealthDataConnection, HealthConnectStatus>(
+  _HealthDataConnection.new,
+);
+
+class _HealthDataConnection extends Notifier<HealthConnectStatus> {
+  final _service = HealthConnectService();
+
+  @override
+  HealthConnectStatus build() => HealthConnectStatus.notRequested;
+
+  /// Whether the client has granted Health Connect permissions.
+  bool get connected => state == HealthConnectStatus.granted;
+
+  /// Check whether Health Connect is available on this device.
+  Future<bool> isAvailable() async => _service.isAvailable();
+
+  /// Query the system for the current permission status and update state.
+  Future<HealthConnectStatus> refreshStatus() async {
+    final status = await _service.getStatus();
+    state = status;
+    return status;
+  }
+
+  /// Request Health Connect permissions from the system.
+  ///
+  /// Only called after the client presses Continue on the explanation screen.
+  Future<HealthConnectStatus> connect() async {
+    final available = await _service.isAvailable();
+    if (!available) {
+      state = HealthConnectStatus.unavailable;
+      return HealthConnectStatus.unavailable;
+    }
+
+    final syncController = ref.read(healthDataSyncControllerProvider.notifier);
+    syncController.resume();
+
+    final status = await _service.requestPermissions();
+    state = status;
+    return status;
+  }
+
+  /// Disconnects health data: stops all future reads, cancels pending
+  /// synchronization, revokes permissions, and clears cached state.
+  ///
+  /// Note: this does not revoke the operating system's Health Connect
+  /// permission. The client may need to revoke it through Android Health
+  /// Connect settings. FitNep stops its own reads regardless.
+  Future<void> disconnect() async {
+    final syncController =
+        ref.read(healthDataSyncControllerProvider.notifier);
+
+    // Cancel any pending synchronization tasks.
+    syncController.cancelAllPendingTasks();
+
+    // Pause all future reads.
+    syncController.pause();
+
+    // Attempt to revoke permissions through Health Connect. On Android there
+    // is no public API to programmatically revoke Health Connect permissions,
+    // so this may return false. FitNep stops its own reads regardless.
+    await _service.revokePermissions();
+
+    // Update connection state to disconnected.
+    state = HealthConnectStatus.notRequested;
+
+    // Clear cached health-data provider state so the dashboard updates
+    // immediately to show the disconnected state.
+    ref.invalidate(healthDataRecordsProvider);
+    ref.invalidate(healthDataTodayProvider);
+  }
+}
+
+/// Selects the mock or production health-data repository based on
+/// [AppConfig.healthDataMockEnabled]. Mock mode is opt-in and disabled by
+/// default so mock data never appears in production unless explicitly enabled.
+final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
+  if (AppConfig.healthDataMockEnabled) {
+    return const MockHealthDataRepository();
+  }
+  return ref.watch(healthConnectHealthDataRepositoryProvider);
+});
+
+/// Reads step count and activity minutes from the selected repository.
+///
+/// When mock mode is enabled, returns fixture records explicitly labelled
+/// `source: MOCK_FIXTURE` and `isMock: true`. When mock mode is disabled,
+/// returns real Health Connect status (empty records until reads are
+/// implemented). Never mixes mock and real records.
+///
+/// Returns an empty error result when synchronization is paused (the client
+/// has disconnected health data), so no reads happen after disconnection.
+final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
+  (ref) async {
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
+    if (syncStatus.paused) {
+      return const HealthDataResult(
+        records: [],
+        hasError: true,
+        error: 'Health data is disconnected.',
+      );
+    }
+    final repository = ref.watch(healthDataRepositoryProvider);
+    return repository.getStepsAndActivity();
+  },
+);
+
+/// Today's aggregated health data (steps and activity minutes) from the
+/// selected repository.
+///
+/// Depends on [healthDataRecordsProvider], so refreshing that provider also
+/// refreshes this one. Returns [HealthDataToday] with today's totals, latest
+/// recording date, and source label ("MOCK DATA" or "HEALTH CONNECT").
+///
+/// Returns empty data when synchronization is paused.
+final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
+  final syncStatus = ref.watch(healthDataSyncControllerProvider);
+  if (syncStatus.paused) {
+    return const HealthDataToday(
+      totalSteps: 0,
+      totalActiveMinutes: 0,
+      latestRecordedAt: null,
+      sourceDisplayLabel: '—',
+      isMock: false,
+      hasData: false,
+    );
+  }
+  final result = await ref.watch(healthDataRecordsProvider.future);
+  return HealthDataToday.fromRecords(result.records);
+});
