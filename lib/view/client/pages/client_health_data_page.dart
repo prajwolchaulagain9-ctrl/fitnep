@@ -95,6 +95,8 @@ class ClientHealthDataPage extends ConsumerWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: status == HealthConnectStatus.unavailable
                       ? _unavailableButton()
+                      : connected
+                      ? _disconnectButton(ref, context)
                       : _connectButton(ref, context, status),
                 ),
               ],
@@ -173,12 +175,49 @@ class ClientHealthDataPage extends ConsumerWidget {
     );
   }
 
+  Widget _disconnectButton(WidgetRef ref, BuildContext context) {
+    return FilledButton.icon(
+      key: const Key('client_health_data_disconnect'),
+      style: destructiveButtonStyle(context),
+      onPressed: () => _confirmDisconnect(ref, context),
+      icon: const Icon(Icons.block_rounded),
+      label: const Text('Disconnect Health Data'),
+    );
+  }
+
   Widget _unavailableButton() {
     return OutlinedButton.icon(
       key: const Key('client_health_data_unavailable'),
       onPressed: null,
       icon: const Icon(Icons.block_rounded),
       label: const Text('Not available'),
+    );
+  }
+
+  Future<void> _confirmDisconnect(WidgetRef ref, BuildContext context) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Disconnect Health Data?',
+      confirmLabel: 'Disconnect',
+      cancelLabel: 'Cancel',
+      destructive: true,
+      message:
+          'FitNep will stop accessing your step count and activity data. '
+          'Your previously recorded health data will not be deleted, but '
+          'FitNep will not read any new data until you reconnect. You can '
+          'reconnect at any time from this screen.',
+    );
+    if (!context.mounted || confirmed != true) return;
+    await _disconnect(ref, context);
+  }
+
+  Future<void> _disconnect(WidgetRef ref, BuildContext context) async {
+    final notifier = ref.read(clientHealthDataConnectedProvider.notifier);
+    await notifier.disconnect();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showMessage(
+      'Health data disconnected. FitNep will stop reading your activity data.',
+      tone: FitTone.info,
     );
   }
 

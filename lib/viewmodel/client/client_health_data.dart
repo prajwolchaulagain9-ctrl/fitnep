@@ -8,6 +8,8 @@ import 'health_connect_service.dart'
 export 'health_connect_service.dart' show HealthConnectStatus;
 import 'health_connect_repository.dart'
     show healthConnectHealthDataRepositoryProvider;
+import 'health_data_sync_controller.dart'
+    show healthDataSyncControllerProvider;
 
 /// Whether the client's phone health data is connected to FitNep.
 ///
@@ -53,9 +55,42 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
       return HealthConnectStatus.unavailable;
     }
 
+    final syncController = ref.read(healthDataSyncControllerProvider.notifier);
+    syncController.resume();
+
     final status = await _service.requestPermissions();
     state = status;
     return status;
+  }
+
+  /// Disconnects health data: stops all future reads, cancels pending
+  /// synchronization, revokes permissions, and clears cached state.
+  ///
+  /// Note: this does not revoke the operating system's Health Connect
+  /// permission. The client may need to revoke it through Android Health
+  /// Connect settings. FitNep stops its own reads regardless.
+  Future<void> disconnect() async {
+    final syncController =
+        ref.read(healthDataSyncControllerProvider.notifier);
+
+    // Cancel any pending synchronization tasks.
+    syncController.cancelAllPendingTasks();
+
+    // Pause all future reads.
+    syncController.pause();
+
+    // Attempt to revoke permissions through Health Connect. On Android there
+    // is no public API to programmatically revoke Health Connect permissions,
+    // so this may return false. FitNep stops its own reads regardless.
+    await _service.revokePermissions();
+
+    // Update connection state to disconnected.
+    state = HealthConnectStatus.notRequested;
+
+    // Clear cached health-data provider state so the dashboard updates
+    // immediately to show the disconnected state.
+    ref.invalidate(healthDataRecordsProvider);
+    ref.invalidate(healthDataTodayProvider);
   }
 }
 
@@ -75,8 +110,19 @@ final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
 /// `source: MOCK_FIXTURE` and `isMock: true`. When mock mode is disabled,
 /// returns real Health Connect status (empty records until reads are
 /// implemented). Never mixes mock and real records.
+///
+/// Returns an empty error result when synchronization is paused (the client
+/// has disconnected health data), so no reads happen after disconnection.
 final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
   (ref) async {
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
+    if (syncStatus.paused) {
+      return const HealthDataResult(
+        records: [],
+        hasError: true,
+        error: 'Health data is disconnected.',
+      );
+    }
     final repository = ref.watch(healthDataRepositoryProvider);
     return repository.getStepsAndActivity();
   },
@@ -88,7 +134,20 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
 /// Depends on [healthDataRecordsProvider], so refreshing that provider also
 /// refreshes this one. Returns [HealthDataToday] with today's totals, latest
 /// recording date, and source label ("MOCK DATA" or "HEALTH CONNECT").
+///
+/// Returns empty data when synchronization is paused.
 final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
+  final syncStatus = ref.watch(healthDataSyncControllerProvider);
+  if (syncStatus.paused) {
+    return const HealthDataToday(
+      totalSteps: 0,
+      totalActiveMinutes: 0,
+      latestRecordedAt: null,
+      sourceDisplayLabel: '—',
+      isMock: false,
+      hasData: false,
+    );
+  }
   final result = await ref.watch(healthDataRecordsProvider.future);
   return HealthDataToday.fromRecords(result.records);
 });

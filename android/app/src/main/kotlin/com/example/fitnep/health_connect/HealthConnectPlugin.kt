@@ -58,6 +58,12 @@ class HealthConnectPlugin private constructor(
                     result.error("request-failed", e.message, null)
                 }
             }
+            "revokePermissions" -> {
+                // Android Health Connect has no public API to programmatically
+                // revoke permissions. Return false so the UI can explain that
+                // the client must revoke through Android Health Connect settings.
+                result.success(false)
+            }
             else -> {
                 result.notImplemented()
             }

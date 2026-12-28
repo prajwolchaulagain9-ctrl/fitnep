@@ -96,4 +96,20 @@ class HealthConnectService {
       return HealthConnectStatus.error;
     }
   }
+
+  /// Revokes Health Connect permissions.
+  ///
+  /// Returns true if the revocation request was sent to the system. On Android
+  /// there is no public API to programmatically revoke Health Connect
+  /// permissions, so this returns false and the client must revoke permission
+  /// through the Android Health Connect settings. FitNep stops its own reads
+  /// regardless of the return value.
+  Future<bool> revokePermissions() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('revokePermissions');
+      return result == true;
+    } on PlatformException catch (_) {
+      return false;
+    }
+  }
 }
