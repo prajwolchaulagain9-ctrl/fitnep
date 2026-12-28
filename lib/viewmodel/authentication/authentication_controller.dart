@@ -143,6 +143,29 @@ final authenticationStateProvider = StreamProvider<User?>((ref) async* {
   });
 }, retry: (retryCount, error) => null);
 
+final emailVerificationRefreshProvider =
+    NotifierProvider<EmailVerificationRefresh, String?>(
+      EmailVerificationRefresh.new,
+    );
+
+class EmailVerificationRefresh extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  Future<bool> refreshAfterConfirmation() async {
+    final uid = ref.read(authenticationStateProvider).value?.uid;
+    state = uid;
+    // Firebase's authStateChanges does not emit when the user is reloaded.
+    ref.invalidate(authenticationStateProvider);
+    try {
+      final user = await ref.read(authenticationStateProvider.future);
+      return user != null && user.uid == uid && user.emailVerified;
+    } finally {
+      if (ref.mounted && state == uid) state = null;
+    }
+  }
+}
+
 class AuthenticationActionState {
   const AuthenticationActionState({
     this.isLoading = false,

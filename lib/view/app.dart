@@ -7,6 +7,7 @@ import '../repo/shared/firebase_providers.dart';
 import '../viewmodel/authentication/authentication_controller.dart';
 import '../viewmodel/notifications/meal_reminder_sync.dart';
 import '../widgets/ui/fitnep_ui.dart';
+import 'authentication/pages/verify_email_page.dart';
 import 'authentication/widgets/password_reset_session_observer.dart';
 import 'authentication/widgets/hosted_session_gate.dart';
 import 'authentication/sign_out_to_welcome.dart';
@@ -53,6 +54,7 @@ class FitNepApp extends ConsumerWidget {
 
     final authenticationBootstrap = ref.watch(authenticationBootstrapProvider);
     final authenticationState = ref.watch(authenticationStateProvider);
+    final verifiedEmailUid = ref.watch(emailVerificationRefreshProvider);
     final passwordChange = ref.watch(staffPasswordChangeRequiredProvider);
     final signedIn = authenticationState.value != null;
     final completingSignIn = ref
@@ -118,6 +120,14 @@ class FitNepApp extends ConsumerWidget {
                 },
               )
             : null;
+        if (authenticationState.isLoading &&
+            verifiedEmailUid != null &&
+            verifiedEmailUid == authenticationState.value?.uid) {
+          // The theme button's tooltip needs an overlay while routing is gated.
+          return Overlay.wrap(
+            child: EmailVerificationSuccessPage(recoveryAction: switchAccount),
+          );
+        }
         if (authenticationBootstrap.isLoading ||
             authenticationState.isLoading ||
             (signedIn && completingSignIn)) {

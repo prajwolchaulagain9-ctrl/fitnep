@@ -104,10 +104,12 @@ class _ProviderInfo extends Fake implements UserInfo {
 }
 
 class _User extends Fake implements User {
+  _User([this.email = 'client@example.com']);
+
   @override
   String get uid => 'signup-client';
   @override
-  String get email => 'client@example.com';
+  final String email;
   @override
   bool emailVerified = false;
   @override
@@ -127,11 +129,15 @@ class _Auth extends Fake implements FirebaseAuth {
   int signUps = 0;
   int googleSignIns = 0;
   bool emitSignOut = true;
+  Completer<void>? verifiedAuthRefresh;
   final changes = StreamController<User?>.broadcast();
   @override
   User? get currentUser => user;
   @override
   Stream<User?> authStateChanges() async* {
+    if (user?.emailVerified == true && verifiedAuthRefresh != null) {
+      await verifiedAuthRefresh!.future;
+    }
     yield user;
     yield* changes.stream;
   }
@@ -142,7 +148,7 @@ class _Auth extends Fake implements FirebaseAuth {
     required String password,
   }) async {
     signUps++;
-    user = _User();
+    user = _User(email);
     changes.add(user);
     return _Credential(user);
   }
@@ -184,17 +190,25 @@ class _Verification extends Fake implements EmailVerificationService {
   @override
   final _Auth auth;
   int sends = 0;
+  int linkSends = 0;
+  int verifyAttempts = 0;
+  int cooldown = 60;
   bool failToSendCode = false;
+  bool failToVerifyCode = false;
+  bool linkOpened = true;
 
   @override
-  Future<EmailCodeDelivery> sendVerificationLink() async =>
-      const EmailCodeDelivery(
-        resendAfterSeconds: 60,
-        usesVerificationLink: true,
-      );
+  Future<EmailCodeDelivery> sendVerificationLink() async {
+    linkSends++;
+    return EmailCodeDelivery(
+      resendAfterSeconds: cooldown,
+      usesVerificationLink: true,
+    );
+  }
 
   @override
   Future<bool> checkVerificationLink() async {
+    if (!linkOpened) return false;
     auth.user!.emailVerified = true;
     return true;
   }
@@ -207,14 +221,22 @@ class _Verification extends Fake implements EmailVerificationService {
         'Email verification is unavailable.',
       );
     }
-    return const EmailCodeDelivery(resendAfterSeconds: 60);
+    return EmailCodeDelivery(resendAfterSeconds: cooldown);
   }
 
   @override
   Future<void> verifyCode(String code) async {
-    if (code != '123456') {
+    verifyAttempts++;
+    if (failToVerifyCode) {
       throw const AuthenticationFailure(
+        'Check your connection and try again.',
+        code: 'network-request-failed',
+      );
+    }
+    if (code != '123456') {
+      throw const EmailVerificationFailure(
         'That code is incorrect. Please try again.',
+        code: 'invalid-argument',
       );
     }
     auth.user!.emailVerified = true;
@@ -785,20 +807,223 @@ void main() {
     "Given code delivery fails, when signup continues, then signup can use a verification link",
     (tester) async {
       final auth = _Auth();
-      final verification = _Verification(auth)..failToSendCode = true;
+      final verification = _Verification(auth)
+        ..failToSendCode = true
+        ..linkOpened = false;
       final container = await _open(tester, auth, verification: verification);
       container.read(appRouterProvider).go(AppRoutes.signupPath);
       await tester.pumpAndSettle();
       await _fill(tester);
       await _createAccount(tester);
+      expect(
+        find.text("We've sent a 6-digit verification code to"),
+        findsNothing,
+      );
+      expect(find.text('Send verification email'), findsOneWidget);
       final fallback = find.text('Send a verification link instead');
       await tester.ensureVisible(fallback);
       await tester.tap(fallback);
       await tester.pumpAndSettle();
       expect(find.byType(TextFormField), findsNothing);
+      expect(find.text('client@example.com'), findsOneWidget);
+      expect(find.text('Resend link in 60s'), findsOneWidget);
+      expect(verification.linkSends, 1);
+      await _snapshot(tester, 'verify-email-link');
       final verify = find.text('I verified my email');
       await tester.ensureVisible(verify);
       await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Open the verification link in your email, then try again.'),
+        findsOneWidget,
+      );
+      expect(auth.currentUser?.emailVerified, isFalse);
+      verification.linkOpened = true;
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pumpAndSettle();
+      expect(find.text('A little about you'), findsOneWidget);
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    'Verification keeps one editable code across paste, keyboard edits, and theme changes',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final auth = _Auth();
+      final verification = _Verification(auth);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.view.resetViewInsets);
+      final container = await _open(tester, auth, verification: verification);
+      tester.view.physicalSize = const Size(320, 640);
+      final email = '${List.filled(60, 'w').join()}@example.com';
+      await auth.createUserWithEmailAndPassword(
+        email: email,
+        password: 'unused',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(email), findsOneWidget);
+      final codeSemantics = find.bySemanticsLabel('Verification code');
+      expect(codeSemantics, findsOneWidget);
+      expect(
+        tester.getSemantics(codeSemantics),
+        isSemantics(isTextField: true, maxValueLength: 6),
+      );
+      expect(
+        find.byKey(const ValueKey(AppAssets.himalayaLight)),
+        findsOneWidget,
+      );
+
+      final field = find.byType(TextFormField);
+      final editable = find.byType(EditableText);
+      expect(editable, findsOneWidget);
+      expect(
+        tester.widget<EditableText>(editable).keyboardType,
+        TextInputType.number,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).autofillHints,
+        contains(AutofillHints.oneTimeCode),
+      );
+      final controller = tester.widget<EditableText>(editable).controller;
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '1x2');
+      expect(controller.text, '12');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(verification.verifyAttempts, 0);
+      expect(
+        find.text('Enter the 6-digit code from your email.'),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(field);
+      await tester.showKeyboard(field);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(field);
+      final focus = tester.widget<EditableText>(editable).focusNode;
+      expect(tester.testTextInput.isVisible, isTrue);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        return switch (call.method) {
+          'Clipboard.getData' => {'text': '123 456'},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        };
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester
+          .state<EditableTextState>(editable)
+          .pasteText(SelectionChangedCause.toolbar);
+      await tester.pumpAndSettle();
+      expect(controller.text, '123456');
+      for (final digit in '123456'.split('')) {
+        expect(find.text(digit), findsOneWidget);
+      }
+      expect(verification.verifyAttempts, 0);
+
+      final row = tester.getRect(field);
+      expect(row.left, greaterThan(0));
+      expect(row.right, lessThan(320));
+      await tester.tapAt(Offset(row.left + row.width / 2, row.center.dy));
+      await tester.pump();
+      expect(controller.selection.baseOffset, 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pumpAndSettle();
+      expect(controller.text, '12456');
+      expect(controller.selection.baseOffset, 2);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '123456',
+          selection: TextSelection.collapsed(offset: 3),
+        ),
+      );
+      await tester.pumpAndSettle();
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey(AppAssets.himalayaDark)),
+        findsOneWidget,
+      );
+      expect(tester.widget<EditableText>(editable).focusNode, same(focus));
+      expect(focus.hasFocus, isTrue);
+      expect(controller.text, '123456');
+      expect(controller.selection.baseOffset, 3);
+      expect(field.hitTestable(), findsOneWidget);
+      await _snapshot(tester, 'verify-email-compact-dark');
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    'Verification uses the delivery cooldown and retains the code after a network error',
+    (tester) async {
+      final auth = _Auth();
+      final verification = _Verification(auth)
+        ..cooldown = 1
+        ..failToVerifyCode = true;
+      await _open(
+        tester,
+        auth,
+        verification: verification,
+        reduceMotion: false,
+      );
+      await auth.createUserWithEmailAndPassword(
+        email: 'client@example.com',
+        password: 'unused',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Resend code in 1s'), findsOneWidget);
+      expect(find.text('Resend code'), findsNothing);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 1)),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final resend = find.text('Resend code');
+      expect(resend, findsOneWidget);
+      await tester.ensureVisible(resend);
+      await tester.tap(resend);
+      await tester.pumpAndSettle();
+      expect(verification.sends, 2);
+      expect(find.text('Resend code in 1s'), findsOneWidget);
+
+      final field = find.byType(TextFormField);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '123456');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Check your connection and try again.'), findsOneWidget);
+      expect(find.text('Email verified!'), findsNothing);
+      expect(tester.widget<TextFormField>(field).controller!.text, '123456');
+      expect(verification.verifyAttempts, 1);
+
+      verification.failToVerifyCode = false;
+      final refresh = auth.verifiedAuthRefresh = Completer<void>();
+      final verify = find.widgetWithText(FilledButton, 'Verify email');
+      await tester.ensureVisible(verify);
+      await tester.tap(verify);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(verification.verifyAttempts, 2);
+      expect(auth.currentUser?.emailVerified, isTrue);
+      expect(find.text('Email verified!'), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(
+        find.text('Your FitNep account has been successfully verified.'),
+        findsOneWidget,
+      );
+      expect(find.text('Verify your email'), findsNothing);
+      await _snapshot(tester, 'verify-email-success');
+      refresh.complete();
       await tester.pumpAndSettle();
       expect(find.text('A little about you'), findsOneWidget);
       await _close(tester, auth);
@@ -886,7 +1111,12 @@ void main() {
     (tester) async {
       final auth = _Auth();
       final verification = _Verification(auth);
-      final container = await _open(tester, auth, verification: verification);
+      final container = await _open(
+        tester,
+        auth,
+        verification: verification,
+        reduceMotion: false,
+      );
       container.read(appRouterProvider).go(AppRoutes.signupPath);
       await tester.pumpAndSettle();
       await _fill(tester);
@@ -898,14 +1128,21 @@ void main() {
       container.read(appRouterProvider).go(AppRoutes.clientHome);
       await tester.pumpAndSettle();
       expect(find.text('Verify your email'), findsOneWidget);
-      await tester.enterText(find.byType(TextFormField), '000000');
+      final field = find.byType(TextFormField);
+      await tester.enterText(field, '000000');
+      final restingLeft = tester.getTopLeft(field).dx;
       await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 35));
+      expect(tester.getTopLeft(field).dx, isNot(restingLeft));
       await tester.pumpAndSettle();
+      expect(tester.getTopLeft(field).dx, restingLeft);
+      expect(find.text('Email verified!'), findsNothing);
       expect(
         find.text('That code is incorrect. Please try again.'),
         findsOneWidget,
       );
-      await tester.enterText(find.byType(TextFormField), '123456');
+      await tester.enterText(field, '123456');
       await tester.tap(find.widgetWithText(FilledButton, 'Verify email'));
       await tester.pumpAndSettle();
       expect(find.text('A little about you'), findsOneWidget);
