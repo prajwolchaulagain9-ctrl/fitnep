@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../shared/role_home.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/password_form_field.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../widgets/google_sign_in_button.dart';
+import '../widgets/auth_page.dart';
 import 'password_recovery_pages.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -22,12 +24,14 @@ class LoginPage extends ConsumerStatefulWidget {
 class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
+  final _emailFocus = FocusNode();
   final _passwordController = TextEditingController();
   bool _rememberMe = false;
 
   @override
   void dispose() {
     _emailController.dispose();
+    _emailFocus.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -68,127 +72,141 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final action = ref.watch(authenticationControllerProvider);
-    final busy = action.isLoading;
 
-    return RecoveryPage(
-      title: 'Welcome back',
-      description: 'Log in to your FitNep account.',
-      child: AutofillGroup(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (action.errorMessage != null) ...[
-                RecoveryMessage(action.errorMessage!),
-                if (action.isNetworkFailure)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: busy ? null : _submit,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Try again'),
-                    ),
-                  ),
-              ],
-              TextFormField(
-                controller: _emailController,
-                readOnly: busy,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [
-                  AutofillHints.username,
-                  AutofillHints.email,
-                ],
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Email address',
-                  hintText: 'you@example.com',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                ),
-                validator: PasswordRecoveryService.emailError,
-                onChanged: (_) => _clearError(),
-              ),
-              const SizedBox(height: 12),
-              PasswordFormField(
-                controller: _passwordController,
-                label: 'Password',
-                enabled: !busy,
-                autofillHints: const [AutofillHints.password],
-                validator: (value) => value == null || value.isEmpty
-                    ? 'Enter your password.'
-                    : null,
-                onChanged: (_) => _clearError(),
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  InkWell(
-                    borderRadius: AppRadius.medium,
-                    onTap: busy ? null : () => _setRememberMe(!_rememberMe),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Checkbox(
-                          value: _rememberMe,
-                          onChanged: busy
-                              ? null
-                              : (value) => _setRememberMe(value ?? false),
-                        ),
-                        const Flexible(child: Text('Remember me')),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => context.pushNamed(AppRoutes.forgotPassword),
-                    child: const Text('Forgot password?'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: busy ? null : _submit,
-                child: Text(
-                  busy && !action.isGoogleSignIn
-                      ? 'Logging in\u2026'
-                      : 'Log in',
-                ),
-              ),
-              const AuthenticationDivider(),
-              GoogleSignInButton(
-                isLoading: busy && action.isGoogleSignIn,
-                onPressed: busy
-                    ? null
-                    : () => ref
-                          .read(authenticationControllerProvider.notifier)
-                          .signInWithGoogle(rememberSession: _rememberMe),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Flexible(child: Text("Don't have an account?")),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () {
-                            _clearError();
-                            context.pushNamed(AppRoutes.signup);
-                          },
-                    child: const Text('Sign up'),
-                  ),
-                ],
-              ),
-              const LegalLinks(),
-            ],
+    return AuthPage(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RoleGreeting(
+            name: null,
+            greetingKey: const Key('login_greeting'),
+            onLoginTap: _emailFocus.requestFocus,
           ),
+          const SizedBox(height: AppSpacing.xl),
+          _form(context, action),
+        ],
+      ),
+    );
+  }
+
+  Widget _form(BuildContext context, AuthenticationActionState action) {
+    final busy = action.isLoading;
+    return AutofillGroup(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (action.errorMessage case final message?)
+              if (action.isNetworkFailure) ...[
+                FitErrorText(message),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: busy ? null : _submit,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Try again'),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+              ] else
+                RecoveryMessage(message),
+            TextFormField(
+              controller: _emailController,
+              focusNode: _emailFocus,
+              readOnly: busy,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.username,
+                AutofillHints.email,
+              ],
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: Icon(Icons.mail_outline_rounded),
+              ),
+              validator: PasswordRecoveryService.emailError,
+              onChanged: (_) => _clearError(),
+            ),
+            const SizedBox(height: 12),
+            PasswordFormField(
+              controller: _passwordController,
+              label: 'Password',
+              enabled: !busy,
+              autofillHints: const [AutofillHints.password],
+              validator: (value) => value == null || value.isEmpty
+                  ? 'Enter your password.'
+                  : null,
+              onChanged: (_) => _clearError(),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                InkWell(
+                  borderRadius: AppRadius.medium,
+                  onTap: busy ? null : () => _setRememberMe(!_rememberMe),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _rememberMe,
+                        onChanged: busy
+                            ? null
+                            : (value) => _setRememberMe(value ?? false),
+                      ),
+                      const Flexible(child: Text('Remember me')),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => context.pushNamed(AppRoutes.forgotPassword),
+                  child: const Text('Forgot password?'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy ? null : _submit,
+              child: Text(
+                busy && !action.isGoogleSignIn ? 'Logging in\u2026' : 'Log in',
+              ),
+            ),
+            const AuthenticationDivider(),
+            GoogleSignInButton(
+              isLoading: busy && action.isGoogleSignIn,
+              onPressed: busy
+                  ? null
+                  : () => ref
+                        .read(authenticationControllerProvider.notifier)
+                        .signInWithGoogle(rememberSession: _rememberMe),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Flexible(child: Text("Don't have an account?")),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          _clearError();
+                          context.pushNamed(AppRoutes.signup);
+                        },
+                  child: const Text('Sign up'),
+                ),
+              ],
+            ),
+            const LegalLinks(),
+          ],
         ),
       ),
     );

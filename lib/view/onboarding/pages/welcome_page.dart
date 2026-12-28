@@ -76,7 +76,7 @@ class _WelcomePageState extends State<WelcomePage> {
                   padding: const EdgeInsets.fromLTRB(24, 8, 16, 0),
                   child: Row(
                     children: [
-                      const FitNepWordmark(width: 38),
+                      const FitNepWordmark(width: 38, animate: true),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(

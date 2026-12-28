@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
@@ -16,6 +17,7 @@ import 'package:fitnep/widgets/password_form_field.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
+import '../support/reduced_motion.dart';
 
 class _UnusedAuth extends Fake implements FirebaseAuth {}
 
@@ -226,9 +228,10 @@ void main() {
       expect(recovery.password, '  Stronger!12  ');
       expect(find.text('Password updated'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
+      useReducedMotion(tester);
       await tester.tap(find.text('Back to login'));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byType(LoginPage), findsOneWidget);
     },
   );
 

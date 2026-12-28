@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../model/shared/nepal_time.dart';
@@ -71,21 +74,22 @@ String nepalGreeting(DateTime instant) =>
       _ => 'Good night',
     };
 
-/// The compact greeting at the top of every role's Home.
-///
-/// It has no timer: the time is read again when the app is resumed and when
-/// the person comes back to Home from another page.
+/// The compact time-of-day greeting shared by Home and login.
 class RoleGreeting extends StatefulWidget {
   const RoleGreeting({
     required this.name,
     required this.greetingKey,
     this.now = DateTime.now,
+    this.onLoginTap,
     super.key,
   });
 
   /// The person's first name, or null while it is unknown.
   final String? name;
   final Key greetingKey;
+
+  /// Enables the interactive marquee when the greeting leads to login.
+  final VoidCallback? onLoginTap;
 
   /// The current time; tests replace it.
   final DateTime Function() now;
@@ -96,15 +100,38 @@ class RoleGreeting extends StatefulWidget {
 
 class _RoleGreetingState extends State<RoleGreeting> {
   late final AppLifecycleListener _lifecycle;
+  Timer? _hourChange;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
+    _scheduleHourChange();
+  }
+
+  @override
+  void didUpdateWidget(RoleGreeting oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.now != oldWidget.now ||
+        (widget.onLoginTap == null) != (oldWidget.onLoginTap == null)) {
+      _scheduleHourChange();
+    }
+  }
+
+  void _refresh() => setState(_scheduleHourChange);
+
+  void _scheduleHourChange() {
+    _hourChange?.cancel();
+    if (widget.onLoginTap == null) return;
+
+    final now = nepalWallClock(widget.now());
+    final nextHour = DateTime.utc(now.year, now.month, now.day, now.hour + 1);
+    _hourChange = Timer(nextHour.difference(now), _refresh);
   }
 
   @override
   void dispose() {
+    _hourChange?.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -116,11 +143,15 @@ class _RoleGreetingState extends State<RoleGreeting> {
     TickerMode.valuesOf(context);
     final time = nepalGreeting(widget.now());
     final greeting = widget.name == null ? time : '$time, ${widget.name}';
+    if (widget.onLoginTap case final onTap?) {
+      return _LoginGreeting(
+        greeting: greeting,
+        textKey: widget.greetingKey,
+        onTap: onTap,
+      );
+    }
     return GradientHeader(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
+      padding: _greetingPadding,
       child: Text(
         '👋 $greeting',
         // The wave is decoration; screen readers read the greeting only.
@@ -128,6 +159,247 @@ class _RoleGreetingState extends State<RoleGreeting> {
         key: widget.greetingKey,
         style: Theme.of(context).textTheme.titleLarge,
       ),
+    );
+  }
+}
+
+const _greetingPadding = EdgeInsets.symmetric(
+  horizontal: AppSpacing.lg,
+  vertical: AppSpacing.md,
+);
+
+class _LoginGreeting extends StatefulWidget {
+  const _LoginGreeting({
+    required this.greeting,
+    required this.textKey,
+    required this.onTap,
+  });
+
+  final String greeting;
+  final Key textKey;
+  final VoidCallback onTap;
+
+  @override
+  State<_LoginGreeting> createState() => _LoginGreetingState();
+}
+
+class _LoginGreetingState extends State<_LoginGreeting>
+    with SingleTickerProviderStateMixin {
+  static const _prompt = 'Please log in to your FitNep account.';
+  static const _pixelsPerSecond = 45;
+  static const _pause = Duration(seconds: 1);
+  static const _leftFadeEnd = .06;
+  static const _rightFadeStart = .94;
+  late final _scroll = AnimationController(vsync: this);
+  final _pressedPointers = <int>{};
+  Duration? _period;
+
+  void _updatePeriod(Duration? period) {
+    if (period == _period) return;
+    _period = period;
+    _scroll.stop();
+    _resume();
+  }
+
+  void _resume() {
+    if (_period case final period? when _pressedPointers.isEmpty) {
+      _scroll.repeat(period: period);
+    }
+  }
+
+  void _release(PointerEvent event) {
+    if (_pressedPointers.remove(event.pointer)) _resume();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final greeting = '${widget.greeting}.';
+    final heading = greeting;
+    final headingStyle = theme.textTheme.headlineLarge?.copyWith(
+      color: theme.colorScheme.primary,
+    );
+    final promptStyle = theme.textTheme.bodyLarge;
+    final headingSize = headingStyle?.fontSize;
+    final wrapText =
+        MediaQuery.disableAnimationsOf(context) ||
+        (headingSize != null &&
+            MediaQuery.textScalerOf(context).scale(headingSize) > headingSize);
+    if (wrapText) _updatePeriod(null);
+    return Semantics(
+      button: true,
+      label: '$greeting $_prompt',
+      onTap: widget.onTap,
+      excludeSemantics: true,
+      child: Listener(
+        onPointerDown: (event) {
+          _pressedPointers.add(event.pointer);
+          _scroll.stop();
+        },
+        onPointerUp: _release,
+        onPointerCancel: _release,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: AppRadius.medium,
+            onTap: widget.onTap,
+            child: wrapText
+                ? _copy(heading, headingStyle, promptStyle)
+                : _marquee(context, heading, headingStyle, promptStyle),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _copy(
+    String heading,
+    TextStyle? headingStyle,
+    TextStyle? promptStyle, {
+    bool singleLine = false,
+  }) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        heading,
+        key: widget.textKey,
+        style: headingStyle,
+        textAlign: TextAlign.center,
+        maxLines: singleLine ? 1 : null,
+        softWrap: !singleLine,
+      ),
+      const SizedBox(height: AppSpacing.xxs),
+      Text(
+        _prompt,
+        style: promptStyle,
+        textAlign: TextAlign.center,
+        maxLines: singleLine ? 1 : null,
+        softWrap: !singleLine,
+      ),
+    ],
+  );
+
+  Size _measure(BuildContext context, String text, TextStyle? style) {
+    final defaults = DefaultTextStyle.of(context);
+    var effectiveStyle = defaults.style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      effectiveStyle = effectiveStyle.merge(
+        const TextStyle(fontWeight: FontWeight.bold),
+      );
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      textHeightBehavior: defaults.textHeightBehavior,
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 1,
+    )..layout();
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  Widget _marquee(
+    BuildContext context,
+    String heading,
+    TextStyle? headingStyle,
+    TextStyle? promptStyle,
+  ) {
+    final headlineSize = _measure(context, heading, headingStyle);
+    final promptSize = _measure(context, _prompt, promptStyle);
+    final width = math.max(headlineSize.width, promptSize.width).ceilToDouble();
+    final height = headlineSize.height + AppSpacing.xxs + promptSize.height;
+    final visible = TickerMode.valuesOf(context).enabled;
+    final maskColor = Theme.of(context).colorScheme.onSurface;
+    final clearMask = maskColor.withValues(alpha: 0);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (width <= constraints.maxWidth) {
+          _updatePeriod(null);
+          return _copy(heading, headingStyle, promptStyle);
+        }
+        // Keep the last character inside the opaque part of the mask at the stop.
+        final distance = width - constraints.maxWidth * _rightFadeStart;
+        final travel = Duration(
+          microseconds: math.max(
+            1,
+            (distance / _pixelsPerSecond * Duration.microsecondsPerSecond)
+                .round(),
+          ),
+        );
+        final resetMidpoint = travel + _pause * 2 + AppMotion.fast;
+        final period = resetMidpoint + AppMotion.fast;
+        _updatePeriod(visible ? period : null);
+
+        return SizedBox(
+          height: height,
+          child: ClipRect(
+            child: AnimatedBuilder(
+              animation: _scroll,
+              child: OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: width,
+                maxWidth: width,
+                child: _copy(
+                  heading,
+                  headingStyle,
+                  promptStyle,
+                  singleLine: true,
+                ),
+              ),
+              builder: (context, child) {
+                final elapsed = _scroll.value * period.inMicroseconds;
+                final outbound =
+                    (elapsed - _pause.inMicroseconds) / travel.inMicroseconds;
+                final reset = elapsed - resetMidpoint.inMicroseconds;
+                final fade = reset.abs() / AppMotion.fast.inMicroseconds;
+                final opacity = Curves.easeInOut.transform(
+                  fade.clamp(0.0, 1.0),
+                );
+                // Jump to the start at the fully transparent point of the fade.
+                final offset = reset < 0
+                    ? distance * outbound.clamp(0.0, 1.0)
+                    : 0.0;
+                final centerMask = maskColor.withValues(alpha: opacity);
+                return ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) {
+                    // Fade the leading edge only as the text moves past it.
+                    final fadeWidth = math.max(
+                      1.0,
+                      bounds.width * _leftFadeEnd,
+                    );
+                    final leftAlpha =
+                        opacity * (1 - (offset / fadeWidth).clamp(0.0, 1.0));
+                    return LinearGradient(
+                      colors: [
+                        maskColor.withValues(alpha: leftAlpha),
+                        centerMask,
+                        centerMask,
+                        clearMask,
+                      ],
+                      stops: const [0.0, _leftFadeEnd, _rightFadeStart, 1.0],
+                    ).createShader(bounds);
+                  },
+                  child: Transform.translate(
+                    offset: Offset(-offset, 0),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }

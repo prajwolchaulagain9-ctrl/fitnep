@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import '../constants/app_assets.dart';
 import '../constants/app_constants.dart';
 import '../view/theme/app_theme.dart';
+import '../view/theme/app_tokens.dart';
 
 // Keep the original mark while adapting its colors and tagline to the app.
 class FitNepWordmark extends StatelessWidget {
-  const FitNepWordmark({super.key, this.width = 140});
+  const FitNepWordmark({super.key, this.width = 140, this.animate = false});
 
   static const assetPath = AppAssets.wordmark;
   static const tagline = 'Your Health Partner';
   final double width;
+  final bool animate;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +38,7 @@ class FitNepWordmark extends StatelessWidget {
       1,
       0,
     ]);
-    return Semantics(
+    final mark = Semantics(
       label: AppConstants.appName,
       image: true,
       child: ExcludeSemantics(
@@ -112,6 +114,18 @@ class FitNepWordmark extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+    if (!animate || MediaQuery.disableAnimationsOf(context)) return mark;
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: AppMotion.medium,
+      curve: Curves.easeOutCubic,
+      child: mark,
+      builder: (context, progress, child) => Opacity(
+        opacity: .72 + .28 * progress,
+        child: Transform.scale(scale: .94 + .06 * progress, child: child),
       ),
     );
   }

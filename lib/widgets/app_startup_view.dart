@@ -45,7 +45,7 @@ class _AppStartupViewState extends State<AppStartupView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Center(child: FitNepWordmark(width: 180)),
+          Center(child: FitNepWordmark(width: 180, animate: onRetry == null)),
           const SizedBox(height: 32),
           if (onRetry == null) ...[
             Semantics(

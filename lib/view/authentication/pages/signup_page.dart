@@ -8,6 +8,8 @@ import '../../../widgets/legal_links.dart';
 import '../../../widgets/password_form_field.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import '../widgets/auth_page.dart';
 import '../widgets/google_sign_in_button.dart';
 import 'password_recovery_pages.dart';
 
@@ -18,10 +20,13 @@ class SignupPage extends ConsumerStatefulWidget {
 }
 
 class _SignupPageState extends ConsumerState<SignupPage> {
+  static const _minimumPasswordLength = 8;
   final _form = GlobalKey<FormState>();
+  final _agreement = GlobalKey();
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _passwordFocus = FocusNode();
   final _confirmation = TextEditingController();
   bool _agreed = false;
   String? _consentError;
@@ -31,6 +36,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
     for (final controller in [_name, _email, _password, _confirmation]) {
       controller.dispose();
     }
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -49,8 +55,12 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   Future<void> _submit() async {
     if (ref.read(authenticationControllerProvider).isLoading) return;
     FocusScope.of(context).unfocus();
-    final valid = _form.currentState!.validate();
-    if (!_checkAgreement() || !valid) return;
+    final invalid = _form.currentState!.validateGranularly();
+    final agreed = _checkAgreement();
+    if (invalid.isNotEmpty || !agreed) {
+      _scrollTo(invalid.firstOrNull?.context ?? _agreement.currentContext);
+      return;
+    }
     final created = await ref
         .read(authenticationControllerProvider.notifier)
         .signUp(
@@ -63,7 +73,10 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   }
 
   Future<void> _google() async {
-    if (!_checkAgreement()) return;
+    if (!_checkAgreement()) {
+      _scrollTo(_agreement.currentContext);
+      return;
+    }
     await ref
         .read(authenticationControllerProvider.notifier)
         .signInWithGoogle(
@@ -72,84 +85,149 @@ class _SignupPageState extends ConsumerState<SignupPage> {
         );
   }
 
+  void _scrollTo(BuildContext? target) {
+    if (target == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !target.mounted) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .12,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : AppMotion.medium,
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final action = ref.watch(authenticationControllerProvider);
+    final routeAnimation = MediaQuery.disableAnimationsOf(context)
+        ? kAlwaysCompleteAnimation
+        : ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation;
+    final heading = routeAnimation.drive(
+      CurveTween(curve: const Interval(0, .72, curve: Curves.easeOut)),
+    );
+    final form = routeAnimation.drive(
+      CurveTween(curve: const Interval(.16, 1, curve: Curves.easeOutCubic)),
+    );
+    return AuthPage(
+      compact: true,
+      transition: routeAnimation.drive(CurveTween(curve: Curves.easeOutCubic)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FadeTransition(
+            opacity: heading,
+            child: Column(
+              spacing: AppSpacing.xs,
+              children: [
+                const AuthHeading(
+                  title: 'Create your account',
+                  description: 'Sign up to create your FitNep account.',
+                ),
+                Text(
+                  'If you sign up with email, we’ll ask you to verify it.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          FadeTransition(
+            opacity: form,
+            child: SlideTransition(
+              position: form.drive(
+                Tween(begin: const Offset(0, .02), end: Offset.zero),
+              ),
+              child: _formContent(context, action),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _formContent(BuildContext context, AuthenticationActionState action) {
     final busy = action.isLoading;
-    return RecoveryPage(
-      title: 'Create your account',
-      description: 'If you sign up with email, we’ll ask you to verify it.',
-      child: AutofillGroup(
-        child: Form(
-          key: _form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (action.errorMessage != null)
-                RecoveryMessage(action.errorMessage!),
-              TextFormField(
-                controller: _name,
-                readOnly: busy,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.name],
-                decoration: const InputDecoration(
-                  labelText: 'Full name',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Enter your name.'
-                    : value.trim().length > 100
-                    ? 'Use 100 characters or fewer.'
-                    : null,
-                onChanged: _clearError,
+    return AutofillGroup(
+      child: Form(
+        key: _form,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (action.errorMessage != null)
+              RecoveryMessage(action.errorMessage!),
+            TextFormField(
+              controller: _name,
+              readOnly: busy,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.name],
+              decoration: const InputDecoration(
+                labelText: 'Full name',
+                prefixIcon: Icon(Icons.person_outline_rounded),
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _email,
-                readOnly: busy,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [
-                  AutofillHints.email,
-                  AutofillHints.username,
-                ],
-                autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Email address',
-                  hintText: 'you@example.com',
-                  prefixIcon: Icon(Icons.mail_outline_rounded),
-                ),
-                validator: PasswordRecoveryService.emailError,
-                onChanged: _clearError,
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Enter your name.'
+                  : value.trim().length > 100
+                  ? 'Use 100 characters or fewer.'
+                  : null,
+              onChanged: _clearError,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _email,
+              readOnly: busy,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.email,
+                AutofillHints.username,
+              ],
+              autocorrect: false,
+              decoration: const InputDecoration(
+                labelText: 'Email address',
+                hintText: 'you@example.com',
+                prefixIcon: Icon(Icons.mail_outline_rounded),
               ),
-              const SizedBox(height: 12),
-              PasswordFormField(
-                controller: _password,
-                label: 'Password',
-                enabled: !busy,
-                autofillHints: const [AutofillHints.newPassword],
-                validator: (value) => value == null || value.length < 8
-                    ? 'Use at least 8 characters.'
-                    : null,
-                onChanged: _clearError,
-              ),
-              const SizedBox(height: 12),
-              PasswordFormField(
-                controller: _confirmation,
-                label: 'Confirm password',
-                enabled: !busy,
-                autofillHints: const [AutofillHints.newPassword],
-                validator: (value) => value == null || value.isEmpty
-                    ? 'Confirm your password.'
-                    : value != _password.text
-                    ? 'Passwords do not match.'
-                    : null,
-                onChanged: _clearError,
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 8),
-              CheckboxListTile(
+              validator: PasswordRecoveryService.emailError,
+              onChanged: _clearError,
+            ),
+            const SizedBox(height: 12),
+            PasswordFormField(
+              controller: _password,
+              focusNode: _passwordFocus,
+              label: 'Password',
+              enabled: !busy,
+              autofillHints: const [AutofillHints.newPassword],
+              validator: (value) =>
+                  value == null || value.length < _minimumPasswordLength
+                  ? 'Use at least $_minimumPasswordLength characters.'
+                  : null,
+              onChanged: _clearError,
+            ),
+            const SizedBox(height: 12),
+            PasswordFormField(
+              controller: _confirmation,
+              label: 'Confirm password',
+              enabled: !busy,
+              autofillHints: const [AutofillHints.newPassword],
+              validator: (value) => value == null || value.isEmpty
+                  ? 'Confirm your password.'
+                  : value != _password.text
+                  ? 'Passwords do not match.'
+                  : null,
+              onChanged: _clearError,
+              onSubmitted: (_) => _submit(),
+            ),
+            _passwordFeedback(),
+            const SizedBox(height: 8),
+            KeyedSubtree(
+              key: _agreement,
+              child: CheckboxListTile(
                 key: const Key('signup_agreement'),
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
@@ -165,41 +243,98 @@ class _SignupPageState extends ConsumerState<SignupPage> {
                         _consentError = null;
                       }),
               ),
-              if (_consentError != null) RecoveryMessage(_consentError!),
-              const LegalLinks(),
-              const SizedBox(height: 8),
-              FilledButton(
-                onPressed: busy ? null : _submit,
-                child: Text(
-                  busy && !action.isGoogleSignIn
-                      ? 'Creating account…'
-                      : 'Create account',
+            ),
+            if (_consentError != null) RecoveryMessage(_consentError!),
+            const LegalLinks(),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: busy ? null : _submit,
+              child: Text(
+                busy && !action.isGoogleSignIn
+                    ? 'Creating account…'
+                    : 'Create account',
+              ),
+            ),
+            const AuthenticationDivider(),
+            GoogleSignInButton(
+              isLoading: busy && action.isGoogleSignIn,
+              onPressed: busy ? null : _google,
+            ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Already have an account?'),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          _clearError();
+                          context.goNamed(AppRoutes.login);
+                        },
+                  child: const Text('Log in'),
                 ),
-              ),
-              const AuthenticationDivider(),
-              GoogleSignInButton(
-                isLoading: busy && action.isGoogleSignIn,
-                onPressed: busy ? null : _google,
-              ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  const Text('Already have an account?'),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () {
-                            _clearError();
-                            context.goNamed(AppRoutes.login);
-                          },
-                    child: const Text('Log in'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _passwordFeedback() => ListenableBuilder(
+    listenable: Listenable.merge([_password, _confirmation, _passwordFocus]),
+    builder: (context, _) {
+      if (!_passwordFocus.hasFocus &&
+          _password.text.isEmpty &&
+          _confirmation.text.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.sm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: AppSpacing.xxs,
+          children: [
+            _requirement(
+              context,
+              'At least $_minimumPasswordLength characters',
+              _password.text.length >= _minimumPasswordLength,
+            ),
+            if (_confirmation.text.isNotEmpty &&
+                _confirmation.text == _password.text)
+              _requirement(context, 'Passwords match', true),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _requirement(BuildContext context, String text, bool satisfied) {
+    final theme = Theme.of(context);
+    final color = satisfied
+        ? fitToneColors(context, FitTone.success).foreground
+        : theme.colorScheme.onSurfaceVariant;
+    return Semantics(
+      label: satisfied ? '$text, satisfied' : '$text, required',
+      excludeSemantics: true,
+      child: Row(
+        spacing: AppSpacing.xs,
+        children: [
+          Icon(
+            satisfied
+                ? Icons.check_circle_outline_rounded
+                : Icons.radio_button_unchecked_rounded,
+            color: color,
+            size: AppSizes.iconSmall,
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(color: color),
+            ),
+          ),
+        ],
       ),
     );
   }

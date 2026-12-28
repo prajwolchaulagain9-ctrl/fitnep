@@ -9,11 +9,12 @@ enum IconError: Error {
 }
 
 let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-let graphite = CGColor(colorSpace: colorSpace, components: [52.0 / 255, 59.0 / 255, 54.0 / 255, 1])!
-let sage = (red: 215, green: 226, blue: 217)
+// Match AppColors in lib/view/theme/app_theme.dart and the Android adaptive backgrounds.
+let graphite = CGColor(colorSpace: colorSpace, components: [37.0 / 255, 48.0 / 255, 44.0 / 255, 1])!
+let sage = (red: 131, green: 201, blue: 165)
 
-let linen = CGColor(colorSpace: colorSpace, components: [231.0 / 255, 235.0 / 255, 215.0 / 255, 1])!
-let olive = (red: 59, green: 76, blue: 45)
+let linen = CGColor(colorSpace: colorSpace, components: [233.0 / 255, 237.0 / 255, 220.0 / 255, 1])!
+let olive = (red: 82, green: 97, blue: 59)
 
 func launcherMark(ink: (red: Int, green: Int, blue: Int)) throws -> CGImage {
     let source = URL(fileURLWithPath: "lib/view/assets/images/fitnep_logo.png")

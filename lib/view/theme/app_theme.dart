@@ -43,11 +43,11 @@ class AppColors {
   static const chartWarning = Color(0xFFBF7D1A);
   static const chartReview = Color(0xFF8669C9);
 
-  // Match the existing light and dark launcher artwork.
-  static const logoBackground = Color(0xFFE7EBD7);
-  static const logoForeground = Color(0xFF3B4C2D);
-  static const darkLogoBackground = Color(0xFF343B36);
-  static const darkLogoForeground = Color(0xFFD7E2D9);
+  // Keep the native launcher artwork in sync when changing these colors.
+  static const logoBackground = primaryContainer;
+  static const logoForeground = primary;
+  static const darkLogoBackground = darkSelectedFill;
+  static const darkLogoForeground = darkPrimary;
 
   // Backgrounds and text
   static const background = Color(0xFFF5F5EC);

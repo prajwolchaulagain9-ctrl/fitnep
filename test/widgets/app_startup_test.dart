@@ -4,6 +4,9 @@ import 'dart:async';
 
 import 'package:fitnep/main.dart' as app;
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/pages/login_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/view/theme/app_tokens.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +15,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
+import '../support/reduced_motion.dart';
 
 void main() {
   for (final (mode, deviceBrightness, appBrightness) in [
@@ -43,10 +47,25 @@ void main() {
           ),
         );
 
-        expect(
-          Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
-          appBrightness,
+        final wordmark = find.byType(FitNepWordmark);
+        expect(Theme.of(tester.element(wordmark)).brightness, appBrightness);
+        final badge = find.descendant(
+          of: wordmark,
+          matching: find.byType(ColoredBox),
         );
+        expect(
+          tester.widget<ColoredBox>(badge).color,
+          appBrightness == Brightness.dark
+              ? AppColors.darkLogoBackground
+              : AppColors.logoBackground,
+        );
+        final reveal = find.descendant(
+          of: wordmark,
+          matching: find.byType(Opacity),
+        );
+        expect(tester.widget<Opacity>(reveal).opacity, lessThan(1));
+        await tester.pump(AppMotion.medium);
+        expect(tester.widget<Opacity>(reveal).opacity, 1);
         ready.complete();
         await tester.pumpAndSettle();
         expect(find.text('Learn about FitNep'), findsOneWidget);
@@ -102,7 +121,7 @@ void main() {
   );
 
   testWidgets(
-    "Given the branded startup on a small screen with large text, when it shows, then it fits the screen",
+    "Given large text and reduced motion on a small screen, startup fits without animating the logo",
     (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
@@ -110,6 +129,11 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
       final ready = Completer<void>();
       await tester.pumpWidget(
         ProviderScope(
@@ -122,7 +146,12 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.byType(FitNepWordmark), findsOneWidget);
+      final wordmark = find.byType(FitNepWordmark);
+      expect(wordmark, findsOneWidget);
+      expect(
+        find.descendant(of: wordmark, matching: find.byType(Opacity)),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
       ready.complete();
       await tester.pumpAndSettle();
@@ -244,9 +273,10 @@ void main() {
       expect(find.text('Create your account'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
+      useReducedMotion(tester);
       await tester.tap(find.byKey(const Key('welcome_login_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byType(LoginPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

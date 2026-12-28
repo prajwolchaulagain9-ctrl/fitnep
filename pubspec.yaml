@@ -68,6 +68,9 @@ flutter:
   assets:
     - lib/view/assets/icons/google_g.png
     - lib/view/assets/images/fitnep_logo.png
+    - lib/view/assets/images/fitnep_logo_transparent.png
+    - lib/view/assets/images/himalaya_light.webp
+    - lib/view/assets/images/himalaya_dark.webp
     - lib/view/assets/images/training.webp
     - lib/view/assets/images/nutrition.webp
     - lib/view/assets/fonts/Inter-LICENSE.txt

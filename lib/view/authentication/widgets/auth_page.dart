@@ -1,0 +1,79 @@
+import 'package:flutter/material.dart';
+
+import '../../../widgets/app_page.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
+import 'auth_hero.dart';
+
+class AuthPage extends StatelessWidget {
+  const AuthPage({
+    required this.child,
+    this.compact = false,
+    this.showBackButton = true,
+    this.transition = kAlwaysCompleteAnimation,
+    super.key,
+  });
+
+  final Widget child;
+  final bool compact;
+  final bool showBackButton;
+  final Animation<double> transition;
+
+  @override
+  Widget build(BuildContext context) => AppPage(
+    alignment: Alignment.topCenter,
+    padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AuthHero(
+          compact: compact,
+          showBackButton: showBackButton,
+          transition: transition,
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? AppSpacing.xxl : AppSpacing.xl,
+          ),
+          child: child,
+        ),
+      ],
+    ),
+  );
+}
+
+class AuthHeading extends StatelessWidget {
+  const AuthHeading({
+    required this.title,
+    required this.description,
+    super.key,
+  });
+
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpacing.xxs,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineMedium?.copyWith(
+              color: theme.colorScheme.primary,
+            ),
+          ),
+        ),
+        Text(
+          description,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyLarge,
+        ),
+      ],
+    );
+  }
+}

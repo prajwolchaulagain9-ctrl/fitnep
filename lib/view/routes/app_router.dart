@@ -777,7 +777,25 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.signup,
         path: AppRoutes.signupPath,
-        builder: (context, state) => const SignupPage(),
+        pageBuilder: (context, state) {
+          final duration = MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 320);
+          return CustomTransitionPage<void>(
+            key: state.pageKey,
+            name: state.name,
+            transitionDuration: duration,
+            reverseTransitionDuration: duration,
+            // The page animates its logo and form without moving the artwork.
+            transitionsBuilder: (
+              context,
+              animation,
+              secondaryAnimation,
+              child,
+            ) => child,
+            child: const SignupPage(),
+          );
+        },
       ),
       GoRoute(
         name: AppRoutes.verifyEmail,

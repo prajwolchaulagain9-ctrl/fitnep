@@ -47,6 +47,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../support/offline_hosted_session.dart';
+import '../support/reduced_motion.dart';
 import '../features/admin/admin_fakes.dart';
 import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
 
@@ -824,6 +825,7 @@ Future<(GoRouter, ProviderContainer)> _pumpAdmin(
   AdminLocalDatasource? clients,
   AuthenticationController? auth,
 }) async {
+  useReducedMotion(tester);
   final base = DateTime.utc(2026, 12, 1);
   final container = ProviderContainer(
     retry: (_, _) => null,

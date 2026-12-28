@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/reduced_motion.dart';
 import '../dietitian/dietitian_fakes.dart' show NoNotifications;
 import 'admin_fakes.dart';
 
@@ -101,6 +102,7 @@ void main() {
       expect(clients.loads, 1);
 
       // Signing out leaves the admin pages and resets admin data.
+      useReducedMotion(tester);
       identities.add(null);
       accounts.add(null);
       await tester.pumpAndSettle();

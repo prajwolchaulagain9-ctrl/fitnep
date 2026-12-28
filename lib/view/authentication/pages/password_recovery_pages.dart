@@ -1,19 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../widgets/password_form_field.dart';
 import '../../routes/app_routes.dart';
-import '../../shared/top_back_button.dart';
-import '../../../widgets/app_page.dart';
-import '../../../widgets/fitnep_wordmark.dart';
-import '../../../widgets/wellness_illustration.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
-import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
+import '../widgets/auth_page.dart';
 
-// One compact layout for login, registration and recovery.
+// One compact layout for registration and recovery.
 class RecoveryPage extends StatelessWidget {
   const RecoveryPage({
     super.key,
@@ -41,62 +36,16 @@ class RecoveryPage extends StatelessWidget {
           ),
         ),
       ),
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: base.appBarTheme.systemOverlayStyle ?? SystemUiOverlayStyle.dark,
-        child: AppPage(
-          alignment: Alignment.topCenter,
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Spacer(),
-                  const FitNepWordmark(width: 40),
-                  const ThemeModeButton(),
-                  if (showBackButton) const PublicPageBackButton(),
-                ],
-              ),
-              const SizedBox(height: 12),
-              GradientHeader(
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: base.textTheme.headlineMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            description,
-                            style: base.textTheme.bodyMedium?.copyWith(
-                              color: base.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    if (MediaQuery.sizeOf(context).height > 600 &&
-                        MediaQuery.viewInsetsOf(context).bottom == 0)
-                      const ExcludeSemantics(
-                        child: WellnessIllustration(
-                          scene: WellnessScene.care,
-                          size: 58,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              FitCard(child: child),
-            ],
-          ),
+      child: AuthPage(
+        compact: true,
+        showBackButton: showBackButton,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AuthHeading(title: title, description: description),
+            const SizedBox(height: AppSpacing.lg),
+            FitCard(child: child),
+          ],
         ),
       ),
     );

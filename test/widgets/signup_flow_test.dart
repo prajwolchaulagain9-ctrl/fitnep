@@ -11,9 +11,11 @@ import 'dart:ui' as ui;
 
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fitnep/constants/app_assets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/pages/signup_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
@@ -28,6 +30,7 @@ import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/model/health_assessment/client_intake_form.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
+import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -38,6 +41,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/memory_session_preference_store.dart';
 import '../support/empty_notifications.dart';
+import '../support/reduced_motion.dart';
 
 class _IntakeWorkspace extends Fake implements IntakeWorkspaceRepository {
   @override
@@ -266,7 +270,9 @@ Future<ProviderContainer> _open(
   bool newGoogleAccount = false,
   RegistrationPrivacyRequest? privacy,
   Future<bool> Function()? staffPasswordCheck,
+  bool reduceMotion = true,
 }) async {
+  if (reduceMotion) useReducedMotion(tester);
   if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
     await tester.runAsync(_loadCaptureFonts);
   }
@@ -636,7 +642,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Sign up'));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
-      expect(find.byType(FitNepWordmark), findsOneWidget);
+      expect(find.bySemanticsLabel('FitNep'), findsOneWidget);
       expect(find.text('Continue with Google'), findsOneWidget);
       expect(find.byType(TextFormField), findsNWidgets(4));
       await _snapshot(tester, 'signup-top');
@@ -645,6 +651,110 @@ void main() {
       );
       await tester.pumpAndSettle();
       await _snapshot(tester, 'signup-bottom');
+      expect(tester.takeException(), isNull);
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    'Signup compacts its logo without moving the mountains during navigation',
+    (tester) async {
+      final auth = _Auth();
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final container = await _open(tester, auth, reduceMotion: false);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.login);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+
+      final artwork = find.byKey(const ValueKey(AppAssets.himalayaLight));
+      final wordmark = find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image == const AssetImage(AppAssets.transparentWordmark),
+      );
+      final originalArt = tester.getRect(artwork);
+      final originalLogo = tester.getSize(wordmark).width;
+      unawaited(router.pushNamed<void>(AppRoutes.signup));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      final signup = find.byType(SignupPage);
+      final signupArt = find.descendant(of: signup, matching: artwork);
+      final signupLogo = find.descendant(of: signup, matching: wordmark);
+      expect(tester.getRect(signupArt), originalArt);
+      expect(
+        tester.getSize(signupLogo).width,
+        inExclusiveRange(100, originalLogo),
+      );
+      await tester.pump(const Duration(milliseconds: 320));
+      expect(tester.getRect(signupArt), originalArt);
+      expect(tester.getSize(signupLogo).width, 100);
+      expect(
+        find.text('Sign up to create your FitNep account.'),
+        findsOneWidget,
+      );
+      await _close(tester, auth);
+    },
+  );
+
+  testWidgets(
+    'Compact signup scrolls to errors and keeps password feedback and focus across themes',
+    (tester) async {
+      final auth = _Auth();
+      final container = await _open(tester, auth);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(tester.view.resetViewInsets);
+      container.read(appRouterProvider).goNamed(AppRoutes.signup);
+      await tester.pumpAndSettle();
+      final create = find.widgetWithText(FilledButton, 'Create account');
+      await tester.ensureVisible(create);
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextFormField);
+      expect(fields.first.hitTestable(), findsOneWidget);
+      expect(find.text('Enter your name.'), findsOneWidget);
+      expect(auth.signUps, 0);
+      expect(
+        tester
+            .widget<CheckboxListTile>(find.byKey(const Key('signup_agreement')))
+            .value,
+        isFalse,
+      );
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 210);
+      await tester.pump();
+      await tester.ensureVisible(fields.at(2));
+      await tester.enterText(fields.at(2), '1234567');
+      await tester.pump();
+      expect(find.text('At least 8 characters'), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked_rounded), findsOneWidget);
+      await tester.enterText(fields.at(2), '12345678');
+      await tester.ensureVisible(fields.at(3));
+      await tester.enterText(fields.at(3), '12345678');
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_circle_outline_rounded), findsNWidgets(2));
+      expect(find.text('Passwords match'), findsOneWidget);
+
+      final confirm = find.descendant(
+        of: fields.at(3),
+        matching: find.byType(EditableText),
+      );
+      final focus = tester.widget<EditableText>(confirm).focusNode;
+      expect(focus.hasFocus, isTrue);
+      container.read(themeModeProvider.notifier).select(ThemeMode.dark);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(confirm).focusNode, same(focus));
+      expect(focus.hasFocus, isTrue);
+      expect(tester.widget<EditableText>(confirm).controller.text, '12345678');
+      expect(
+        find.byKey(const ValueKey(AppAssets.himalayaDark)),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await _close(tester, auth);
     },
@@ -816,6 +926,7 @@ void main() {
       );
       container.read(appRouterProvider).go(AppRoutes.signupPath);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('signup_agreement')));
       await tester.tap(find.byKey(const Key('signup_agreement')));
       await tester.ensureVisible(find.text('Continue with Google'));
       await tester.tap(find.text('Continue with Google'));
