@@ -7,6 +7,7 @@ import '../../../model/onboarding/onboarding_journey.dart';
 import '../../../viewmodel/account/own_profile_controller.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
 import '../../../viewmodel/client/client_engagement.dart';
+import '../../../viewmodel/client/client_health_data.dart';
 import '../../../viewmodel/client/water_intake.dart';
 import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/consultations/consultation_controller.dart';
@@ -85,6 +86,7 @@ class ClientHomePage extends ConsumerWidget {
         ref.invalidate(clientMeasurementHistoryProvider(clientId));
         ref.invalidate(clientBmiCheckInProvider(clientId));
         refreshClientEngagement(ref, clientId);
+        ref.invalidate(healthDataRecordsProvider);
         _refreshDashboardRecords(ref);
         await Future.wait<Object?>([
           ref.read(clientOnboardingJourneyProvider(clientId).future),
@@ -92,6 +94,7 @@ class ClientHomePage extends ConsumerWidget {
           ref.read(ownConsultationsProvider(clientId).future),
           ref.read(clientEngagementProvider(clientId).future),
           ref.read(waterTrackerProvider(clientId).notifier).refresh(),
+          ref.read(healthDataRecordsProvider.future),
         ]).then<void>((_) {}, onError: (Object _) {});
       },
       children: [

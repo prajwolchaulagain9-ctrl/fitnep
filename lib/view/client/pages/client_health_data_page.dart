@@ -8,8 +8,10 @@ import '../../../widgets/ui/fitnep_ui.dart';
 /// Connect the client's phone to FitNep so steps and activity minutes are
 /// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
 /// Health Connect permission handling replaces the Part 1 toggle. Part 4 adds
-/// mock fixture data for development and demonstration. The screen shows an
-/// empty state when disconnected and never invents readings.
+/// mock fixture data for development and demonstration. Part 5 integrates the
+/// health-data repository with the client dashboard: today's steps and
+/// activity minutes are shown with a source indicator, and pull-to-refresh
+/// updates the data. No fabricated readings are ever shown.
 class ClientHealthDataPage extends ConsumerWidget {
   const ClientHealthDataPage({super.key});
 
@@ -17,12 +19,16 @@ class ClientHealthDataPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
-    final records = ref.watch(healthDataRecordsProvider);
+    final today = ref.watch(healthDataTodayProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: FitAppBar(title: 'Health Data'),
       body: FitPageList(
+        onRefresh: () async {
+          ref.invalidate(healthDataRecordsProvider);
+          await ref.read(healthDataRecordsProvider.future);
+        },
         children: [
           const SizedBox(height: AppSpacing.lg),
           Text(
@@ -42,11 +48,11 @@ class ClientHealthDataPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Steps today'),
           const SizedBox(height: AppSpacing.md),
-          _StepsCard(records: records),
+          _StepsTodayCard(today: today),
           const SizedBox(height: AppSpacing.md),
           const SectionHeader(title: 'Activity minutes'),
           const SizedBox(height: AppSpacing.md),
-          _ActivityMinutesCard(records: records),
+          _ActivityMinutesTodayCard(today: today),
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Connection status'),
           const SizedBox(height: AppSpacing.md),
@@ -95,7 +101,7 @@ class ClientHealthDataPage extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.section),
-          _RecordsSection(records: records),
+          _RecordsSection(),
           const SizedBox(height: AppSpacing.section),
           if (!connected)
             FitNotice(
@@ -207,39 +213,39 @@ class ClientHealthDataPage extends ConsumerWidget {
   }
 }
 
-/// Shows the latest step count from the records, or an empty/loading state.
-class _StepsCard extends ConsumerWidget {
-  const _StepsCard({required this.records});
+/// Shows today's total steps from the health-data repository, with source
+/// indicator and recording date.
+class _StepsTodayCard extends ConsumerWidget {
+  const _StepsTodayCard({required this.today});
 
-  final AsyncValue<HealthDataResult> records;
+  final AsyncValue<HealthDataToday> today;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return records.when(
-      data: (result) => _MetricCard(
+    return today.when(
+      data: (todayData) => _MetricCard(
         icon: Icons.directions_walk_rounded,
-        label: 'Steps',
-        value: result.latest?.steps.toString() ?? '—',
-        caption: result.latest != null
-            ? '${result.latest!.recordedAtDisplay} · ${_sourceLabel(result.latest!)}'
-            : _emptyCaption(result),
-        tone: result.latest != null ? FitTone.info : FitTone.neutral,
-        isMock: result.latest?.isMock ?? false,
-        loading: result.isLoading,
-        error: result.hasError ? result.error : null,
+        label: 'Steps today',
+        value: todayData.hasData
+            ? todayData.totalSteps.toString()
+            : '—',
+        caption: todayData.hasData
+            ? '${todayData.latestRecordedAtDisplay ?? ''} · ${todayData.sourceDisplayLabel}'
+            : 'Not connected',
+        tone: todayData.hasData ? FitTone.info : FitTone.neutral,
+        isMock: todayData.isMock,
       ),
       loading: () => _MetricCard(
         icon: Icons.directions_walk_rounded,
-        label: 'Steps',
+        label: 'Steps today',
         value: '—',
         caption: 'Loading',
         tone: FitTone.neutral,
         isMock: false,
-        loading: true,
       ),
       error: (error, _) => _MetricCard(
         icon: Icons.directions_walk_rounded,
-        label: 'Steps',
+        label: 'Steps today',
         value: '—',
         caption: 'Could not load',
         tone: FitTone.danger,
@@ -250,39 +256,39 @@ class _StepsCard extends ConsumerWidget {
   }
 }
 
-/// Shows the latest active minutes from the records, or an empty/loading state.
-class _ActivityMinutesCard extends ConsumerWidget {
-  const _ActivityMinutesCard({required this.records});
+/// Shows today's total active minutes from the health-data repository, with
+/// source indicator and recording date.
+class _ActivityMinutesTodayCard extends ConsumerWidget {
+  const _ActivityMinutesTodayCard({required this.today});
 
-  final AsyncValue<HealthDataResult> records;
+  final AsyncValue<HealthDataToday> today;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return records.when(
-      data: (result) => _MetricCard(
+    return today.when(
+      data: (todayData) => _MetricCard(
         icon: Icons.fitness_center_rounded,
-        label: 'Active minutes',
-        value: result.latest?.activeMinutes.toString() ?? '—',
-        caption: result.latest != null
-            ? '${result.latest!.recordedAtDisplay} · ${_sourceLabel(result.latest!)}'
-            : _emptyCaption(result),
-        tone: result.latest != null ? FitTone.info : FitTone.neutral,
-        isMock: result.latest?.isMock ?? false,
-        loading: result.isLoading,
-        error: result.hasError ? result.error : null,
+        label: 'Activity minutes',
+        value: todayData.hasData
+            ? todayData.totalActiveMinutes.toString()
+            : '—',
+        caption: todayData.hasData
+            ? '${todayData.latestRecordedAtDisplay ?? ''} · ${todayData.sourceDisplayLabel}'
+            : 'Not connected',
+        tone: todayData.hasData ? FitTone.info : FitTone.neutral,
+        isMock: todayData.isMock,
       ),
       loading: () => _MetricCard(
         icon: Icons.fitness_center_rounded,
-        label: 'Active minutes',
+        label: 'Activity minutes',
         value: '—',
         caption: 'Loading',
         tone: FitTone.neutral,
         isMock: false,
-        loading: true,
       ),
       error: (error, _) => _MetricCard(
         icon: Icons.fitness_center_rounded,
-        label: 'Active minutes',
+        label: 'Activity minutes',
         value: '—',
         caption: 'Could not load',
         tone: FitTone.danger,
@@ -293,7 +299,7 @@ class _ActivityMinutesCard extends ConsumerWidget {
   }
 }
 
-/// A metric card that shows loading, mock-labelled, or real values.
+/// A metric card that shows today's value, source indicator, and recording date.
 class _MetricCard extends StatelessWidget {
   const _MetricCard({
     required this.icon,
@@ -302,7 +308,6 @@ class _MetricCard extends StatelessWidget {
     required this.caption,
     required this.tone,
     this.isMock = false,
-    this.loading = false,
     this.error,
   });
 
@@ -312,7 +317,6 @@ class _MetricCard extends StatelessWidget {
   final String caption;
   final FitTone tone;
   final bool isMock;
-  final bool loading;
   final String? error;
 
   @override
@@ -339,14 +343,7 @@ class _MetricCard extends StatelessWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.xxs),
-                    if (loading)
-                      Text(
-                        'Loading…',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      )
-                    else if (error != null)
+                    if (error != null)
                       Text(
                         error!,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -374,9 +371,30 @@ class _MetricCard extends StatelessWidget {
                                 borderRadius: AppRadius.medium,
                               ),
                               child: Text(
-                                'MOCK',
+                                'MOCK DATA',
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onPrimaryContainer,
+                                  color:
+                                      theme.colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: AppSpacing.xxs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.secondaryContainer,
+                                borderRadius: AppRadius.medium,
+                              ),
+                              child: Text(
+                                'HEALTH CONNECT',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme
+                                      .onSecondaryContainer,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -404,12 +422,11 @@ class _MetricCard extends StatelessWidget {
 
 /// Shows the list of health data records with source labels.
 class _RecordsSection extends ConsumerWidget {
-  const _RecordsSection({required this.records});
-
-  final AsyncValue<HealthDataResult> records;
+  const _RecordsSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final records = ref.watch(healthDataRecordsProvider);
     return records.when(
       data: (result) {
         if (result.isLoading) {
@@ -426,7 +443,8 @@ class _RecordsSection extends ConsumerWidget {
           return FitEmptyState(
             icon: Icons.info_outline_rounded,
             title: 'No health data yet',
-            message: 'Connect your phone to see steps and activity minutes.',
+            message:
+                'Connect your phone to see steps and activity minutes.',
           );
         }
         return FitCard(
@@ -457,7 +475,7 @@ class _RecordsSection extends ConsumerWidget {
   }
 }
 
-/// One row in the recent activity list, with an explicit MOCK label.
+/// One row in the recent activity list, with an explicit source label.
 class _RecordTile extends StatelessWidget {
   const _RecordTile({required this.record});
 
@@ -499,15 +517,15 @@ class _RecordTile extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: record.isMock
                       ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHighest,
+                      : theme.colorScheme.secondaryContainer,
                   borderRadius: AppRadius.medium,
                 ),
                 child: Text(
-                  record.isMock ? 'MOCK_FIXTURE' : record.source,
+                  record.sourceDisplayLabel,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: record.isMock
                         ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSurfaceVariant,
+                        : theme.colorScheme.onSecondaryContainer,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -525,18 +543,4 @@ class _RecordTile extends StatelessWidget {
       ),
     );
   }
-}
-
-String _emptyCaption(HealthDataResult result) {
-  if (result.hasError) {
-    return 'Could not load. Tap Try connecting.';
-  }
-  if (result.isLoading) {
-    return 'Loading';
-  }
-  return 'Not connected';
-}
-
-String _sourceLabel(HealthDataRecord record) {
-  return record.isMock ? 'MOCK_FIXTURE' : record.source;
 }

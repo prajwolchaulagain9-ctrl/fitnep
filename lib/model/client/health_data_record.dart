@@ -58,6 +58,10 @@ class HealthDataRecord {
   String get recordedAtDisplay =>
       DateFormat.yMd().add_jm().format(recordedAt.toLocal());
 
+  /// Human-readable source label for display: "MOCK DATA" for mock fixtures,
+  /// "HEALTH CONNECT" for real device data.
+  String get sourceDisplayLabel => isMock ? 'MOCK DATA' : 'HEALTH CONNECT';
+
   Map<String, dynamic> toJson() => {
         'steps': steps,
         'active_minutes': activeMinutes,
@@ -65,6 +69,88 @@ class HealthDataRecord {
         'source': source,
         'is_mock': isMock,
       };
+}
+
+/// Today's aggregated health data computed from a list of records.
+///
+/// Only records whose local date matches today are included. Steps and active
+/// minutes are summed across all today's records; the latest recording date
+/// and source label come from the newest today's record.
+class HealthDataToday {
+  const HealthDataToday({
+    required this.totalSteps,
+    required this.totalActiveMinutes,
+    required this.latestRecordedAt,
+    required this.sourceDisplayLabel,
+    required this.isMock,
+    required this.hasData,
+  });
+
+  /// Computes today's aggregates from [records].
+  factory HealthDataToday.fromRecords(List<HealthDataRecord> records) {
+    final now = DateTime.now();
+    final todayRecords = <HealthDataRecord>[];
+    for (final record in records) {
+      final local = record.recordedAt.toLocal();
+      if (local.year == now.year &&
+          local.month == now.month &&
+          local.day == now.day) {
+        todayRecords.add(record);
+      }
+    }
+
+    if (todayRecords.isEmpty) {
+      return const HealthDataToday(
+        totalSteps: 0,
+        totalActiveMinutes: 0,
+        latestRecordedAt: null,
+        sourceDisplayLabel: '—',
+        isMock: false,
+        hasData: false,
+      );
+    }
+
+    final totalSteps =
+        todayRecords.fold<int>(0, (sum, r) => sum + r.steps);
+    final totalActiveMinutes =
+        todayRecords.fold<int>(0, (sum, r) => sum + r.activeMinutes);
+    final latest = todayRecords.reduce(
+      (a, b) => a.recordedAt.isAfter(b.recordedAt) ? a : b,
+    );
+
+    return HealthDataToday(
+      totalSteps: totalSteps,
+      totalActiveMinutes: totalActiveMinutes,
+      latestRecordedAt: latest.recordedAt,
+      sourceDisplayLabel: latest.sourceDisplayLabel,
+      isMock: latest.isMock,
+      hasData: true,
+    );
+  }
+
+  /// Total steps recorded today.
+  final int totalSteps;
+
+  /// Total active minutes recorded today.
+  final int totalActiveMinutes;
+
+  /// The most recent recording date/time today, or null if no data.
+  final DateTime? latestRecordedAt;
+
+  /// Display label for the data source: "MOCK DATA" or "HEALTH CONNECT".
+  final String sourceDisplayLabel;
+
+  /// True when the latest record is from mock fixtures.
+  final bool isMock;
+
+  /// True when there is at least one record for today.
+  final bool hasData;
+
+  /// The Nepal date of the latest recording, formatted for display.
+  String? get latestRecordedAtDisplay {
+    if (latestRecordedAt == null) return null;
+    return DateFormat.yMd().add_jm().format(latestRecordedAt!.toLocal());
+  }
 }
 
 /// The result of reading health data from a repository.

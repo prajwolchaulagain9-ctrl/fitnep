@@ -6,8 +6,8 @@ import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
-/// A card on the client Home that shows whether the phone's health data is
-/// connected and lets the client open the Health Data screen to connect it.
+/// A card on the client Home that shows today's health data and lets the
+/// client open the Health Data screen to connect or refresh it.
 class ClientHealthDataSection extends ConsumerWidget {
   const ClientHealthDataSection({super.key});
 
@@ -15,7 +15,7 @@ class ClientHealthDataSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
-    final records = ref.watch(healthDataRecordsProvider);
+    final today = ref.watch(healthDataTodayProvider);
     final theme = Theme.of(context);
 
     return FitCard(
@@ -39,26 +39,9 @@ class ClientHealthDataSection extends ConsumerWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.xxs),
-                    records.when(
-                      data: (result) {
-                        if (result.isLoading) {
-                          return Text(
-                            'Loading…',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          );
-                        }
-                        if (result.hasError) {
-                          return Text(
-                            'Could not load',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.error,
-                            ),
-                          );
-                        }
-                        final latest = result.latest;
-                        if (latest == null) {
+                    today.when(
+                      data: (todayData) {
+                        if (!todayData.hasData) {
                           return Text(
                             _sectionMessage(status),
                             style: theme.textTheme.bodyMedium?.copyWith(
@@ -70,20 +53,38 @@ class ClientHealthDataSection extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              latest.isMock
-                                  ? 'Mock data: ${latest.steps} steps'
-                                  : '${latest.steps} steps',
+                              todayData.isMock
+                                  ? 'Mock data: ${todayData.totalSteps} steps'
+                                  : '${todayData.totalSteps} steps today',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
-                            if (latest.isMock)
-                              Text(
-                                'source: MOCK_FIXTURE · isMock: true',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
+                            Container(
+                              margin: const EdgeInsets.only(
+                                top: AppSpacing.xxs,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                                vertical: AppSpacing.xxs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: todayData.isMock
+                                    ? theme.colorScheme.primaryContainer
+                                    : theme.colorScheme.secondaryContainer,
+                                borderRadius: AppRadius.medium,
+                              ),
+                              child: Text(
+                                todayData.sourceDisplayLabel,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: todayData.isMock
+                                      ? theme.colorScheme.onPrimaryContainer
+                                      : theme.colorScheme
+                                          .onSecondaryContainer,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
+                            ),
                           ],
                         );
                       },

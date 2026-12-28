@@ -81,3 +81,14 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
     return repository.getStepsAndActivity();
   },
 );
+
+/// Today's aggregated health data (steps and activity minutes) from the
+/// selected repository.
+///
+/// Depends on [healthDataRecordsProvider], so refreshing that provider also
+/// refreshes this one. Returns [HealthDataToday] with today's totals, latest
+/// recording date, and source label ("MOCK DATA" or "HEALTH CONNECT").
+final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
+  final result = await ref.watch(healthDataRecordsProvider.future);
+  return HealthDataToday.fromRecords(result.records);
+});
