@@ -6,6 +6,7 @@ import '../../../widgets/password_form_field.dart';
 import '../../../widgets/pre_login_field_surface.dart';
 import '../widgets/auth_submit_button.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../../repo/authentication/password_recovery_service.dart';
 import '../widgets/auth_illustration.dart';
@@ -91,7 +92,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   }
 
   Future<void> _send() async {
-    if (_busy || !_validateRecoveryForm(context, _form)) return;
+    if (_busy || !_validateRecoveryForm(_form)) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -132,7 +133,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
           ),
           const SizedBox(height: AppSpacing.lg),
           FilledButton(
-            onPressed: () => context.pushNamed(AppRoutes.resetPassword),
+            onPressed: () => context.pushPublicNamed(AppRoutes.resetPassword),
             child: const Text('Use a reset link'),
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -176,7 +177,7 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
           TextButton(
             onPressed: _busy
                 ? null
-                : () => context.pushNamed(AppRoutes.resetPassword),
+                : () => context.pushPublicNamed(AppRoutes.resetPassword),
             child: const Text('Already have a reset link?'),
           ),
         ],
@@ -268,7 +269,7 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
 
   Future<void> _reset() async {
     final code = _code;
-    if (_busy || code == null || !_validateRecoveryForm(context, _form)) return;
+    if (_busy || code == null || !_validateRecoveryForm(_form)) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -354,6 +355,8 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
         Icons.lock_outline_rounded,
       ),
     };
+    const linkLabel = 'Reset link or code';
+    final showLabelAbove = MediaQuery.textScalerOf(context).scale(16) >= 28;
     return PopScope(
       canPop: !_needsSignOut,
       child: _RecoveryScreen(
@@ -382,19 +385,26 @@ class _ResetPasswordPageState extends ConsumerState<ResetPasswordPage> {
                 child: const Text('Request a new reset link'),
               )
             else if (_code == null) ...[
-              PreLoginFieldSurface(
-                child: TextField(
-                  controller: _link,
-                  readOnly: _busy,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.url,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    labelText: 'Reset link or code',
-                    prefixIcon: Icon(Icons.link_rounded),
+              if (showLabelAbove) ...[
+                const ExcludeSemantics(child: Text(linkLabel)),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+              Semantics(
+                label: showLabelAbove ? linkLabel : null,
+                child: PreLoginFieldSurface(
+                  child: TextField(
+                    controller: _link,
+                    readOnly: _busy,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.done,
+                    decoration: InputDecoration(
+                      labelText: showLabelAbove ? null : linkLabel,
+                      prefixIcon: const Icon(Icons.link_rounded),
+                    ),
+                    onSubmitted: (_) => _verify(),
                   ),
-                  onSubmitted: (_) => _verify(),
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
@@ -551,21 +561,9 @@ class _RecoveryScreen extends StatelessWidget {
   }
 }
 
-bool _validateRecoveryForm(BuildContext context, GlobalKey<FormState> form) {
+bool _validateRecoveryForm(GlobalKey<FormState> form) {
   final invalid = form.currentState!.validateGranularly().firstOrNull;
   if (invalid == null) return true;
-
-  final duration = MediaQuery.disableAnimationsOf(context)
-      ? Duration.zero
-      : AppMotion.medium;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!invalid.mounted) return;
-    Scrollable.ensureVisible(
-      invalid.context,
-      alignment: .12,
-      duration: duration,
-      curve: Curves.easeOutCubic,
-    );
-  });
+  revealAuthField(invalid.context);
   return false;
 }

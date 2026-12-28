@@ -33,6 +33,7 @@ class _PreLoginFieldSurfaceState extends State<PreLoginFieldSurface> {
         child: widget.child,
         builder: (context, progress, child) => InputDecorationTheme(
           data: decorationTheme.copyWith(
+            errorMaxLines: 4,
             fillColor: Color.lerp(
               palette.field,
               palette.focusedField,

@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../../repo/authentication/registration_privacy.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../sign_out_to_welcome.dart';
@@ -59,7 +59,11 @@ class _PrivacyCheckPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const FitAppBar(title: 'Privacy check', showBack: false),
+    appBar: const FitAppBar(
+      title: 'Privacy check',
+      showBack: false,
+      actions: [ThemeModeButton()],
+    ),
     body: FitPageBody(
       maxWidth: AppLayout.formWidth,
       child: Center(
@@ -86,7 +90,8 @@ class _PrivacyCheckPage extends StatelessWidget {
                   ),
                 ),
               TextButton(
-                onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
+                onPressed: () =>
+                    context.pushPublicNamed(AppRoutes.privacyPolicy),
                 child: const Text('Read Privacy Policy'),
               ),
               const _SwitchAccount(),
@@ -118,6 +123,11 @@ class _SwitchAccount extends ConsumerWidget {
                 );
               }
             },
+      style: action.pendingAction == AuthenticationAction.signOut
+          ? TextButton.styleFrom(
+              disabledForegroundColor: Theme.of(context).colorScheme.primary,
+            )
+          : null,
       child: AuthButtonLabel(
         label: 'Use another account',
         loadingLabel: 'Signing out…',

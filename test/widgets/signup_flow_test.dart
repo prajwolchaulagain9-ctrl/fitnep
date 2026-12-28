@@ -1098,6 +1098,30 @@ void main() {
   );
 
   testWidgets(
+    'Leaving verification during code delivery safely discards the response',
+    (tester) async {
+      final auth = _Auth();
+      final request = Completer<void>();
+      final verification = _Verification(auth)..deliveryRequest = request;
+      await _open(tester, auth, verification: verification);
+      await auth.createUserWithEmailAndPassword(
+        email: 'client@example.com',
+        password: 'unused',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(verification.sends, 1);
+      expect(find.widgetWithText(TextButton, 'Sending…'), findsOneWidget);
+
+      await _close(tester, auth);
+      request.complete();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     "Given code delivery fails, when signup continues, then signup can use a verification link",
     (tester) async {
       final auth = _Auth();
@@ -1115,6 +1139,9 @@ void main() {
       );
       expect(find.text('Send verification email'), findsOneWidget);
       final fallback = find.text('Send a verification link instead');
+      await tester.enterText(find.byType(TextFormField), '1');
+      await tester.pumpAndSettle();
+      expect(fallback, findsOneWidget);
       await tester.ensureVisible(fallback);
       verification.linkRequest = Completer<void>();
       await tester.tap(fallback);

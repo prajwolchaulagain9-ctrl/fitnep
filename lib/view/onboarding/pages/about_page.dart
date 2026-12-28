@@ -7,6 +7,7 @@ import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../shared/himalayan_artwork.dart';
 import '../../shared/motion_entrance.dart';
 import '../../shared/motion_press.dart';
@@ -73,7 +74,8 @@ class AboutPage extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xxxl),
                 MotionPress(
                   child: FilledButton(
-                    onPressed: () => context.push(AppRoutes.clientPackages),
+                    onPressed: () =>
+                        context.pushPublic(AppRoutes.clientPackages),
                     child: const Text(
                       'View packages',
                       textAlign: TextAlign.center,
@@ -83,7 +85,8 @@ class AboutPage extends StatelessWidget {
                 const SizedBox(height: AppSpacing.sm),
                 MotionPress(
                   child: OutlinedButton(
-                    onPressed: () => context.pushNamed(AppRoutes.dietitians),
+                    onPressed: () =>
+                        context.pushPublicNamed(AppRoutes.dietitians),
                     child: const Text(
                       'Meet our dietitians',
                       textAlign: TextAlign.center,
@@ -277,7 +280,7 @@ class _AboutLinks extends StatelessWidget {
                 TextButton(
                   style: linkStyle,
                   onPressed: () =>
-                      context.push(AppRoutes.clientPrivacyPreferences),
+                      context.pushPublic(AppRoutes.clientPrivacyPreferences),
                   child: const Text(
                     'Privacy preferences',
                     textAlign: TextAlign.center,
@@ -287,7 +290,8 @@ class _AboutLinks extends StatelessWidget {
                   const ExcludeSemantics(child: Text('·')),
                 TextButton(
                   style: linkStyle,
-                  onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
+                  onPressed: () =>
+                      context.pushPublicNamed(AppRoutes.privacyPolicy),
                   child: const Text(
                     'Privacy Policy',
                     textAlign: TextAlign.center,

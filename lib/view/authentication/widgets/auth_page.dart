@@ -4,6 +4,19 @@ import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import 'auth_hero.dart';
 
+void revealAuthField(BuildContext? target) {
+  if (target == null) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!target.mounted) return;
+    Scrollable.ensureVisible(
+      target,
+      alignment: .12,
+      duration: AppMotion.duration(target, AppMotion.medium),
+      curve: AppMotion.easeOut,
+    );
+  });
+}
+
 class AuthPage extends StatelessWidget {
   const AuthPage({
     required this.child,

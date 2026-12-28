@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../view/routes/app_routes.dart';
+import '../view/routes/public_navigation.dart';
 
 class LegalLinks extends StatelessWidget {
   const LegalLinks({super.key});
@@ -13,12 +13,12 @@ class LegalLinks extends StatelessWidget {
     children: [
       TextButton(
         key: const Key('terms_link'),
-        onPressed: () => context.push(AppRoutes.termsPath),
+        onPressed: () => context.pushPublic(AppRoutes.termsPath),
         child: const Text('Terms and Conditions'),
       ),
       TextButton(
         key: const Key('login_privacy_policy_button'),
-        onPressed: () => context.push(AppRoutes.privacyPolicyPath),
+        onPressed: () => context.pushPublic(AppRoutes.privacyPolicyPath),
         child: const Text('Privacy Policy'),
       ),
     ],

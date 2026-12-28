@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../../repo/authentication/authentication_service.dart';
 import '../../../repo/authentication/email_verification_service.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
@@ -33,6 +33,7 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
   _VerificationAction? _pending;
   bool _sent = false;
   bool _usingLink = false;
+  bool _deliveryFailed = false;
   bool _invalidCode = false;
   int _incorrectAttempts = 0;
   String? _error;
@@ -101,11 +102,13 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
       setState(() {
         _sent = true;
         _usingLink = delivery.usesVerificationLink;
+        _deliveryFailed = false;
         _startCooldown(delivery.resendAfterSeconds);
       });
     } on EmailVerificationFailure catch (error) {
       if (mounted) {
         setState(() {
+          _deliveryFailed = true;
           _error = error.message;
           if (error.retryAfterSeconds case final int seconds) {
             _startCooldown(seconds);
@@ -113,12 +116,18 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
         });
       }
     } on AuthenticationFailure catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() {
+          _deliveryFailed = true;
+          _error = error.message;
+        });
+      }
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error = 'We couldn\u2019t send your code. Please try again.',
-        );
+        setState(() {
+          _deliveryFailed = true;
+          _error = 'We couldn\u2019t send your email. Please try again.';
+        });
       }
     } finally {
       if (mounted) setState(() => _pending = null);
@@ -314,7 +323,9 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
             ),
           ),
           if (_pending == _VerificationAction.sendLink ||
-              (!_usingLink && _error != null && _remaining == 0))
+              (!_usingLink &&
+                  (_deliveryFailed || _error != null) &&
+                  _remaining == 0))
             Center(
               child: _deliveryButton(
                 onPressed: busy ? null : () => _send(useLink: true),
@@ -328,7 +339,8 @@ class _VerifyEmailPageState extends ConsumerState<VerifyEmailPage> {
             spacing: AppSpacing.xs,
             children: [
               TextButton(
-                onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
+                onPressed: () =>
+                    context.pushPublicNamed(AppRoutes.privacyPolicy),
                 child: const Text('Read Privacy Policy'),
               ),
               TextButton(

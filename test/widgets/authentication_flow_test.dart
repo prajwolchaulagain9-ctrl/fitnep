@@ -26,6 +26,7 @@ import 'package:fitnep/model/shared/app_config.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -140,6 +141,38 @@ void main() {
   // Signing out first clears the saved plan from this storage. Without a fake
   // one, that never finishes in a widget test and the sign-out never starts.
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Login brings the full email error back into view from Done', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final auth = _Auth();
+    final container = await _open(tester, auth, MemorySessionPreferenceStore());
+    container.read(appRouterProvider).goNamed(AppRoutes.login);
+    await tester.pumpAndSettle();
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.first, 'invalid');
+    await tester.showKeyboard(fields.last);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(fields.last);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    final error = find.text('Enter a valid email address.');
+    expect(error.hitTestable(), findsOneWidget);
+    expect(
+      tester.renderObject<RenderParagraph>(error).didExceedMaxLines,
+      isFalse,
+    );
+    expect(auth.email, isNull);
+    await _close(tester, auth);
+  });
 
   testWidgets(
     "Given a signed-out user, when they open a protected route, then they are redirected away",

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animations/animations.dart';
@@ -116,8 +117,15 @@ class AppColors {
 /// platforms. It styles the Material controls, so screens use them without
 /// their own `styleFrom`, colours or shapes.
 abstract final class AppTheme {
-  static ThemeData get light => _build(Brightness.light);
-  static ThemeData get dark => _build(Brightness.dark);
+  static final _themes = <(Brightness, TargetPlatform), ThemeData>{};
+
+  static ThemeData get light => _forBrightness(Brightness.light);
+  static ThemeData get dark => _forBrightness(Brightness.dark);
+
+  static ThemeData _forBrightness(Brightness brightness) => _themes.putIfAbsent(
+    (brightness, defaultTargetPlatform),
+    () => _build(brightness),
+  );
 
   /// The selected bottom tab: the brand green with white content in light mode,
   /// deep sage with sage content in dark mode. The badge is a count on that

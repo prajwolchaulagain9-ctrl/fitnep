@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:fitnep/view/authentication/widgets/auth_page.dart';
 import 'package:fitnep/view/authentication/widgets/auth_submit_button.dart';
 import 'package:fitnep/view/authentication/widgets/google_sign_in_button.dart';
+import 'package:fitnep/view/authentication/widgets/verification_code_field.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
+import 'package:fitnep/view/theme/app_tokens.dart';
 import 'package:fitnep/widgets/ui/fit_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +14,70 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/reduced_motion.dart';
 
 void main() {
+  for (final theme in [AppTheme.light, AppTheme.dark]) {
+    testWidgets(
+      '${theme.brightness.name} OTP and Google outlines are visible',
+      (tester) async {
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  VerificationCodeField(
+                    controller: controller,
+                    readOnly: false,
+                    hasError: false,
+                    incorrectAttempts: 0,
+                    onChanged: (_) {},
+                    onSubmitted: (_) {},
+                  ),
+                  GoogleSignInButton(onPressed: () {}),
+                ],
+              ),
+            ),
+          ),
+        );
+        final cells = tester.widgetList<Container>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration! as BoxDecoration).borderRadius ==
+                    AppRadius.verificationDigit,
+          ),
+        );
+        expect(cells, hasLength(VerificationCodeField.length));
+        for (final cell in cells) {
+          final decoration = cell.decoration! as BoxDecoration;
+          final boundary = (decoration.border! as Border).top.color;
+          expect(
+            _contrast(boundary, decoration.color!),
+            greaterThanOrEqualTo(3),
+          );
+          expect(
+            _contrast(boundary, theme.scaffoldBackgroundColor),
+            greaterThanOrEqualTo(3),
+          );
+        }
+
+        final google = tester.widget<OutlinedButton>(
+          find.byType(OutlinedButton),
+        );
+        final googleOutline =
+            google.style?.side?.resolve({}) ??
+            theme.outlinedButtonTheme.style!.side!.resolve({})!;
+        expect(
+          _contrast(googleOutline.color, theme.scaffoldBackgroundColor),
+          greaterThanOrEqualTo(3),
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets('Loading text keeps contrast throughout repeated theme changes', (
     tester,
   ) async {
@@ -53,12 +119,7 @@ void main() {
           final fill = style.backgroundColor!.resolve({WidgetState.disabled})!;
           final context = tester.element(find.text(label));
           final ink = DefaultTextStyle.of(context).style.color!;
-          final a = fill.computeLuminance();
-          final b = ink.computeLuminance();
-          expect(
-            (math.max(a, b) + .05) / (math.min(a, b) + .05),
-            greaterThanOrEqualTo(4.5),
-          );
+          expect(_contrast(fill, ink), greaterThanOrEqualTo(4.5));
         }
       }
     }
@@ -194,4 +255,10 @@ void main() {
       },
     );
   }
+}
+
+double _contrast(Color first, Color second) {
+  final a = first.computeLuminance();
+  final b = second.computeLuminance();
+  return (math.max(a, b) + .05) / (math.min(a, b) + .05);
 }

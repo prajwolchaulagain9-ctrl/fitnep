@@ -63,7 +63,9 @@ class _SignupPageState extends ConsumerState<SignupPage> {
     final invalid = _form.currentState!.validateGranularly();
     final agreed = _checkAgreement();
     if (invalid.isNotEmpty || !agreed) {
-      _scrollTo(invalid.firstOrNull?.context ?? _agreement.currentContext);
+      revealAuthField(
+        invalid.firstOrNull?.context ?? _agreement.currentContext,
+      );
       return;
     }
     final created = await ref
@@ -80,7 +82,7 @@ class _SignupPageState extends ConsumerState<SignupPage> {
   Future<void> _google() async {
     if (ref.read(authenticationControllerProvider).isLoading) return;
     if (!_checkAgreement()) {
-      _scrollTo(_agreement.currentContext);
+      revealAuthField(_agreement.currentContext);
       return;
     }
     await ref
@@ -89,21 +91,6 @@ class _SignupPageState extends ConsumerState<SignupPage> {
           rememberSession: true,
           consent: (age: null, guardianConfirmed: false),
         );
-  }
-
-  void _scrollTo(BuildContext? target) {
-    if (target == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !target.mounted) return;
-      Scrollable.ensureVisible(
-        target,
-        alignment: .12,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : AppMotion.medium,
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   @override
@@ -145,16 +132,18 @@ class _SignupPageState extends ConsumerState<SignupPage> {
           const SizedBox(height: AppSpacing.xl),
           AnimatedBuilder(
             animation: form,
-            builder: (context, child) => Opacity(
-              opacity: form.value,
-              alwaysIncludeSemantics: true,
-              child: Transform.translate(
-                offset: Offset(
-                  (Directionality.of(context) == TextDirection.rtl ? -8 : 8) *
-                      (1 - form.value),
-                  8 * (1 - form.value),
+            builder: (context, child) => IgnorePointer(
+              ignoring: form.value == 0,
+              child: Opacity(
+                opacity: form.value,
+                child: Transform.translate(
+                  offset: Offset(
+                    (Directionality.of(context) == TextDirection.rtl ? -8 : 8) *
+                        (1 - form.value),
+                    8 * (1 - form.value),
+                  ),
+                  child: child,
                 ),
-                child: child,
               ),
             ),
             child: _formContent(context, action),

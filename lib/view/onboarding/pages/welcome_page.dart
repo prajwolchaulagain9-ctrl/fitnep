@@ -2,13 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../constants/app_assets.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../shared/himalayan_artwork.dart';
 import '../../shared/motion_press.dart';
 
@@ -22,7 +22,6 @@ class WelcomePage extends StatefulWidget {
 class _WelcomePageState extends State<WelcomePage> {
   final _pages = PageController();
   int _page = 0;
-  bool _openingSignup = false;
   static const _slides = [
     (
       icon: Icons.inventory_2_outlined,
@@ -63,16 +62,6 @@ class _WelcomePageState extends State<WelcomePage> {
       duration: AppMotion.standard,
       curve: AppMotion.easeOut,
     );
-  }
-
-  Future<void> _openSignup() async {
-    if (_openingSignup) return;
-    _openingSignup = true;
-    try {
-      await context.pushNamed(AppRoutes.signup);
-    } finally {
-      _openingSignup = false;
-    }
   }
 
   @override
@@ -187,13 +176,15 @@ class _WelcomePageState extends State<WelcomePage> {
                 maintainSize: true,
                 child: TextButton(
                   key: const Key('welcome_skip_button'),
-                  onPressed: _openSignup,
+                  onPressed: () => context.pushPublicNamed(AppRoutes.signup),
                   child: const Text('Skip'),
                 ),
               ),
               IconButtonTheme(
                 data: IconButtonThemeData(
-                  style: IconButton.styleFrom(foregroundColor: colors.primary),
+                  style: theme.iconButtonTheme.style?.copyWith(
+                    foregroundColor: WidgetStatePropertyAll(colors.primary),
+                  ),
                 ),
                 child: const ThemeModeButton(),
               ),
@@ -342,7 +333,7 @@ class _WelcomePageState extends State<WelcomePage> {
   Widget _actions(BuildContext context, bool lastPage) {
     final colors = Theme.of(context).colorScheme;
     final duration = AppMotion.duration(context, AppMotion.fast);
-    final inactive = Color.lerp(colors.outline, colors.outlineVariant, .35);
+    final inactive = colors.outline;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.xxl,
@@ -402,7 +393,9 @@ class _WelcomePageState extends State<WelcomePage> {
           MotionPress(
             child: FilledButton(
               key: const Key('welcome_next_button'),
-              onPressed: lastPage ? _openSignup : () => _showPage(_page + 1),
+              onPressed: lastPage
+                  ? () => context.pushPublicNamed(AppRoutes.signup)
+                  : () => _showPage(_page + 1),
               child: Row(
                 children: [
                   const SizedBox(width: AppSizes.icon),
@@ -568,7 +561,7 @@ class _WelcomeFooter extends StatelessWidget {
             TextButton(
               key: const Key('welcome_login_button'),
               style: linkStyle,
-              onPressed: () => context.pushNamed(AppRoutes.login),
+              onPressed: () => context.pushPublicNamed(AppRoutes.login),
               child: const Text('Log in', textAlign: TextAlign.center),
             ),
           ],
@@ -578,7 +571,7 @@ class _WelcomeFooter extends StatelessWidget {
           children: [
             TextButton(
               style: linkStyle,
-              onPressed: () => context.pushNamed(AppRoutes.about),
+              onPressed: () => context.pushPublicNamed(AppRoutes.about),
               child: const Text(
                 'Learn about FitNep',
                 textAlign: TextAlign.center,
@@ -587,7 +580,7 @@ class _WelcomeFooter extends StatelessWidget {
             TextButton(
               key: const Key('welcome_dietitians_button'),
               style: linkStyle,
-              onPressed: () => context.pushNamed(AppRoutes.dietitians),
+              onPressed: () => context.pushPublicNamed(AppRoutes.dietitians),
               child: const Text('Our dietitians', textAlign: TextAlign.center),
             ),
           ],

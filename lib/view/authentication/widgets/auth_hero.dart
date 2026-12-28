@@ -26,7 +26,8 @@ class AuthHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -103,8 +104,10 @@ class AuthHero extends StatelessWidget {
                     end: AppSpacing.md,
                     child: IconButtonTheme(
                       data: IconButtonThemeData(
-                        style: IconButton.styleFrom(
-                          foregroundColor: colors.primary,
+                        style: theme.iconButtonTheme.style?.copyWith(
+                          foregroundColor: WidgetStatePropertyAll(
+                            colors.primary,
+                          ),
                         ),
                       ),
                       child: Row(

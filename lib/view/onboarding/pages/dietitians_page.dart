@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../model/dietitians/dietitian_profile.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../shared/himalayan_artwork.dart';
 import '../../shared/motion_entrance.dart';
 import '../../shared/motion_press.dart';
@@ -206,7 +206,7 @@ class _DietitianCard extends StatelessWidget {
               borderRadius: AppRadius.card,
               side: border.copyWith(color: border.color.withValues(alpha: .55)),
             ),
-            onTap: () => context.pushNamed(
+            onTap: () => context.pushPublicNamed(
               AppRoutes.dietitianProfile,
               pathParameters: {'id': dietitian.id},
             ),

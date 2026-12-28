@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../shared/role_home.dart';
 import '../../shared/motion_entrance.dart';
 import '../../../widgets/legal_links.dart';
@@ -43,7 +43,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final action = ref.read(authenticationControllerProvider);
     if (action.isLoading) return;
     FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) return;
+    final invalid = _formKey.currentState!.validateGranularly().firstOrNull;
+    if (invalid != null) {
+      revealAuthField(invalid.context);
+      return;
+    }
 
     final signedIn = await ref
         .read(authenticationControllerProvider.notifier)
@@ -162,26 +166,30 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               spacing: 8,
               runSpacing: 4,
               children: [
-                InkWell(
-                  borderRadius: AppRadius.medium,
-                  onTap: busy ? null : () => _setRememberMe(!_rememberMe),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: _rememberMe,
-                        onChanged: busy
-                            ? null
-                            : (value) => _setRememberMe(value ?? false),
-                      ),
-                      const Flexible(child: Text('Remember me')),
-                    ],
+                MergeSemantics(
+                  child: InkWell(
+                    borderRadius: AppRadius.medium,
+                    canRequestFocus: false,
+                    excludeFromSemantics: true,
+                    onTap: busy ? null : () => _setRememberMe(!_rememberMe),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: _rememberMe,
+                          onChanged: busy
+                              ? null
+                              : (value) => _setRememberMe(value ?? false),
+                        ),
+                        const Flexible(child: Text('Remember me')),
+                      ],
+                    ),
                   ),
                 ),
                 TextButton(
                   onPressed: busy
                       ? null
-                      : () => context.pushNamed(AppRoutes.forgotPassword),
+                      : () => context.pushPublicNamed(AppRoutes.forgotPassword),
                   child: const Text('Forgot password?'),
                 ),
               ],
@@ -213,7 +221,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ? null
                       : () {
                           _clearError();
-                          context.pushNamed(AppRoutes.signup);
+                          context.pushPublicNamed(AppRoutes.signup);
                         },
                   child: const Text('Sign up'),
                 ),

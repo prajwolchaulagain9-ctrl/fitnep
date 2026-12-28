@@ -42,7 +42,6 @@ class GoogleSignInButton extends StatelessWidget {
               ? progressTheme.scaffoldBackgroundColor
               : null,
           animationDuration: isLoading ? Duration.zero : null,
-          side: BorderSide(color: theme.colorScheme.outlineVariant),
         ),
         child: AuthButtonLabel(
           label: 'Continue with Google',

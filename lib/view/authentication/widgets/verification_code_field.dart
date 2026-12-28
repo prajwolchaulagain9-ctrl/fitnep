@@ -257,7 +257,7 @@ class _DigitBox extends StatelessWidget {
           border: Border.all(
             color: hasError
                 ? colors.error
-                : Color.lerp(colors.outlineVariant, colors.primary, focus)!,
+                : Color.lerp(colors.outline, colors.primary, focus)!,
             width: 1 + focus,
           ),
         ),
