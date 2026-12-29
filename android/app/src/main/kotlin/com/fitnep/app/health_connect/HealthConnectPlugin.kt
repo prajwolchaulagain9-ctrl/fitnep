@@ -30,9 +30,12 @@ class HealthConnectPlugin private constructor(
 ) : MethodChannel.MethodCallHandler {
 
     private var pendingResult: MethodChannel.Result? = null
-    private val client = HealthConnectClient.getOrCreate(context)
-    private val permissionController: PermissionController =
-        client.permissionController
+    private val client: HealthConnectClient? = try {
+        HealthConnectClient.getOrCreate(context)
+    } catch (_: Exception) {
+        null
+    }
+    private val permissionController: PermissionController? = client?.permissionController
 
     /// Mapping from permission to a human-readable description.
     private val readPermissionDescriptions = mapOf(
@@ -45,26 +48,30 @@ class HealthConnectPlugin private constructor(
     private val readPermissions: Set<Permission> = readPermissionDescriptions.keys
 
     /// Activity result launcher for the system permission request.
-    private val permissionLauncher: ActivityResultLauncher<Set<Permission>> =
-        (activity as ComponentActivity).registerForActivityResult(
-            permissionController.createRequestPermissionActivityContract()
-        ) { result: Set<Permission> ->
-            val pending = pendingResult
-            pendingResult = null
-            if (pending != null) {
-                val granted = runBlocking {
-                    permissionController.getGrantedPermissions(readPermissions)
+    private val permissionLauncher: ActivityResultLauncher<Set<Permission>>? =
+        if (permissionController != null && activity is ComponentActivity) {
+            activity.registerForActivityResult(
+                permissionController.createRequestPermissionActivityContract()
+            ) { result: Set<Permission> ->
+                val pending = pendingResult
+                pendingResult = null
+                if (pending != null) {
+                    val granted = runBlocking {
+                        permissionController.getGrantedPermissions(readPermissions)
+                    }
+                    val grantedDescriptions = granted.filter { p ->
+                        readPermissionDescriptions.containsKey(p)
+                    }.map { p -> readPermissionDescriptions[p]!! }
+                    val outcome = if (grantedDescriptions.isNotEmpty()) "granted" else "denied"
+                    pending.success(mapOf(
+                        "outcome" to outcome,
+                        "granted" to grantedDescriptions,
+                        "denied" to readPermissionDescriptions.values.minus(grantedDescriptions)
+                    ))
                 }
-                val grantedDescriptions = granted.filter { p ->
-                    readPermissionDescriptions.containsKey(p)
-                }.map { p -> readPermissionDescriptions[p]!! }
-                val outcome = if (grantedDescriptions.isNotEmpty()) "granted" else "denied"
-                pending.success(mapOf(
-                    "outcome" to outcome,
-                    "granted" to grantedDescriptions,
-                    "denied" to readPermissionDescriptions.values.minus(grantedDescriptions)
-                ))
             }
+        } else {
+            null
         }
 
     init {
@@ -72,16 +79,39 @@ class HealthConnectPlugin private constructor(
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (client == null || permissionController == null) {
+            when (call.method) {
+                "isAvailable" -> result.success(false)
+                "getPermissionStatus" -> result.success(mapOf(
+                    "granted" to emptyList<String>(),
+                    "denied" to readPermissionDescriptions.values.toList()
+                ))
+                "requestPermissions" -> result.success(mapOf(
+                    "outcome" to "denied",
+                    "granted" to emptyList<String>(),
+                    "denied" to readPermissionDescriptions.values.toList()
+                ))
+                "readSteps" -> result.success(hashMapOf("totalSteps" to 0, "error" to "Health Connect not available"))
+                "readActivity" -> result.success(hashMapOf("totalActiveMinutes" to 0, "error" to "Health Connect not available"))
+                else -> result.success(false)
+            }
+            return
+        }
+
         when (call.method) {
             "isAvailable" -> {
-                result.success(HealthConnectClient.isAvailable(context))
+                result.success(true)
             }
             "getPermissionStatus" -> {
                 result.success(getPermissionStatus())
             }
             "requestPermissions" -> {
                 pendingResult = result
-                permissionLauncher.launch(readPermissions)
+                permissionLauncher?.launch(readPermissions) ?: result.success(mapOf(
+                    "outcome" to "denied",
+                    "granted" to emptyList<String>(),
+                    "denied" to readPermissionDescriptions.values.toList()
+                ))
             }
             "readSteps" -> {
                 result.success(readStepsData())
@@ -98,15 +128,14 @@ class HealthConnectPlugin private constructor(
         }
     }
 
-    /// Returns true when the Health Connect app is installed on this device.
-    private fun isHealthConnectAvailable(): Boolean {
-        return HealthConnectClient.isAvailable(context)
-    }
-
     /// Queries the current permission status for steps and activity data types.
     private fun getPermissionStatus(): Map<String, Any> {
+        val ctrl = permissionController ?: return mapOf(
+            "granted" to emptyList<String>(),
+            "denied" to readPermissionDescriptions.values.toList()
+        )
         val granted = runBlocking {
-            permissionController.getGrantedPermissions(readPermissions)
+            ctrl.getGrantedPermissions(readPermissions)
         }
         val grantedDescriptions = granted.filter { p ->
             readPermissionDescriptions.containsKey(p)
@@ -132,6 +161,7 @@ class HealthConnectPlugin private constructor(
 
     /// Reads today's step count from Health Connect.
     private fun readStepsData(): Map<String, Any> {
+        val cl = client ?: return hashMapOf("totalSteps" to 0, "error" to "Health Connect not available")
         return try {
             val (startTime, endTime) = todayTimeRange()
             val request: ReadRecordsRequest<StepsRecord> = ReadRecordsRequest(
@@ -143,7 +173,7 @@ class HealthConnectPlugin private constructor(
                 null
             )
             val response = runBlocking {
-                client.readRecords(request)
+                cl.readRecords(request)
             }
             var totalSteps = 0
             for (record in response.records) {
@@ -166,6 +196,7 @@ class HealthConnectPlugin private constructor(
 
     /// Reads today's active minutes from Health Connect exercise sessions.
     private fun readActivityData(): Map<String, Any> {
+        val cl = client ?: return hashMapOf("totalActiveMinutes" to 0, "error" to "Health Connect not available")
         return try {
             val (startTime, endTime) = todayTimeRange()
             val request: ReadRecordsRequest<ExerciseSessionRecord> = ReadRecordsRequest(
@@ -177,7 +208,7 @@ class HealthConnectPlugin private constructor(
                 null
             )
             val response = runBlocking {
-                client.readRecords(request)
+                cl.readRecords(request)
             }
             var totalActiveMinutes = 0
             for (record in response.records) {
