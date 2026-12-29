@@ -129,55 +129,55 @@ class ClientHealthDataPage extends ConsumerWidget {
   }
 
   IconData _statusIcon(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => Icons.check_circle_rounded,
-        HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
-        HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
-        HealthConnectStatus.denied => Icons.block_rounded,
-        HealthConnectStatus.error => Icons.error_outline_rounded,
-        _ => Icons.cloud_off_outlined,
-      };
+    HealthConnectStatus.granted => Icons.check_circle_rounded,
+    HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
+    HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+    HealthConnectStatus.denied => Icons.block_rounded,
+    HealthConnectStatus.error => Icons.error_outline_rounded,
+    _ => Icons.cloud_off_outlined,
+  };
 
   FitTone _statusTone(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => FitTone.success,
-        HealthConnectStatus.unavailable => FitTone.danger,
-        HealthConnectStatus.partiallyGranted => FitTone.warning,
-        HealthConnectStatus.denied => FitTone.warning,
-        HealthConnectStatus.error => FitTone.danger,
-        _ => FitTone.danger,
-      };
+    HealthConnectStatus.granted => FitTone.success,
+    HealthConnectStatus.unavailable => FitTone.danger,
+    HealthConnectStatus.partiallyGranted => FitTone.warning,
+    HealthConnectStatus.denied => FitTone.warning,
+    HealthConnectStatus.error => FitTone.danger,
+    _ => FitTone.danger,
+  };
 
   String _statusTitle(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => 'Connected',
-        HealthConnectStatus.unavailable => 'Health Connect Unavailable',
-        HealthConnectStatus.partiallyGranted => 'Partially Connected',
-        HealthConnectStatus.denied => 'Permission Denied',
-        HealthConnectStatus.error => 'Connection Error',
-        _ => 'Not Connected',
-      };
+    HealthConnectStatus.granted => 'Connected',
+    HealthConnectStatus.unavailable => 'Health Connect Unavailable',
+    HealthConnectStatus.partiallyGranted => 'Partially Connected',
+    HealthConnectStatus.denied => 'Permission Denied',
+    HealthConnectStatus.error => 'Connection Error',
+    _ => 'Not Connected',
+  };
 
   String _statusMessage(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted =>
-            'Your phone is sharing activity data with FitNep.',
-        HealthConnectStatus.unavailable =>
-            'Health Connect is not available on this device.',
-        HealthConnectStatus.partiallyGranted =>
-            'Some permissions were granted. Steps and activity data may be incomplete.',
-        HealthConnectStatus.denied =>
-            'Permission was denied. FitNep will not read your activity data. '
-            'You can try again or revoke through Android Health Connect settings.',
-        HealthConnectStatus.error =>
-            'Could not check Health Connect status. Try again.',
-        _ =>
-            'Connect your phone to track steps and activity.',
-      };
+    HealthConnectStatus.granted =>
+      'Your phone is sharing activity data with FitNep.',
+    HealthConnectStatus.unavailable =>
+      'Health Connect is not available on this device.',
+    HealthConnectStatus.partiallyGranted => 'Some permissions were granted. Steps and activity data may be incomplete.',
+    HealthConnectStatus.denied =>
+      'Permission was denied. FitNep will not read your activity data. '
+          'You can try again or revoke through Android Health Connect settings.',
+    HealthConnectStatus.error =>
+      'Could not check Health Connect status. Try again.',
+    _ => 'Connect your phone to track steps and activity.',
+  };
 
   Widget _connectButton(
-      WidgetRef ref, BuildContext context, HealthConnectStatus status) {
+    WidgetRef ref,
+    BuildContext context,
+    HealthConnectStatus status,
+  ) {
     final canConnect = status != HealthConnectStatus.granted;
     return FilledButton.icon(
       key: const Key('client_health_data_connect'),
-      onPressed:
-          canConnect ? () => _connect(ref, context) : null,
+      onPressed: canConnect ? () => _connect(ref, context) : null,
       icon: const Icon(Icons.phone_android_rounded),
       label: const Text('Connect Health Data'),
     );
@@ -250,9 +250,7 @@ class _StepsTodayCard extends ConsumerWidget {
       data: (todayData) => _MetricCard(
         icon: Icons.directions_walk_rounded,
         label: 'Steps today',
-        value: todayData.hasData
-            ? todayData.totalSteps.toString()
-            : '—',
+        value: todayData.hasData ? todayData.totalSteps.toString() : '—',
         caption: todayData.hasData
             ? '${todayData.latestRecordedAtDisplay ?? ''} · ${todayData.sourceDisplayLabel}'
             : 'Not connected',
@@ -352,20 +350,13 @@ class _MetricCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              IconBadge(
-                icon: icon,
-                tone: tone,
-                size: AppSizes.badgeSmall,
-              ),
+              IconBadge(icon: icon, tone: tone, size: AppSizes.badgeSmall),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      label,
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text(label, style: theme.textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.xxs),
                     if (error != null)
                       Text(
@@ -397,8 +388,7 @@ class _MetricCard extends StatelessWidget {
                               child: Text(
                                 'MOCK DATA',
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color:
-                                      theme.colorScheme.onPrimaryContainer,
+                                  color: theme.colorScheme.onPrimaryContainer,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -417,8 +407,7 @@ class _MetricCard extends StatelessWidget {
                               child: Text(
                                 'HEALTH CONNECT',
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme
-                                      .onSecondaryContainer,
+                                  color: theme.colorScheme.onSecondaryContainer,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -467,8 +456,7 @@ class _RecordsSection extends ConsumerWidget {
           return FitEmptyState(
             icon: Icons.info_outline_rounded,
             title: 'No health data yet',
-            message:
-                'Connect your phone to see steps and activity minutes.',
+            message: 'Connect your phone to see steps and activity minutes.',
           );
         }
         return FitCard(
@@ -483,8 +471,7 @@ class _RecordsSection extends ConsumerWidget {
                 ),
               ),
               const Divider(height: 1),
-              for (final record in result.records)
-                _RecordTile(record: record),
+              for (final record in result.records) _RecordTile(record: record),
             ],
           ),
         );

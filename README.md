@@ -9,20 +9,25 @@ appearance setting on startup.
 
 ## GitHub releases
 
-Every push to `main` runs [the release workflow](.github/workflows/release.yml).
-After Flutter formatting, analysis and tests pass, it creates a **draft** for
-the pushed commit with generated notes. No manual tag is needed. By default
-the release contains source archives only.
+[Flutter checks](.github/workflows/flutter-ci.yml) calls the
+[delivery workflow](.github/workflows/release.yml) after both Flutter and
+recovery-functions checks pass. Only pushes to these branches publish an APK
+and its SHA256SUMS file on GitHub Releases.
 
-Use `version: X.Y.Z+N` in `pubspec.yaml`. The tag includes the workflow run
-number so pushes with the same app version get separate drafts. For example,
-run 42 for `1.0.1+2` uses `v1.0.1-build.2.42`. Increase the Android build
-number `N` for each distributed build.
+| Branch | Delivery | Signing |
+| --- | --- | --- |
+| development | Prerelease | Temporary runner debug key in release mode |
+| main | Published release | Required android-release environment secrets |
 
-Check **Actions → Draft GitHub release**, then open **Releases** on GitHub.
-Review the notes and downloads before selecting **Publish release**.
+Preview builds use the same app ID as production. Different signing keys can
+require uninstalling the previous build, which clears local data. Google
+sign-in requires a registered signing fingerprint and may fail on previews.
 
-### Optional signed Android APK
+Use `version: X.Y.Z+N` in `pubspec.yaml` and increase N for each production
+build. Release tags include the version, channel, build number, run ID and
+attempt. Pull requests, manual checks and pushes to prajwol only run CI.
+
+### Production signing
 
 Before pushing to `main`, create the `android-release` GitHub Actions environment.
 Restrict it to the `main` branch and configure approval where available.
@@ -41,10 +46,8 @@ keyAlias=YOUR_KEY_ALIAS
 keyPassword=YOUR_KEY_PASSWORD
 ```
 
-Keep both files private. Set the **repository variable** `RELEASE_ANDROID`
-to `true` under **Settings → Secrets and variables → Actions** to enable
-the build. The draft will include a universal APK and `SHA256SUMS`.
-If signing or building fails, the workflow stops before creating a draft.
+Keep both files private. Missing signing secrets or a failed build block
+publication. The previous RELEASE_ANDROID variable is no longer required.
 
 ## Current app flow
 

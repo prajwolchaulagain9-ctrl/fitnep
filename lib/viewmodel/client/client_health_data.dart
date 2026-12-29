@@ -8,8 +8,7 @@ import 'health_connect_service.dart'
 export 'health_connect_service.dart' show HealthConnectStatus;
 import 'health_connect_repository.dart'
     show healthConnectHealthDataRepositoryProvider;
-import 'health_data_sync_controller.dart'
-    show healthDataSyncControllerProvider;
+import 'health_data_sync_controller.dart' show healthDataSyncControllerProvider;
 
 /// Whether the client's phone health data is connected to FitNep.
 ///
@@ -23,8 +22,8 @@ import 'health_data_sync_controller.dart'
 /// other FitNep features continue to work normally.
 final clientHealthDataConnectedProvider =
     NotifierProvider<_HealthDataConnection, HealthConnectStatus>(
-  _HealthDataConnection.new,
-);
+      _HealthDataConnection.new,
+    );
 
 class _HealthDataConnection extends Notifier<HealthConnectStatus> {
   final _service = HealthConnectService();
@@ -70,8 +69,7 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
   /// permission. The client may need to revoke it through Android Health
   /// Connect settings. FitNep stops its own reads regardless.
   Future<void> disconnect() async {
-    final syncController =
-        ref.read(healthDataSyncControllerProvider.notifier);
+    final syncController = ref.read(healthDataSyncControllerProvider.notifier);
 
     // Cancel any pending synchronization tasks.
     syncController.cancelAllPendingTasks();
@@ -113,20 +111,20 @@ final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
 ///
 /// Returns an empty error result when synchronization is paused (the client
 /// has disconnected health data), so no reads happen after disconnection.
-final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>(
-  (ref) async {
-    final syncStatus = ref.watch(healthDataSyncControllerProvider);
-    if (syncStatus.paused) {
-      return const HealthDataResult(
-        records: [],
-        hasError: true,
-        error: 'Health data is disconnected.',
-      );
-    }
-    final repository = ref.watch(healthDataRepositoryProvider);
-    return repository.getStepsAndActivity();
-  },
-);
+final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
+  ref,
+) async {
+  final syncStatus = ref.watch(healthDataSyncControllerProvider);
+  if (syncStatus.paused) {
+    return const HealthDataResult(
+      records: [],
+      hasError: true,
+      error: 'Health data is disconnected.',
+    );
+  }
+  final repository = ref.watch(healthDataRepositoryProvider);
+  return repository.getStepsAndActivity();
+});
 
 /// Today's aggregated health data (steps and activity minutes) from the
 /// selected repository.

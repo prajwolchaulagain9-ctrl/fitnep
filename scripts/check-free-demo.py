@@ -106,8 +106,8 @@ adb('reverse', 'tcp:9099', 'tcp:9099')
 adb('reverse', 'tcp:18080', 'tcp:18080')
 adb('reverse', 'tcp:3000', 'tcp:3000')
 adb('install', '-r', args.apk)
-adb('shell', 'am', 'force-stop', 'com.example.fitnep')
-adb('shell', 'am', 'start', '-n', 'com.example.fitnep/.MainActivity')
+adb('shell', 'am', 'force-stop', 'com.fitnep.app')
+adb('shell', 'am', 'start', '-n', 'com.fitnep.app/.MainActivity')
 input('Log in on the phone as demo-client@fitnep.test (FitnepDemo123!), select One Month Program, '
       'then open My Membership and confirm it shows Pending. Press Enter when ready. ')
 members = request(f'{api_url}/memberships/me', token=token)['data']['memberships']

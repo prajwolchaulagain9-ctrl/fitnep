@@ -23,13 +23,10 @@ class HealthDataSyncStatus {
 /// When paused, the repository returns an empty result without contacting
 /// Health Connect or mock fixtures. This is used when the client disconnects
 /// health data to immediately stop all read operations.
-class _HealthDataSyncController
-    extends Notifier<HealthDataSyncStatus> {
+class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
   @override
-  HealthDataSyncStatus build() => const HealthDataSyncStatus(
-    paused: false,
-    pendingTasks: {},
-  );
+  HealthDataSyncStatus build() =>
+      const HealthDataSyncStatus(paused: false, pendingTasks: {});
 
   /// Pauses all health-data reads.
   void pause() {
@@ -58,18 +55,12 @@ class _HealthDataSyncController
   /// Removes a completed or cancelled synchronization task by ID.
   void removePendingTask(String taskId) {
     final updated = Set<String>.from(state.pendingTasks)..remove(taskId);
-    state = HealthDataSyncStatus(
-      paused: state.paused,
-      pendingTasks: updated,
-    );
+    state = HealthDataSyncStatus(paused: state.paused, pendingTasks: updated);
   }
 
   /// Cancels all pending synchronization tasks.
   void cancelAllPendingTasks() {
-    state = HealthDataSyncStatus(
-      paused: state.paused,
-      pendingTasks: {},
-    );
+    state = HealthDataSyncStatus(paused: state.paused, pendingTasks: {});
   }
 }
 
@@ -79,5 +70,5 @@ class _HealthDataSyncController
 /// Health Connect or mock fixtures, so no further reads happen.
 final healthDataSyncControllerProvider =
     NotifierProvider<_HealthDataSyncController, HealthDataSyncStatus>(
-  _HealthDataSyncController.new,
-);
+      _HealthDataSyncController.new,
+    );

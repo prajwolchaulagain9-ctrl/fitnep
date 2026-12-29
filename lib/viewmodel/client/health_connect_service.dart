@@ -53,14 +53,12 @@ class HealthConnectService {
       );
       if (result == null) return HealthConnectStatus.notRequested;
 
-      final granted = (result['granted'] as List<dynamic>?)
-          ?.cast<String>()
-          .toList()
-          ?? <String>[];
-      final denied = (result['denied'] as List<dynamic>?)
-          ?.cast<String>()
-          .toList()
-          ?? <String>[];
+      final granted =
+          (result['granted'] as List<dynamic>?)?.cast<String>().toList() ??
+          <String>[];
+      final denied =
+          (result['denied'] as List<dynamic>?)?.cast<String>().toList() ??
+          <String>[];
 
       if (granted.isNotEmpty && denied.isEmpty) {
         return HealthConnectStatus.granted;

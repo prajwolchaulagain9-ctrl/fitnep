@@ -1,4 +1,4 @@
-package com.example.fitnep
+package com.fitnep.app
 
 import android.app.AlarmManager
 import android.app.Notification
@@ -23,8 +23,8 @@ private const val minuteMillis = 60_000L
 internal const val reminderGraceMillis = minuteMillis
 
 internal object MealReminderAlarms {
-    const val alarmAction = "com.example.fitnep.MEAL_REMINDER"
-    const val snoozeAction = "com.example.fitnep.MEAL_REMINDER_SNOOZE"
+    const val alarmAction = "com.fitnep.app.MEAL_REMINDER"
+    const val snoozeAction = "com.fitnep.app.MEAL_REMINDER_SNOOZE"
     private const val channelId = "meal_reminders"
     private const val tagPrefix = "fitnep-meal:"
     private const val weightChannelId = "weight_reminders"

@@ -1,4 +1,4 @@
-package com.example.fitnep.health_connect
+package com.fitnep.app.health_connect
 
 import android.app.Activity
 import android.content.Context

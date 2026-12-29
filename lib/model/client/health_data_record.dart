@@ -17,13 +17,15 @@ class HealthDataRecord {
   static HealthDataRecord? fromJson(Map<String, dynamic>? json) {
     if (json == null) return null;
     final recordedAtValue = json['recorded_at'];
-    final recordedAt =
-        recordedAtValue is String ? DateTime.tryParse(recordedAtValue) : null;
+    final recordedAt = recordedAtValue is String
+        ? DateTime.tryParse(recordedAtValue)
+        : null;
     final stepsValue = json['steps'];
     final steps = stepsValue is num ? stepsValue.toInt() : null;
     final activeMinutesValue = json['active_minutes'];
-    final activeMinutes =
-        activeMinutesValue is num ? activeMinutesValue.toInt() : null;
+    final activeMinutes = activeMinutesValue is num
+        ? activeMinutesValue.toInt()
+        : null;
     if (recordedAt == null || steps == null || activeMinutes == null) {
       return null;
     }
@@ -63,12 +65,12 @@ class HealthDataRecord {
   String get sourceDisplayLabel => isMock ? 'MOCK DATA' : 'HEALTH CONNECT';
 
   Map<String, dynamic> toJson() => {
-        'steps': steps,
-        'active_minutes': activeMinutes,
-        'recorded_at': recordedAt.toIso8601String(),
-        'source': source,
-        'is_mock': isMock,
-      };
+    'steps': steps,
+    'active_minutes': activeMinutes,
+    'recorded_at': recordedAt.toIso8601String(),
+    'source': source,
+    'is_mock': isMock,
+  };
 }
 
 /// Today's aggregated health data computed from a list of records.
@@ -110,10 +112,11 @@ class HealthDataToday {
       );
     }
 
-    final totalSteps =
-        todayRecords.fold<int>(0, (sum, r) => sum + r.steps);
-    final totalActiveMinutes =
-        todayRecords.fold<int>(0, (sum, r) => sum + r.activeMinutes);
+    final totalSteps = todayRecords.fold<int>(0, (sum, r) => sum + r.steps);
+    final totalActiveMinutes = todayRecords.fold<int>(
+      0,
+      (sum, r) => sum + r.activeMinutes,
+    );
     final latest = todayRecords.reduce(
       (a, b) => a.recordedAt.isAfter(b.recordedAt) ? a : b,
     );

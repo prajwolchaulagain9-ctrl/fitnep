@@ -1,4 +1,4 @@
-package com.example.fitnep
+package com.fitnep.app
 
 import android.Manifest
 import android.app.Activity
@@ -9,7 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import com.example.fitnep.health_connect.HealthConnectPlugin
+import com.fitnep.app.health_connect.HealthConnectPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
