@@ -7,6 +7,8 @@ import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
+const _hcUiTag = 'HealthConnectUI';
+
 /// Connect the client's phone to FitNep so steps and activity minutes are
 /// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
 /// Health Connect permission handling replaces the Part 1 toggle. Part 4 adds
@@ -22,6 +24,14 @@ class ClientHealthDataPage extends ConsumerWidget {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
     final today = ref.watch(healthDataTodayProvider);
+    final todayDesc = today.when(
+      data: (d) =>
+          'steps=${d.totalSteps} minutes=${d.totalActiveMinutes} hasData=${d.hasData} source=${d.sourceDisplayLabel}',
+      loading: () => 'loading',
+      error: (Object e, StackTrace s) => 'error',
+    );
+    debugPrint(
+        '$_hcUiTag · build → status=$status connected=$connected today=$todayDesc');
     final theme = Theme.of(context);
 
     return Scaffold(

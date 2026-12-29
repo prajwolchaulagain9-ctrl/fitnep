@@ -6,6 +6,8 @@ import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
+const _hcSectionTag = 'HealthConnectSection';
+
 /// A card on the client Home that shows today's health data and lets the
 /// client open the Health Data screen to connect or refresh it.
 class ClientHealthDataSection extends ConsumerWidget {
@@ -16,6 +18,13 @@ class ClientHealthDataSection extends ConsumerWidget {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
     final today = ref.watch(healthDataTodayProvider);
+    final todayDesc = today.when(
+      data: (d) => 'steps=${d.totalSteps} hasData=${d.hasData}',
+      loading: () => 'loading',
+      error: (Object e, StackTrace s) => 'error',
+    );
+    debugPrint(
+        '$_hcSectionTag · build → status=$status connected=$connected today=$todayDesc');
     final theme = Theme.of(context);
 
     return FitCard(
@@ -110,6 +119,16 @@ class ClientHealthDataSection extends ConsumerWidget {
                 icon: const Icon(Icons.phone_android_rounded),
                 label: const Text('Connect'),
               ),
+              if (connected) ...[
+                const SizedBox(width: AppSpacing.sm),
+                OutlinedButton.icon(
+                  key: const Key('client_home_view_daily_activity'),
+                  onPressed: () =>
+                      context.push(AppRoutes.clientActivity),
+                  icon: const Icon(Icons.directions_walk_rounded),
+                  label: const Text('View Daily Activity'),
+                ),
+              ],
             ],
           ),
         ],

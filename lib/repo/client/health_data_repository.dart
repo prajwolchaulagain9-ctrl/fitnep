@@ -5,7 +5,8 @@ import '../../model/client/health_data_record.dart';
 /// The source label stamped on every mock fixture record.
 const mockDataSource = 'MOCK_FIXTURE';
 
-/// The contract for reading health data (steps and activity minutes).
+/// The contract for reading health data (steps, distance, activity minutes
+/// and active calories).
 ///
 /// Implementations must never mix mock records with real Health Connect
 /// records, and must always set [HealthDataRecord.isMock] and
@@ -19,7 +20,7 @@ abstract class HealthDataRepository {
   /// integration exists.
   Future<bool> isAvailable();
 
-  /// Reads step count and activity minutes.
+  /// Reads step count, distance, activity minutes and active calories.
   ///
   /// Mock implementations return canned fixtures marked with
   /// [HealthDataRecord.isMock] = true and [HealthDataRecord.source] =
@@ -58,6 +59,8 @@ class MockHealthDataRepository implements HealthDataRepository {
         HealthDataRecord(
           steps: 7_342,
           activeMinutes: 45,
+          distance: 5_200.0,
+          activeCalories: 320.0,
           recordedAt: now.subtract(const Duration(hours: 2)),
           source: mockDataSource,
           isMock: true,
@@ -65,6 +68,8 @@ class MockHealthDataRepository implements HealthDataRepository {
         HealthDataRecord(
           steps: 5_891,
           activeMinutes: 32,
+          distance: 4_100.0,
+          activeCalories: 240.0,
           recordedAt: now.subtract(const Duration(days: 1)),
           source: mockDataSource,
           isMock: true,
@@ -72,6 +77,8 @@ class MockHealthDataRepository implements HealthDataRepository {
         HealthDataRecord(
           steps: 9_120,
           activeMinutes: 58,
+          distance: 6_400.0,
+          activeCalories: 410.0,
           recordedAt: now.subtract(const Duration(days: 2)),
           source: mockDataSource,
           isMock: true,
@@ -79,6 +86,8 @@ class MockHealthDataRepository implements HealthDataRepository {
         HealthDataRecord(
           steps: 4_210,
           activeMinutes: 24,
+          distance: 2_900.0,
+          activeCalories: 180.0,
           recordedAt: now.subtract(const Duration(days: 3)),
           source: mockDataSource,
           isMock: true,
@@ -86,6 +95,8 @@ class MockHealthDataRepository implements HealthDataRepository {
         HealthDataRecord(
           steps: 11_050,
           activeMinutes: 72,
+          distance: 7_800.0,
+          activeCalories: 560.0,
           recordedAt: now.subtract(const Duration(days: 4)),
           source: mockDataSource,
           isMock: true,
