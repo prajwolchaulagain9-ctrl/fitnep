@@ -7,6 +7,45 @@ The app uses Riverpod and GoRouter, Firebase Auth and Firestore, and a
 TypeScript API hosted on Render. FitNep restores the user's light or dark
 appearance setting on startup.
 
+## GitHub releases
+
+Every push to `main` runs [the release workflow](.github/workflows/release.yml).
+After Flutter formatting, analysis and tests pass, it creates a **draft** for
+the pushed commit with generated notes. No manual tag is needed. By default
+the release contains source archives only.
+
+Use `version: X.Y.Z+N` in `pubspec.yaml`. The tag includes the workflow run
+number so pushes with the same app version get separate drafts. For example,
+run 42 for `1.0.1+2` uses `v1.0.1-build.2.42`. Increase the Android build
+number `N` for each distributed build.
+
+Check **Actions → Draft GitHub release**, then open **Releases** on GitHub.
+Review the notes and downloads before selecting **Publish release**.
+
+### Optional signed Android APK
+
+Before pushing to `main`, create the `android-release` GitHub Actions environment.
+Restrict it to the `main` branch and configure approval where available.
+Add these environment secrets, each containing the base64 encoding of the
+entire file.
+
+| Secret | File |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The app's private release keystore |
+| `ANDROID_KEY_PROPERTIES_BASE64` | Java properties file with LF line endings and the four entries below |
+
+```properties
+storeFile=release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Keep both files private. Set the **repository variable** `RELEASE_ANDROID`
+to `true` under **Settings → Secrets and variables → Actions** to enable
+the build. The draft will include a universal APK and `SHA256SUMS`.
+If signing or building fails, the workflow stops before creating a draft.
+
 ## Current app flow
 
 The app covers onboarding, consultations, meal planning and publication,
