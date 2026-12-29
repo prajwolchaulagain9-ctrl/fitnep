@@ -133,4 +133,32 @@ class HealthConnectService {
       return null;
     }
   }
+
+  /// Reads today's total distance from Health Connect distance records.
+  ///
+  /// Returns the total distance in **meters** under the key
+  /// `"totalDistanceMeters"`, along with `"recordCount"` and `"source"`.
+  /// Returns null when the platform call fails.
+  Future<Map<String, dynamic>?> readDistance() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readDistance');
+      return result?.cast<String, dynamic>();
+    } on PlatformException catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads today's total active calories burned from Health Connect.
+  ///
+  /// Returns the total active calories in **kcal** under the key
+  /// `"totalActiveCaloriesKcal"`, along with `"recordCount"` and `"source"`.
+  /// Returns null when the platform call fails.
+  Future<Map<String, dynamic>?> readCalories() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readCalories');
+      return result?.cast<String, dynamic>();
+    } on PlatformException catch (_) {
+      return null;
+    }
+  }
 }
