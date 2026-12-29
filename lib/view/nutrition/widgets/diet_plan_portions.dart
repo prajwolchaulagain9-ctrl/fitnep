@@ -197,10 +197,12 @@ class DietPlanPortions extends StatelessWidget {
     this.showEmptyDays = false,
     this.warningFor,
     this.showFoodSource = false,
+    this.foodAction,
     super.key,
   });
 
   final List<DietPlanFood> foods;
+  final Widget Function(String, String?)? foodAction;
 
   /// Only the editor supplies catalogue references for legacy draft portions.
   final Map<String, FoodCatalogueItem> draftCatalogue;
@@ -310,6 +312,7 @@ class DietPlanPortions extends StatelessWidget {
         ),
         if (food.preparation case final preparation?)
           Text('Preparation: $preparation'),
+        ?foodAction?.call(food.name, food.portionLabel),
         if (food.isManual) ...[
           if (showFoodSource)
             Text(switch (food.enteredNutrition) {

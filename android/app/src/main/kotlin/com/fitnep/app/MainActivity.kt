@@ -1,6 +1,7 @@
-package com.example.fitnep
+package com.fitnep.app
 
 import android.Manifest
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import com.fitnep.app.health_connect.HealthConnectPlugin
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -17,6 +19,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        HealthConnectPlugin.registerWith(this, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitnep/launcher_icon")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setMode") {
@@ -125,6 +128,11 @@ class MainActivity : FlutterActivity() {
             mealPermissionResult?.success(null)
             mealPermissionResult = null
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        HealthConnectPlugin.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun setLauncher(selected: String) {

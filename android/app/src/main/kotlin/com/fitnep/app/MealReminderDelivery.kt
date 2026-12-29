@@ -1,4 +1,4 @@
-package com.example.fitnep
+package com.fitnep.app
 
 import android.app.Notification
 import android.app.NotificationManager

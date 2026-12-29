@@ -6,10 +6,40 @@ import { auditActions } from "../src/audit";
 import { hasPermission } from "../src/authorization_policy";
 import { userRoles } from "../src/domain";
 import { endpointAccess } from "../src/endpoint_access";
+import { foodAlternatives } from "../src/food_alternatives";
+import { parseIntake } from "../src/firestore_client_intake_repository";
 import {
   createExchangeList, ExchangeListError, exchangeListLimits, foodGroups, parseExchangeListContent,
   parseExchangeListId, parseExchangeListQuery, publicExchangeList, setExchangeListStatus, updateExchangeList,
 } from "../src/exchange_lists";
+
+describe("client food alternatives", () => {
+  const intake = (allergies: string[], restrictions = "None") =>
+    parseIntake("client", { status: "submitted", allergies, restrictions });
+
+  it("matches energy within the food group and screens wheat, barley and oats", () => {
+    const result = foodAlternatives("Bhat (cooked rice)", "200 g", intake([], "Gluten-free"));
+    assert.equal(result.group, "Prepared grains");
+    assert.deepEqual(result.foods.map(food => food.id), [
+      "dhindo-maize-cooked", "chiura-taichin", "brown-rice-long-grain-cooked", "quinoa-cooked",
+    ]);
+    assert.equal(result.foods.find(food => food.id === "quinoa-cooked")?.suggested_grams, 215);
+  });
+
+  it("excludes reported ingredients and dietary conflicts even for aliases", () => {
+    const result = foodAlternatives("Chicken", "1 piece", intake(["fish", "egg"], "No shellfish"));
+    assert.deepEqual(result.foods.map(food => food.id), ["turkey-breast-roasted"]);
+    assert.deepEqual(foodAlternatives("Chicken", "", intake([]), "Vegetarian").foods, []);
+    assert.deepEqual(foodAlternatives("Paneer", "", intake(["दूध"])).foods, []);
+    assert.deepEqual(foodAlternatives("Dahi (plain curd)", "", intake([], "vegan")).foods, []);
+  });
+
+  it("requires a known food and screenable intake", () => {
+    assert.deepEqual(foodAlternatives("Rice", "1 cup").foods, []);
+    assert.deepEqual(foodAlternatives("Rice", "", intake([], "low potassium")).foods, []);
+    assert.deepEqual(foodAlternatives("House special", "", intake([])).foods, []);
+  });
+});
 
 // US21 Phase 4. Fictional data only; phone numbers are zero-padded and
 // e-mail addresses use reserved example domains.

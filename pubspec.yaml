@@ -1,7 +1,7 @@
 name: fitnep
 description: "FitNep nutrition and fitness app for Android and iOS."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.4
@@ -57,6 +57,25 @@ dev_dependencies:
   fake_cloud_firestore: ^4.5.0
   firebase_auth_mocks: ^0.16.0
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+  package_rename: ^1.10.1
+
+# When renaming, also migrate the Kotlin reminder and Health Connect sources.
+package_rename_config:
+  android:
+    package_name: com.fitnep.app
+  ios:
+    package_name: com.fitnep.app
+
+# Generate in a copy and import only the PNGs. The generator rewrites
+# Android launcher aliases and Xcode's alternate icon settings.
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path_android: ios/Runner/Assets.xcassets/AppIcon-Dark.appiconset/Icon.png
+  image_path_ios: ios/Runner/Assets.xcassets/AppIcon-Light.appiconset/Icon.png
+  image_path_ios_dark_transparent: ios/Runner/Assets.xcassets/AppIcon-Dark.appiconset/Icon.png
+  remove_alpha_ios: true
 
 dependency_overrides:
   # 2.3.x uses JNI/CMake and currently hits native metadata file locks on Windows.

@@ -413,6 +413,13 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
               ? null
               : () => context.pushNamed(AppRoutes.intakeEditorName),
         ),
+        FitSettingsTile(
+          key: const Key('account_health_data'),
+          icon: Icons.phone_android_rounded,
+          title: 'Health Data',
+          subtitle: 'Connect your phone and track steps and activity',
+          onTap: saving ? null : () => context.push(AppRoutes.clientHealthData),
+        ),
       ],
     );
   }

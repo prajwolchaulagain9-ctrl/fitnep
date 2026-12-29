@@ -7,6 +7,48 @@ The app uses Riverpod and GoRouter, Firebase Auth and Firestore, and a
 TypeScript API hosted on Render. FitNep restores the user's light or dark
 appearance setting on startup.
 
+## GitHub releases
+
+[Flutter checks](.github/workflows/flutter-ci.yml) calls the
+[delivery workflow](.github/workflows/release.yml) after both Flutter and
+recovery-functions checks pass. Only pushes to these branches publish an APK
+and its SHA256SUMS file on GitHub Releases.
+
+| Branch | Delivery | Signing |
+| --- | --- | --- |
+| development | Prerelease | Temporary runner debug key in release mode |
+| main | Published release | Required android-release environment secrets |
+
+Preview builds use the same app ID as production. Different signing keys can
+require uninstalling the previous build, which clears local data. Google
+sign-in requires a registered signing fingerprint and may fail on previews.
+
+Use `version: X.Y.Z+N` in `pubspec.yaml` and increase N for each production
+build. Release tags include the version, channel, build number, run ID and
+attempt. Pull requests, manual checks and pushes to prajwol only run CI.
+
+### Production signing
+
+Before pushing to `main`, create the `android-release` GitHub Actions environment.
+Restrict it to the `main` branch and configure approval where available.
+Add these environment secrets, each containing the base64 encoding of the
+entire file.
+
+| Secret | File |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The app's private release keystore |
+| `ANDROID_KEY_PROPERTIES_BASE64` | Java properties file with LF line endings and the four entries below |
+
+```properties
+storeFile=release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Keep both files private. Missing signing secrets or a failed build block
+publication. The previous RELEASE_ANDROID variable is no longer required.
+
 ## Current app flow
 
 The app covers onboarding, consultations, meal planning and publication,

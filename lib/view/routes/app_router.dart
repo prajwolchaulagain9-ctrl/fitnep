@@ -81,6 +81,9 @@ import '../staff/widgets/staff_bottom_navigation.dart';
 import '../client/pages/client_wellness_page.dart';
 import '../client/pages/client_record_weight_page.dart';
 import '../client/pages/client_water_intake_page.dart';
+import '../client/pages/client_health_data_page.dart';
+import '../client/pages/client_health_permission_explanation_page.dart';
+import '../client/pages/client_health_permission_request_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
 import '../client/widgets/client_plan_access.dart';
 import '../consultations/pages/client_consultations_page.dart';
@@ -1024,6 +1027,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           builder: (_) => ClientRecordWeightPage(
             clientId: ref.read(routeSessionProvider).requireValue!.uid,
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientHealthData,
+        name: AppRoutes.clientHealthDataName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ClientHealthDataPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientHealthPermissionExplanation,
+        name: AppRoutes.clientHealthPermissionExplanationName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ClientHealthPermissionExplanationPage(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientHealthPermissionRequest,
+        name: AppRoutes.clientHealthPermissionRequestName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => const ClientHealthPermissionRequestPage(),
         ),
       ),
       GoRoute(

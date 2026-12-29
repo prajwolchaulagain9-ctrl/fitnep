@@ -1,4 +1,4 @@
-package com.example.fitnep
+package com.fitnep.app
 
 import org.json.JSONObject
 

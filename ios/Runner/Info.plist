@@ -25,12 +25,12 @@
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>GIDClientID</key>
-	<string>1005066655980-sqn2mcjmojfi2dol96lolric34cnl1b6.apps.googleusercontent.com</string>
+	<string>1005066655980-nv1ol3up5939ff80r24fhthkm8logtck.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.example.fitnep.recovery</string>
+			<string>com.fitnep.app.recovery</string>
 			<key>CFBundleURLSchemes</key>
 			<array><string>fitnep</string></array>
 		</dict>
@@ -39,7 +39,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.1005066655980-sqn2mcjmojfi2dol96lolric34cnl1b6</string>
+				<string>com.googleusercontent.apps.1005066655980-nv1ol3up5939ff80r24fhthkm8logtck</string>
 			</array>
 		</dict>
 	</array>
