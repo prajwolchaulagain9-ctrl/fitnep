@@ -8,6 +8,7 @@ import 'package:fitnep/view/app.dart';
 import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/widgets/app_startup_view.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,12 +61,15 @@ void main() {
           ),
         );
 
-        final wordmark = _asset(AppAssets.transparentWordmark);
+        final wordmark = find.byType(FitNepWordmark);
         expect(Theme.of(tester.element(wordmark)).brightness, appBrightness);
         expect(find.byType(AppStartupView), findsOneWidget);
         expect(
-          tester.widget<Image>(wordmark).color,
-          Theme.of(tester.element(wordmark)).colorScheme.primary,
+          find.descendant(
+            of: wordmark,
+            matching: find.text(FitNepWordmark.tagline),
+          ),
+          findsOneWidget,
         );
         await captureAuthUi(
           tester,
@@ -116,7 +120,7 @@ void main() {
       await tester.pump();
       expect(find.byType(AppStartupView), findsOneWidget);
       expect(find.text('Learn about FitNep'), findsNothing);
-      expect(_asset(AppAssets.transparentWordmark), findsOneWidget);
+      expect(find.byType(FitNepWordmark), findsOneWidget);
       ready.complete();
       await tester.pumpAndSettle();
       expect(find.text('Learn about FitNep'), findsOneWidget);

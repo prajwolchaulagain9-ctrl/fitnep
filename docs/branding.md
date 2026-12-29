@@ -25,14 +25,29 @@ colors change, update the Android `launch_background` colors and the iOS
 `LaunchBackground` color asset.
 
 The text-free home-screen icon follows **Appearance** on Android and iOS.
-Light uses olive on pale linen and Dark uses pale sage on graphite. System uses the
-platform’s automatic icon appearance where supported. iOS displays its system
-alert when FitNep switches to an alternate icon. Android launchers control
-when the refreshed icon appears.
+Light uses `#52613B` on `#E9EDDC` and Dark uses `#83C9A5` on `#25302C`.
+System uses the platform’s automatic icon appearance where supported. iOS
+displays its system alert when FitNep switches to an alternate icon. Android
+launchers control when the refreshed icon appears. On Android 13 or later,
+compatible launchers can tint the same monochrome mark in Light, Dark, and
+System when themed icons are enabled.
 
-Run `swift scripts/prepare_launcher_icons.swift` from the repository root on
-macOS to regenerate the Android, iOS, and installable web icons. The installed
-web app uses the icon from its manifest.
+The Swift script is the source of truth for launcher artwork. Run it from the
+repository root on macOS.
+
+```sh
+swift scripts/prepare_launcher_icons.swift
+```
+
+It crops the symbol from `fitnep_logo.png` and writes the Android legacy,
+adaptive, and monochrome PNGs, the primary and alternate iOS catalog PNGs,
+and the web manifest icons and favicon. Keep its color values in sync with
+`AppColors` and the Android adaptive backgrounds. Review the generated PNGs
+in `git diff` before checking them in.
+
+Use the Swift script for FitNep launcher artwork. The `flutter_launcher_icons`
+tool rewrites Android launcher aliases and Xcode alternate-icon settings when
+run with a launcher configuration.
 
 The Flutter startup view shows the logo while Firebase initializes. Connection
 failure remains retryable. No forced delay or splash route is inserted, so cold

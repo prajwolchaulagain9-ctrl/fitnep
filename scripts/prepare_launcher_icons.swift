@@ -105,10 +105,14 @@ for (density, size) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 14
                   size: size, fill: 0.73, background: linen, opaque: false, cornerRadius: 0.21)
 }
 // The adaptive mask applies to the central portion of a 108 dp layer.
+let adaptiveFill: CGFloat = 0.54
 try writeIcon(darkMark, to: "\(android)/drawable-nodpi/fitnep_launcher_foreground.png",
-              size: 324, fill: 0.54, opaque: false)
+              size: 324, fill: adaptiveFill, opaque: false)
 try writeIcon(lightMark, to: "\(android)/drawable-nodpi/fitnep_launcher_linen_foreground.png",
-              size: 324, fill: 0.54, opaque: false)
+              size: 324, fill: adaptiveFill, opaque: false)
+let monochromeMark = try launcherMark(ink: (red: 255, green: 255, blue: 255))
+try writeIcon(monochromeMark, to: "\(android)/drawable-nodpi/fitnep_launcher_monochrome.png",
+              size: 324, fill: adaptiveFill, opaque: false)
 
 let catalog = try JSONDecoder().decode(AppIconCatalog.self, from: Data(contentsOf: URL(fileURLWithPath: "\(ios)/Contents.json")))
 for icon in Set(catalog.images) {

@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../constants/app_assets.dart';
 import '../view/shared/motion_entrance.dart';
 import 'app_page.dart';
+import 'fitnep_wordmark.dart';
 import 'ui/fitnep_ui.dart';
 
 class AppStartupView extends StatefulWidget {
@@ -72,13 +72,7 @@ class _AppStartupViewState extends State<AppStartupView> {
             child: MotionEntrance(
               duration: AppMotion.medium,
               offset: Offset.zero,
-              child: Image.asset(
-                AppAssets.transparentWordmark,
-                width: 148,
-                color: Theme.of(context).colorScheme.primary,
-                colorBlendMode: BlendMode.srcIn,
-                semanticLabel: 'FitNep',
-              ),
+              child: const FitNepWordmark(width: 148),
             ),
           ),
           const SizedBox(height: AppSpacing.xxl),
