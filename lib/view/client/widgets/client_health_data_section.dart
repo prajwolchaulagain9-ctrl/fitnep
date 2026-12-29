@@ -110,6 +110,16 @@ class ClientHealthDataSection extends ConsumerWidget {
                 icon: const Icon(Icons.phone_android_rounded),
                 label: const Text('Connect'),
               ),
+              if (connected) ...[
+                const SizedBox(width: AppSpacing.sm),
+                OutlinedButton.icon(
+                  key: const Key('client_home_view_daily_activity'),
+                  onPressed: () =>
+                      context.push(AppRoutes.clientActivity),
+                  icon: const Icon(Icons.directions_walk_rounded),
+                  label: const Text('View Daily Activity'),
+                ),
+              ],
             ],
           ),
         ],

@@ -120,6 +120,8 @@ abstract final class AppRoutes {
 
   static const clientHealthData = '/client/health-data';
   static const clientHealthDataName = 'client-health-data';
+  static const clientActivity = '/client/activity';
+  static const clientActivityName = 'client-activity';
   static const clientHealthPermissionExplanation =
       '/client/health-data/permission-explanation';
   static const clientHealthPermissionExplanationName =
