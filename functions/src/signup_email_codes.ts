@@ -67,12 +67,14 @@ function createService(): SignupEmailCodeService {
   if (!brevoApiKey.value() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderEmail.value())) {
     throw new HttpsError("failed-precondition", "Email verification is not configured.");
   }
+  const mailer = new BrevoMailer({
+    BREVO_API_KEY: brevoApiKey.value(),
+    BREVO_SENDER_EMAIL: senderEmail.value(),
+    BREVO_SENDER_NAME: senderName.value(),
+  });
   return new SignupEmailCodeService(
     new FirestoreEmailCodeStore(),
-    (email, code) => new BrevoMailer({
-      BREVO_API_KEY: brevoApiKey.value(), BREVO_SENDER_EMAIL: senderEmail.value(), BREVO_SENDER_NAME: senderName.value(),
-    }).send(email, "Verify your FitNep email",
-      `Your FitNep verification code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`),
+    (email, code) => mailer.sendSignupVerification(email, code),
     async (identity) => {
       const latest = await getAuth().getUser(identity.uid);
       if (latest.disabled || latest.email !== identity.email) {

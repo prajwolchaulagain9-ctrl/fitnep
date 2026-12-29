@@ -47,6 +47,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../support/offline_hosted_session.dart';
+import '../support/reduced_motion.dart';
 import '../features/admin/admin_fakes.dart';
 import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
 
@@ -487,6 +488,9 @@ void main() {
           '/admin/clients/client_001',
           clients: _PaymentHistoryClients(),
         );
+        // Advance the fixture's profile and audit reads in reduced motion.
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
         final real = find.byKey(const ValueKey('payment_history_pay-real'));
         final legacy = find.byKey(const ValueKey('payment_history_pay_old_1'));
         await tester.scrollUntilVisible(legacy, 200);
@@ -824,6 +828,7 @@ Future<(GoRouter, ProviderContainer)> _pumpAdmin(
   AdminLocalDatasource? clients,
   AuthenticationController? auth,
 }) async {
+  useReducedMotion(tester);
   final base = DateTime.utc(2026, 12, 1);
   final container = ProviderContainer(
     retry: (_, _) => null,

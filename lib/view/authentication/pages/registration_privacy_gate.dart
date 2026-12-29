@@ -3,16 +3,17 @@ import 'dart:async';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
 import '../../../repo/authentication/registration_privacy.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
 import '../sign_out_to_welcome.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../widgets/auth_submit_button.dart';
 
 class RegistrationPrivacyGate extends ConsumerWidget {
   const RegistrationPrivacyGate({required this.child, this.uid, super.key});
@@ -58,7 +59,11 @@ class _PrivacyCheckPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: const FitAppBar(title: 'Privacy check', showBack: false),
+    appBar: const FitAppBar(
+      title: 'Privacy check',
+      showBack: false,
+      actions: [ThemeModeButton()],
+    ),
     body: FitPageBody(
       maxWidth: AppLayout.formWidth,
       child: Center(
@@ -85,7 +90,8 @@ class _PrivacyCheckPage extends StatelessWidget {
                   ),
                 ),
               TextButton(
-                onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
+                onPressed: () =>
+                    context.pushPublicNamed(AppRoutes.privacyPolicy),
                 child: const Text('Read Privacy Policy'),
               ),
               const _SwitchAccount(),
@@ -98,12 +104,15 @@ class _PrivacyCheckPage extends StatelessWidget {
 }
 
 class _SwitchAccount extends ConsumerWidget {
-  const _SwitchAccount();
+  const _SwitchAccount({this.enabled = true});
+
+  final bool enabled;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final action = ref.watch(authenticationControllerProvider);
     return TextButton(
-      onPressed: action.isLoading
+      onPressed: !enabled || action.isLoading
           ? null
           : () async {
               final signedOut = await signOutToWelcome(context, ref);
@@ -114,7 +123,17 @@ class _SwitchAccount extends ConsumerWidget {
                 );
               }
             },
-      child: Text(action.isLoading ? 'Signing out…' : 'Use another account'),
+      style: action.pendingAction == AuthenticationAction.signOut
+          ? TextButton.styleFrom(
+              disabledForegroundColor: Theme.of(context).colorScheme.primary,
+            )
+          : null,
+      child: AuthButtonLabel(
+        label: 'Use another account',
+        loadingLabel: 'Signing out…',
+        loading: action.pendingAction == AuthenticationAction.signOut,
+        spinnerSize: 14,
+      ),
     );
   }
 }
@@ -132,7 +151,11 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
   String? _error;
 
   Future<void> _save() async {
-    if (_busy || !_agreed) return;
+    if (_busy ||
+        !_agreed ||
+        ref.read(authenticationControllerProvider).isLoading) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -192,11 +215,13 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
         ),
         if (_error case final error?) FitErrorText(error),
         const SizedBox(height: AppSpacing.sm),
-        FilledButton(
+        AuthSubmitButton(
           onPressed: _agreed && !_busy ? _save : null,
-          child: Text(_busy ? 'Saving…' : 'Agree and continue'),
+          label: 'Agree and continue',
+          loadingLabel: 'Saving…',
+          loading: _busy,
         ),
-        const _SwitchAccount(),
+        _SwitchAccount(enabled: !_busy),
       ],
     ),
   );

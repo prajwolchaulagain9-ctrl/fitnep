@@ -8,6 +8,7 @@ import '../../../repo/shared/firebase_providers.dart';
 import '../../../viewmodel/authentication/hosted_session_ready.dart';
 import '../../../viewmodel/client/offline_published_plan.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../../widgets/app_startup_view.dart';
 
 class HostedSessionGate extends ConsumerStatefulWidget {
   const HostedSessionGate({
@@ -60,7 +61,8 @@ class _HostedSessionGateState extends ConsumerState<HostedSessionGate> {
       // Returning from a platform picker must keep the current form mounted
       // while the session is checked. A forced reload still shows loading.
       skipLoadingOnRefresh: true,
-      loading: () => const Scaffold(body: FitLoadingState()),
+      loading: () =>
+          const AppStartupView(loadingLabel: 'Checking your session…'),
       error: (_, _) => Scaffold(
         body: SafeArea(
           child: FitErrorState(

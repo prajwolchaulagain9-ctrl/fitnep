@@ -38,7 +38,7 @@
     <resources>
         <image name="LaunchImage" width="180" height="173"/>
         <namedColor name="LaunchBackground">
-            <color red="0.964706" green="0.960784" blue="0.976471" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+            <color red="0.960784" green="0.960784" blue="0.925490" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>
     </resources>
 </document>

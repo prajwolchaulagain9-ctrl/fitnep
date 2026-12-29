@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animations/animations.dart';
@@ -43,11 +44,11 @@ class AppColors {
   static const chartWarning = Color(0xFFBF7D1A);
   static const chartReview = Color(0xFF8669C9);
 
-  // Match the existing light and dark launcher artwork.
-  static const logoBackground = Color(0xFFE7EBD7);
-  static const logoForeground = Color(0xFF3B4C2D);
-  static const darkLogoBackground = Color(0xFF343B36);
-  static const darkLogoForeground = Color(0xFFD7E2D9);
+  // Keep the native launcher artwork in sync when changing these colors.
+  static const logoBackground = primaryContainer;
+  static const logoForeground = primary;
+  static const darkLogoBackground = darkSelectedFill;
+  static const darkLogoForeground = darkPrimary;
 
   // Backgrounds and text
   static const background = Color(0xFFF5F5EC);
@@ -116,8 +117,15 @@ class AppColors {
 /// platforms. It styles the Material controls, so screens use them without
 /// their own `styleFrom`, colours or shapes.
 abstract final class AppTheme {
-  static ThemeData get light => _build(Brightness.light);
-  static ThemeData get dark => _build(Brightness.dark);
+  static final _themes = <(Brightness, TargetPlatform), ThemeData>{};
+
+  static ThemeData get light => _forBrightness(Brightness.light);
+  static ThemeData get dark => _forBrightness(Brightness.dark);
+
+  static ThemeData _forBrightness(Brightness brightness) => _themes.putIfAbsent(
+    (brightness, defaultTargetPlatform),
+    () => _build(brightness),
+  );
 
   /// The selected bottom tab: the brand green with white content in light mode,
   /// deep sage with sage content in dark mode. The badge is a count on that
@@ -144,6 +152,13 @@ abstract final class AppTheme {
       ? scheme.primary
       : AppColors.darkFilledButton;
 
+  // Keep the foreground and surface paired while the rest of the theme animates.
+  static ThemeData preLoginProgressTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    if (theme.extension<PreLoginPalette>() == null) return theme;
+    return theme.brightness == Brightness.dark ? dark : light;
+  }
+
   static OutlineInputBorder fieldBorder(
     Color color, {
     double width = 1,
@@ -152,6 +167,29 @@ abstract final class AppTheme {
     borderRadius: borderRadius,
     borderSide: BorderSide(color: color, width: width),
   );
+
+  /// The single editable control sits on top of the six painted code cells.
+  static const verificationCodeInput = InputDecoration(
+    filled: false,
+    isDense: true,
+    counterText: '',
+    contentPadding: EdgeInsets.zero,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+  );
+
+  static TextStyle verificationDigitText(BuildContext context) {
+    final theme = Theme.of(context);
+    final size = theme.textTheme.headlineMedium!.fontSize!;
+    return theme.textTheme.titleLarge!.copyWith(
+      fontSize: MediaQuery.textScalerOf(context).scale(size).clamp(size, 44.0),
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      letterSpacing: 0,
+      color: theme.colorScheme.onSurface,
+    );
+  }
 
   static ThemeData _build(Brightness brightness) {
     final isLight = brightness == Brightness.light;
@@ -346,6 +384,13 @@ abstract final class AppTheme {
     OutlineInputBorder border(Color color, [double width = 1]) =>
         fieldBorder(color, width: width);
     return base.copyWith(
+      extensions: [
+        PreLoginPalette(
+          night: isLight ? 0 : 1,
+          field: fieldSurface,
+          focusedField: focusedFieldSurface,
+        ),
+      ],
       // Ink responses also cover tappable cards, list rows and chips.
       splashColor: pressedTint,
       highlightColor: scheme.primary.withValues(alpha: .05),
@@ -610,6 +655,45 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
+    );
+  }
+}
+
+class PreLoginPalette extends ThemeExtension<PreLoginPalette> {
+  const PreLoginPalette({
+    required this.night,
+    required this.field,
+    required this.focusedField,
+  });
+
+  final double night;
+  final Color field;
+  final Color focusedField;
+
+  static double nightOf(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<PreLoginPalette>()?.night ??
+        (theme.brightness == Brightness.dark ? 1 : 0);
+  }
+
+  @override
+  PreLoginPalette copyWith({
+    double? night,
+    Color? field,
+    Color? focusedField,
+  }) => PreLoginPalette(
+    night: night ?? this.night,
+    field: field ?? this.field,
+    focusedField: focusedField ?? this.focusedField,
+  );
+
+  @override
+  PreLoginPalette lerp(PreLoginPalette? other, double t) {
+    if (other == null) return this;
+    return PreLoginPalette(
+      night: night + (other.night - night) * t,
+      field: Color.lerp(field, other.field, t)!,
+      focusedField: Color.lerp(focusedField, other.focusedField, t)!,
     );
   }
 }

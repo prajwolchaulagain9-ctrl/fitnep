@@ -143,22 +143,52 @@ final authenticationStateProvider = StreamProvider<User?>((ref) async* {
   });
 }, retry: (retryCount, error) => null);
 
+final emailVerificationRefreshProvider =
+    NotifierProvider<EmailVerificationRefresh, String?>(
+      EmailVerificationRefresh.new,
+    );
+
+class EmailVerificationRefresh extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  Future<bool> refreshAfterConfirmation() async {
+    final uid = ref.read(authenticationStateProvider).value?.uid;
+    state = uid;
+    // Firebase's authStateChanges does not emit when the user is reloaded.
+    ref.invalidate(authenticationStateProvider);
+    try {
+      final user = await ref.read(authenticationStateProvider.future);
+      return user != null && user.uid == uid && user.emailVerified;
+    } finally {
+      if (ref.mounted && state == uid) state = null;
+    }
+  }
+}
+
+enum AuthenticationAction {
+  login,
+  registration,
+  googleLogin,
+  googleRegistration,
+  signOut,
+}
+
 class AuthenticationActionState {
   const AuthenticationActionState({
-    this.isLoading = false,
+    this.pendingAction,
     this.errorMessage,
     this.errorCode,
-    this.isGoogleSignIn = false,
     this.noticeMessage,
   });
 
-  final bool isLoading;
+  final AuthenticationAction? pendingAction;
+  bool get isLoading => pendingAction != null;
   final String? errorMessage;
 
   /// The Firebase Auth code for a failed action, when known. Network failures
   /// can be retried without retyping the password.
   final String? errorCode;
-  final bool isGoogleSignIn;
   final String? noticeMessage;
 
   bool get isNetworkFailure =>
@@ -172,8 +202,7 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
 
   void reportNotice(String message) {
     state = AuthenticationActionState(
-      isLoading: state.isLoading,
-      isGoogleSignIn: state.isGoogleSignIn,
+      pendingAction: state.pendingAction,
       noticeMessage: message,
     );
   }
@@ -182,51 +211,40 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
     required String email,
     required String password,
     required bool rememberSession,
-  }) async {
-    if (state.isLoading) return false;
-    state = const AuthenticationActionState(isLoading: true);
-
-    try {
-      final service = await ref.read(authenticationBootstrapProvider.future);
-      await service.signIn(
-        email: email,
-        password: password,
-        rememberSession: rememberSession,
-      );
-      state = const AuthenticationActionState();
-      return true;
-    } on AuthenticationFailure catch (error) {
-      state = AuthenticationActionState(
-        errorMessage: error.message,
-        errorCode: error.code,
-      );
-      return false;
-    } catch (_) {
-      state = const AuthenticationActionState(
-        errorMessage: 'We couldn\u2019t sign you in. Please try again.',
-      );
-      return false;
-    }
-  }
+  }) => _run(AuthenticationAction.login, (service) async {
+    await service.signIn(
+      email: email,
+      password: password,
+      rememberSession: rememberSession,
+    );
+    return true;
+  }, unexpectedError: 'We couldn’t sign you in. Please try again.');
 
   Future<bool> signOut() async {
     if (state.isLoading) return false;
-    state = const AuthenticationActionState(isLoading: true);
+    state = const AuthenticationActionState(
+      pendingAction: AuthenticationAction.signOut,
+    );
 
     try {
       final service = await ref.read(authenticationBootstrapProvider.future);
       await service.signOut();
+      if (!ref.mounted) return true;
       ref.invalidate(authenticationStateProvider);
       await ref.read(authenticationStateProvider.future);
-      state = const AuthenticationActionState();
+      if (ref.mounted) state = const AuthenticationActionState();
       return true;
     } on AuthenticationFailure catch (error) {
-      state = AuthenticationActionState(errorMessage: error.message);
+      if (ref.mounted) {
+        state = AuthenticationActionState(errorMessage: error.message);
+      }
       return false;
     } catch (_) {
-      state = const AuthenticationActionState(
-        errorMessage: 'We couldn\u2019t sign you out. Please try again.',
-      );
+      if (ref.mounted) {
+        state = const AuthenticationActionState(
+          errorMessage: 'We couldn’t sign you out. Please try again.',
+        );
+      }
       return false;
     }
   }
@@ -237,8 +255,7 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
     required String password,
     RegistrationConsent? consent,
   }) async {
-    return _run(() async {
-      final service = await ref.read(authenticationBootstrapProvider.future);
+    return _run(AuthenticationAction.registration, (service) async {
       final uid = await service.signUp(
         name: name,
         email: email,
@@ -259,8 +276,10 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
     required bool rememberSession,
     RegistrationConsent? consent,
   }) async {
-    return _run(() async {
-      final service = await ref.read(authenticationBootstrapProvider.future);
+    final operation = consent == null
+        ? AuthenticationAction.googleLogin
+        : AuthenticationAction.googleRegistration;
+    return _run(operation, (service) async {
       final signedIn = await service.signInWithGoogle(
         rememberSession: rememberSession,
       );
@@ -272,17 +291,24 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
         ref.invalidate(registrationAcceptedProvider(uid));
       }
       return signedIn;
-    }, google: true);
+    });
   }
 
   Future<bool> _run(
-    Future<bool> Function() action, {
-    bool google = false,
+    AuthenticationAction operation,
+    Future<bool> Function(AuthenticationService) action, {
+    String unexpectedError = 'We couldn’t complete sign-in. Please try again.',
   }) async {
     if (state.isLoading) return false;
-    state = AuthenticationActionState(isLoading: true, isGoogleSignIn: google);
+    state = AuthenticationActionState(pendingAction: operation);
     try {
-      final succeeded = await action();
+      final service = await ref.read(authenticationBootstrapProvider.future);
+      if (!ref.mounted) return false;
+      final succeeded = await action(service);
+      final uid = succeeded && ref.mounted
+          ? service.auth.currentUser?.uid
+          : null;
+      if (uid != null) await _waitForIdentity(uid);
       if (ref.mounted) {
         state = AuthenticationActionState(noticeMessage: state.noticeMessage);
       }
@@ -296,12 +322,35 @@ class AuthenticationController extends Notifier<AuthenticationActionState> {
       }
     } catch (_) {
       if (ref.mounted) {
-        state = const AuthenticationActionState(
-          errorMessage: 'We couldn\u2019t complete sign-in. Please try again.',
-        );
+        state = AuthenticationActionState(errorMessage: unexpectedError);
       }
     }
     return false;
+  }
+
+  Future<void> _waitForIdentity(String uid) async {
+    bool published(AsyncValue<User?> value) =>
+        value.hasError || value.asData?.value?.uid == uid;
+    if (published(ref.read(authenticationStateProvider))) return;
+
+    // A Firebase request can complete before its identity reaches the router.
+    final ready = Completer<void>();
+    void finish() {
+      if (!ready.isCompleted) ready.complete();
+    }
+
+    final subscription = ref.listen(authenticationStateProvider, (_, next) {
+      if (published(next)) finish();
+    }, fireImmediately: true);
+    final removeDispose = ref.onDispose(finish);
+    try {
+      await ready.future;
+    } finally {
+      if (ref.mounted) {
+        subscription.close();
+        removeDispose();
+      }
+    }
   }
 
   void clearError() {

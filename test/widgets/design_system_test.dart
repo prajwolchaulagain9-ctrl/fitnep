@@ -149,7 +149,7 @@ final _rules = [
     'loading uses the shared indicators',
     RegExp(r'\bCircularProgressIndicator\('),
     use: 'Use FitLoadingState, or FitSpinner in a button or row.',
-    allowed: ['ui/fit_states.dart', 'ui/fit_spinner.dart'],
+    allowed: ['ui/fit_spinner.dart'],
   ),
   _Rule(
     'messages use showMessage',

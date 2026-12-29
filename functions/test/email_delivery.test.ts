@@ -4,6 +4,8 @@ import { Auth } from "firebase-admin/auth";
 import { FieldValue, Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { BrevoMailer } from "../src/brevo_mailer";
+import { firebaseAuthEmail, signupVerificationEmail } from "../src/auth_email_templates";
+import { SIGNUP_EMAIL_CODE_TTL_MINUTES } from "../src/signup_email_code_service";
 import { GooglePasswordService } from "../src/google_password_service";
 import { AuthenticatedUser } from "../src/domain";
 
@@ -13,6 +15,7 @@ it("Brevo requires provider acceptance and preserves safe configuration errors",
     const body = JSON.parse(options!.body as string);
     assert.equal(body.sender.email, environment.BREVO_SENDER_EMAIL);
     assert.equal(body.to[0].email, "recipient@fitnep.test");
+    assert.equal(body.htmlContent, undefined);
     return new Response(JSON.stringify({ messageId: "synthetic-message" }), { status: 201 });
   });
   assert.equal(await success.send("recipient@fitnep.test", "OTP", "123456"), "synthetic-message");
@@ -25,6 +28,55 @@ it("Brevo requires provider acceptance and preserves safe configuration errors",
   });
   await assert.rejects(new BrevoMailer(environment, async () => new Response("{}", { status: 201 }))
     .send("recipient@fitnep.test", "OTP", "123456"));
+});
+
+it("the signup mail submits image-free HTML and plain text to Brevo without losing leading zeroes", async () => {
+  const mailer = new BrevoMailer({
+    BREVO_API_KEY: "synthetic-key",
+    BREVO_SENDER_EMAIL: "sender@fitnep.test",
+    AUTH_EMAIL_ASSET_BASE_URL: "https://assets.fitnep.test/brand&email",
+  }, async (url, options) => {
+    assert.equal(url, "https://api.brevo.com/v3/smtp/email");
+    const body = JSON.parse(options!.body as string);
+    assert.equal(body.subject, "Verify your FitNep email address");
+    assert.deepEqual(body.to, [{ email: "recipient@fitnep.test" }]);
+    assert.match(body.textContent, /\n\n042731\n\n/);
+    assert.match(body.htmlContent, /<span id="verification-code"[^>]*>042731<\/span>/);
+    for (const content of [body.htmlContent, body.textContent]) {
+      assert(content.includes("Welcome to FitNep!"));
+      assert(content.includes("Thanks,"));
+      assert(content.includes("FitNep Team"));
+      assert(content.includes(`This code expires in ${SIGNUP_EMAIL_CODE_TTL_MINUTES} minutes.`));
+      assert(!content.includes("recipient@fitnep.test"));
+      assert(!content.includes("synthetic-key"));
+    }
+    assert.doesNotMatch(body.htmlContent, /<(?:img|svg|script|link)\b|url\(|user-select\s*:\s*none/i);
+    assert.equal(body.templateId, undefined);
+    return new Response('{"messageId":"accepted-otp"}', { status: 201 });
+  });
+  assert.equal(await mailer.sendSignupVerification("recipient@fitnep.test", "042731"), "accepted-otp");
+});
+
+it("signup HTML rejects malformed codes", () => {
+  for (const code of ["12345", "123456\n", "<img>x", "12345 ", "１２３４５６"]) {
+    assert.throws(() => signupVerificationEmail(code), { message: "A six-digit verification code is required." });
+  }
+});
+
+it("Firebase HTML and plain-text drafts preserve exactly one provider action link", () => {
+  for (const [action, label, greeting] of [
+    ["verify", "Verify email address", "Welcome to FitNep!"],
+    ["reset", "Reset password", "Hi there,"],
+  ] as const) {
+    const email = firebaseAuthEmail(action);
+    assert.match(email.htmlContent, /href="%LINK%"/);
+    assert.equal((email.htmlContent.match(/%LINK%/g) ?? []).length, 1);
+    assert(email.htmlContent.includes(`>${label}</a>`));
+    assert(email.textContent.includes(`${label}\n%LINK%`));
+    assert(email.htmlContent.includes(greeting));
+    assert(email.textContent.includes(greeting));
+    assert.doesNotMatch(email.htmlContent, /verification-code|<(?:img|svg|script|link)\b|url\(/i);
+  }
 });
 
 function fixture() {

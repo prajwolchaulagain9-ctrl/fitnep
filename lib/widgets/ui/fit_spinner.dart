@@ -18,21 +18,36 @@ class FitSpinner extends StatelessWidget {
   const FitSpinner({
     this.size = AppSizes.iconSmall,
     this.semanticsLabel,
+    this.color,
     super.key,
   });
 
   final double size;
+  final Color? color;
 
   /// Read by screen readers when no label next to the spinner says what is
   /// happening.
   final String? semanticsLabel;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      semanticsLabel: semanticsLabel,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final foreground = color ?? Theme.of(context).colorScheme.primary;
+    return SizedBox.square(
+      dimension: size,
+      child: MediaQuery.disableAnimationsOf(context)
+          ? Icon(
+              Icons.more_horiz_rounded,
+              size: size,
+              color: foreground,
+              semanticLabel: semanticsLabel,
+            )
+          : CircularProgressIndicator(
+              color: foreground,
+              padding: EdgeInsets.zero,
+              strokeWidth: 2,
+              strokeCap: StrokeCap.round,
+              semanticsLabel: semanticsLabel,
+            ),
+    );
+  }
 }
