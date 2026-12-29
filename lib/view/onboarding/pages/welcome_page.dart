@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../constants/app_assets.dart';
+import '../../../constants/app_constants.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -135,27 +135,15 @@ class _WelcomePageState extends State<WelcomePage> {
             mainAxisSize: MainAxisSize.min,
             spacing: AppSpacing.sm,
             children: [
-              // The Login asset includes older lettering below the emblem.
-              ExcludeSemantics(
-                child: ClipRect(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: .62,
-                    widthFactor: .55,
-                    child: Image.asset(
-                      AppAssets.transparentWordmark,
-                      width: 54,
-                      color: colors.primary,
-                      colorBlendMode: BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-              ),
+              const FitNepWordmark.symbol(width: 54),
               Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('FitNep', style: theme.textTheme.titleLarge),
+                    Text(
+                      AppConstants.appName,
+                      style: theme.textTheme.titleLarge,
+                    ),
                     Text(
                       FitNepWordmark.tagline,
                       style: theme.textTheme.bodySmall,

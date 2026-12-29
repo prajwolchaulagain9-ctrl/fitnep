@@ -516,7 +516,10 @@ void main() {
         find.byKey(const ValueKey(AppAssets.himalayaLight)),
         findsOneWidget,
       );
-      expect(find.bySemanticsLabel('FitNep'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('FitNep, Your Health Partner'),
+        findsOneWidget,
+      );
       final fields = find.byType(TextFormField);
       await tester.ensureVisible(fields.first);
       await tester.enterText(fields.first, 'Stronger!12');

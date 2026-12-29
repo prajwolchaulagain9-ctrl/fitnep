@@ -10,6 +10,7 @@ import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/theme/app_tokens.dart';
 import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +34,8 @@ void main() {
     );
     expect(tester.getSize(scrollable).width, AppLayout.formWidth);
     expect(_asset(AppAssets.himalayaLight), findsOneWidget);
-    expect(_asset(AppAssets.transparentWordmark), findsOneWidget);
+    expect(find.byType(FitNepWordmark), findsOneWidget);
+    expect(find.text('Your Health Partner'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'View packages'), findsOneWidget);
     expect(
       find.widgetWithText(OutlinedButton, 'Meet our dietitians'),

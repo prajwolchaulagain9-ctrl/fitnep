@@ -5,29 +5,40 @@ import '../constants/app_constants.dart';
 import '../view/theme/app_theme.dart';
 import '../view/theme/app_tokens.dart';
 
+enum _WordmarkVariant { badge, transparent, symbol }
+
 // Keep the original mark while adapting its colors and tagline to the app.
 class FitNepWordmark extends StatelessWidget {
-  const FitNepWordmark({super.key, this.width = 140, this.animate = false});
+  const FitNepWordmark({super.key, this.width = 140, this.animate = false})
+    : _variant = _WordmarkVariant.badge;
+
+  const FitNepWordmark.transparent({super.key, required this.width})
+    : animate = false,
+      _variant = _WordmarkVariant.transparent;
+
+  const FitNepWordmark.symbol({super.key, required this.width})
+    : animate = false,
+      _variant = _WordmarkVariant.symbol;
 
   static const assetPath = AppAssets.wordmark;
   static const tagline = 'Your Health Partner';
   final double width;
   final bool animate;
+  final _WordmarkVariant _variant;
 
   @override
   Widget build(BuildContext context) {
+    if (_variant != _WordmarkVariant.badge) {
+      return _buildTransparent(context);
+    }
+
     final height = width * 615 / 641;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final background = dark
         ? AppColors.darkLogoBackground
         : AppColors.logoBackground;
     final ink = dark ? AppColors.darkLogoForeground : AppColors.logoForeground;
-    final lettering = TextStyle(
-      inherit: false,
-      color: ink,
-      fontFamily: 'Inter',
-      decoration: TextDecoration.none,
-    );
+    final lettering = _lettering(ink);
     final tint = ColorFilter.matrix([
       ..._tintChannel(background.r, ink.r),
       ..._tintChannel(background.g, ink.g),
@@ -129,6 +140,71 @@ class FitNepWordmark extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildTransparent(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.primary;
+    final symbol = ClipRect(
+      child: Align(
+        alignment: Alignment.topCenter,
+        // The transparent source contains legacy lettering below the symbol.
+        heightFactor: .62,
+        widthFactor: .55,
+        child: Image.asset(
+          AppAssets.transparentWordmark,
+          width: width,
+          color: ink,
+          colorBlendMode: BlendMode.srcIn,
+          excludeFromSemantics: true,
+        ),
+      ),
+    );
+    if (_variant == _WordmarkVariant.symbol) return symbol;
+
+    final lettering = _lettering(ink);
+    return Semantics(
+      label: '${AppConstants.appName}, $tagline',
+      image: true,
+      excludeSemantics: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: width),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            symbol,
+            SizedBox(height: width * .035),
+            Text(
+              AppConstants.appName,
+              textAlign: TextAlign.center,
+              style: lettering.copyWith(
+                fontSize: width * .18,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+            SizedBox(height: width * .015),
+            Text(
+              tagline,
+              textAlign: TextAlign.center,
+              style: lettering.copyWith(
+                fontSize: width * .10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: width * .002,
+                height: 1.12,
+              ),
+            ),
+            SizedBox(height: width * .02),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static TextStyle _lettering(Color ink) => TextStyle(
+    inherit: false,
+    color: ink,
+    fontFamily: 'Inter',
+    decoration: TextDecoration.none,
+  );
 
   static List<double> _tintChannel(double background, double ink) {
     // The source navy has a red-minus-blue value of -26.

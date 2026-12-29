@@ -1,11 +1,13 @@
 import 'package:fitnep/model/dietitians/dietitian_profile.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/widgets/auth_hero.dart';
 import 'package:fitnep/view/onboarding/pages/about_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/view/theme/app_tokens.dart';
 import 'package:fitnep/viewmodel/theme/theme_mode_controller.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,6 +89,41 @@ void main() {
             await _finishTransition(tester);
             final target = find.text(content).first;
             expect(target, findsOneWidget, reason: '$name in ${mode.name}');
+            final hero = find.byType(AuthHero);
+            if (['login', 'signup', 'forgot', 'reset-link'].contains(name)) {
+              final wordmark = find.descendant(
+                of: hero,
+                matching: find.byType(FitNepWordmark),
+              );
+              final tagline = find.descendant(
+                of: wordmark,
+                matching: find.text('Your Health Partner'),
+              );
+              final paragraph = tester.renderObject<RenderParagraph>(tagline);
+              final heroBounds = tester.getRect(hero);
+              final taglineBounds = tester.getRect(tagline);
+              expect(
+                find.bySemanticsLabel('FitNep, Your Health Partner'),
+                findsOneWidget,
+              );
+              expect(
+                taglineBounds.center.dx,
+                closeTo(heroBounds.center.dx, .1),
+              );
+              expect(
+                taglineBounds.bottom,
+                lessThanOrEqualTo(heroBounds.bottom),
+              );
+              expect(paragraph.didExceedMaxLines, isFalse);
+              expect(
+                paragraph.textScaler,
+                MediaQuery.textScalerOf(tester.element(tagline)),
+              );
+              expect(
+                tester.widget<Text>(tagline).style?.color,
+                Theme.of(tester.element(hero)).colorScheme.primary,
+              );
+            }
             if (capture) {
               await _captureTop(tester, 'audit-$name-$viewport-${mode.name}');
             }

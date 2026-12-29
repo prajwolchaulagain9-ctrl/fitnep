@@ -25,6 +25,7 @@ import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/model/shared/app_config.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
 import 'package:fitnep/viewmodel/authentication/authentication_controller.dart';
+import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -533,11 +534,7 @@ void main() {
 
     final light = find.byKey(const ValueKey(AppAssets.himalayaLight));
     final dark = find.byKey(const ValueKey(AppAssets.himalayaDark));
-    final logo = find.byWidgetPredicate(
-      (widget) =>
-          widget is Image &&
-          widget.image == const AssetImage(AppAssets.transparentWordmark),
-    );
+    final logo = find.byType(FitNepWordmark);
     final viewport = tester.getRect(light);
     final logoBounds = tester.getRect(logo);
     expect(viewport.width, 430);
@@ -558,7 +555,10 @@ void main() {
     await tester.pump();
     expect(light, findsNothing);
     expect(tester.getRect(dark), viewport);
-    expect(tester.widget<Image>(logo).color, AppTheme.dark.colorScheme.primary);
+    expect(
+      tester.widget<Text>(find.text(FitNepWordmark.tagline)).style?.color,
+      AppTheme.dark.colorScheme.primary,
+    );
 
     final field = find.byType(EditableText).first;
     await tester.enterText(field, 'client@example.com');

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../constants/app_assets.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
@@ -145,22 +144,7 @@ class _AboutHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(
-                  child: ClipRect(
-                    // Keep the symbol and lettering above the artwork's old tagline.
-                    child: Align(
-                      heightFactor: .79,
-                      alignment: Alignment.topCenter,
-                      child: Image.asset(
-                        AppAssets.transparentWordmark,
-                        width: 80,
-                        color: colors.primary,
-                        colorBlendMode: BlendMode.srcIn,
-                        excludeFromSemantics: true,
-                      ),
-                    ),
-                  ),
-                ),
+                const Center(child: FitNepWordmark.symbol(width: 80)),
                 const SizedBox(height: AppSpacing.md),
                 Semantics(
                   header: true,

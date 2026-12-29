@@ -3,8 +3,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
-import '../../../constants/app_assets.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
+import '../../../widgets/fitnep_wordmark.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../shared/himalayan_artwork.dart';
 import '../../shared/motion_entrance.dart';
@@ -49,54 +49,54 @@ class AuthHero extends StatelessWidget {
           builder: (context, artwork) {
             final progress = compact ? transition.value : 0.0;
             final height = lerpDouble(fullHeight, compactHeight, progress)!;
-            final logo = Image.asset(
-              AppAssets.transparentWordmark,
+            final logo = FitNepWordmark.transparent(
               width: lerpDouble(
                 width * .38,
                 (width * .27).clamp(80.0, 100.0),
                 progress,
-              ),
-              color: colors.primary,
-              colorBlendMode: BlendMode.srcIn,
-              semanticLabel: 'FitNep',
+              )!,
             );
             return SizedBox(
-              height: height,
+              width: width,
               child: Stack(
-                fit: StackFit.expand,
                 children: [
-                  if (compact)
-                    // Reveal less of the same fixed artwork as the header gets shorter.
-                    ClipRect(
-                      child: ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (bounds) => LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: [lerpDouble(.88, .58, progress)!, 1],
-                          colors: [colors.onSurface, Colors.transparent],
-                        ).createShader(bounds),
-                        child: OverflowBox(
-                          alignment: Alignment.topCenter,
-                          minHeight: fullHeight,
-                          maxHeight: fullHeight,
-                          child: artwork,
-                        ),
-                      ),
-                    )
-                  else
-                    artwork!,
-                  Align(
-                    alignment: const Alignment(0, .32),
-                    child: enter
-                        ? MotionEntrance(
-                            duration: AppMotion.standard,
-                            delay: AppMotion.stagger,
-                            offset: Offset.zero,
-                            startScale: .96,
-                            child: logo,
+                  Positioned.fill(
+                    child: compact
+                        // Reveal less of the same fixed artwork as the header gets shorter.
+                        ? ClipRect(
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (bounds) => LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [lerpDouble(.88, .58, progress)!, 1],
+                                colors: [colors.onSurface, Colors.transparent],
+                              ).createShader(bounds),
+                              child: OverflowBox(
+                                alignment: Alignment.topCenter,
+                                minHeight: fullHeight,
+                                maxHeight: fullHeight,
+                                child: artwork,
+                              ),
+                            ),
                           )
-                        : logo,
+                        : artwork!,
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: height),
+                    child: Align(
+                      alignment: const Alignment(0, .32),
+                      heightFactor: 1,
+                      child: enter
+                          ? MotionEntrance(
+                              duration: AppMotion.standard,
+                              delay: AppMotion.stagger,
+                              offset: Offset.zero,
+                              startScale: .96,
+                              child: logo,
+                            )
+                          : logo,
+                    ),
                   ),
                   PositionedDirectional(
                     top: AppSpacing.xxs,

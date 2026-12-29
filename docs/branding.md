@@ -5,8 +5,11 @@ https://www.figma.com/design/LFz2aFEFAJjVBlVjrnEsFW/Untitled?node-id=4-994
 The supplied `146:2` link is a separate 100×100 vector, not the auth logo.
 The source asset is `lib/view/assets/images/fitnep_logo.png` (641×615).
 `FitNepWordmark` displays the original symbol and typesets **FitNep** and
-**Your Health Partner** in Inter on startup, welcome, recovery, and the app
-headers.
+**Your Health Partner** in Inter on startup, authentication, and app headers.
+The transparent variant uses the theme's primary color over the Himalayan
+artwork. Welcome and About use the shared symbol alongside their own text
+layouts. The source PNGs contain historical lettering outside the displayed
+symbol.
 
 Linen & Olive pairs a linen background with olive actions and pale sage cards.
 Charcoal & Soft Sage pairs graphite cards with off-white text and muted sage actions.

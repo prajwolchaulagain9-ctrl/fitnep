@@ -958,7 +958,10 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Sign up'));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
-      expect(find.bySemanticsLabel('FitNep'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('FitNep, Your Health Partner'),
+        findsOneWidget,
+      );
       expect(find.text('Continue with Google'), findsOneWidget);
       expect(find.byType(TextFormField), findsNWidgets(4));
       await captureAuthUi(tester, 'signup-top');
@@ -985,13 +988,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 450));
 
       final artwork = find.byKey(const ValueKey(AppAssets.himalayaLight));
-      final wordmark = find.byWidgetPredicate(
-        (widget) =>
-            widget is Image &&
-            widget.image == const AssetImage(AppAssets.transparentWordmark),
-      );
+      final wordmark = find.byType(FitNepWordmark);
       final originalArt = tester.getRect(artwork);
-      final originalLogo = tester.getSize(wordmark).width;
+      final originalLogo = tester.widget<FitNepWordmark>(wordmark).width;
       unawaited(router.pushNamed<void>(AppRoutes.signup));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
@@ -1001,12 +1000,19 @@ void main() {
       final signupLogo = find.descendant(of: signup, matching: wordmark);
       expect(tester.getRect(signupArt), originalArt);
       expect(
-        tester.getSize(signupLogo).width,
+        tester.widget<FitNepWordmark>(signupLogo).width,
         inExclusiveRange(100, originalLogo),
       );
       await tester.pump(const Duration(milliseconds: 320));
       expect(tester.getRect(signupArt), originalArt);
-      expect(tester.getSize(signupLogo).width, 100);
+      expect(tester.widget<FitNepWordmark>(signupLogo).width, 100);
+      expect(
+        find.descendant(
+          of: signupLogo,
+          matching: find.text('Your Health Partner'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text('Sign up to create your FitNep account.'),
         findsOneWidget,
@@ -1289,6 +1295,13 @@ void main() {
       expect(controller.text, '123456');
       expect(controller.selection.baseOffset, 3);
       expect(field.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(FitNepWordmark),
+          matching: find.text('Your Health Partner'),
+        ),
+        findsOneWidget,
+      );
       await captureAuthUi(tester, 'verify-email-compact-dark');
       expect(tester.takeException(), isNull);
       semantics.dispose();
