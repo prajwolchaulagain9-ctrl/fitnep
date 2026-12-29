@@ -2,7 +2,7 @@ import { AccountInputError } from "./account_service";
 import { isObject } from "./client_intake_answers";
 import { FoodCatalogueEntry, foodCatalogueSeed } from "./food_catalogue_seed";
 
-const aliases: Readonly<Record<string, readonly string[]>> = {
+export const aliases: Readonly<Record<string, readonly string[]>> = {
   "bhat-cooked": ["bhaat", "cooked rice", "भात", "पकाएको भात"],
   "dal-cooked": ["daal", "cooked dal", "दाल", "पकाएको दाल"],
   "dhindo-maize-cooked": ["dhido", "dhedo", "ढिँडो", "ढिडो", "मकैको ढिँडो"],
