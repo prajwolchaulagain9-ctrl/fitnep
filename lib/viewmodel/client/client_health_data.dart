@@ -146,6 +146,8 @@ final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
     return const HealthDataToday(
       totalSteps: 0,
       totalActiveMinutes: 0,
+      totalDistanceMeters: null,
+      totalActiveCaloriesKcal: null,
       latestRecordedAt: null,
       sourceDisplayLabel: '—',
       isMock: false,
