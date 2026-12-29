@@ -108,7 +108,8 @@ final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
   return ref.watch(healthConnectHealthDataRepositoryProvider);
 });
 
-/// Reads step count and activity minutes from the selected repository.
+/// Reads step count, distance, activity minutes and active calories from the
+/// selected repository.
 ///
 /// When mock mode is enabled, returns fixture records explicitly labelled
 /// `source: MOCK_FIXTURE` and `isMock: true`. When mock mode is disabled,
@@ -132,8 +133,8 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
   return repository.getStepsAndActivity();
 });
 
-/// Today's aggregated health data (steps and activity minutes) from the
-/// selected repository.
+/// Today's aggregated health data (steps, distance, active minutes and active
+/// calories) from the selected repository.
 ///
 /// Depends on [healthDataRecordsProvider], so refreshing that provider also
 /// refreshes this one. Returns [HealthDataToday] with today's totals, latest

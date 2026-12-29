@@ -18,9 +18,9 @@ final healthConnectHealthDataRepositoryProvider =
 
 /// Production implementation of [HealthDataRepository] over Health Connect.
 ///
-/// Reads real step count and active minutes from the Android Health Connect
-/// SDK. Returns empty results (not mocked data) when permissions are not
-/// granted or Health Connect is unavailable.
+/// Reads real step count, distance, active minutes and active calories from
+/// the Android Health Connect SDK. Returns empty results (not mocked data)
+/// when permissions are not granted or Health Connect is unavailable.
 class HealthConnectHealthDataRepository implements HealthDataRepository {
   const HealthConnectHealthDataRepository(this._service);
 
@@ -40,14 +40,22 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
     try {
       final stepsData = await _service.readSteps();
       final activityData = await _service.readActivity();
+      final distanceData = await _service.readDistance();
+      final caloriesData = await _service.readCalories();
 
       final steps = stepsData?['totalSteps'] as int? ?? 0;
       final activeMinutes = activityData?['totalActiveMinutes'] as int? ?? 0;
+      final distanceMeters =
+          distanceData?['totalDistanceMeters'] as double?;
+      final activeCaloriesKcal =
+          caloriesData?['totalActiveCaloriesKcal'] as double?;
 
       final now = DateTime.now().toUtc();
       final record = HealthDataRecord(
         steps: steps,
         activeMinutes: activeMinutes,
+        distance: distanceMeters,
+        activeCalories: activeCaloriesKcal,
         recordedAt: now,
         source: 'HEALTH_CONNECT',
         isMock: false,
