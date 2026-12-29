@@ -18,9 +18,9 @@ final healthConnectHealthDataRepositoryProvider =
 
 /// Production implementation of [HealthDataRepository] over Health Connect.
 ///
-/// It reports permission status rather than fabricating readings. Real step
-/// and activity data reads are not yet implemented; when permissions are
-/// granted it returns an empty result (not mocked data).
+/// Reads real step count and active minutes from the Android Health Connect
+/// SDK. Returns empty results (not mocked data) when permissions are not
+/// granted or Health Connect is unavailable.
 class HealthConnectHealthDataRepository implements HealthDataRepository {
   const HealthConnectHealthDataRepository(this._service);
 
@@ -32,10 +32,39 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
   @override
   Future<HealthDataResult> getStepsAndActivity() async {
     final status = await _service.getStatus();
+
+    if (status != HealthConnectStatus.granted) {
+      return _errorResult(status);
+    }
+
+    try {
+      final stepsData = await _service.readSteps();
+      final activityData = await _service.readActivity();
+
+      final steps = stepsData?['totalSteps'] as int? ?? 0;
+      final activeMinutes = activityData?['totalActiveMinutes'] as int? ?? 0;
+
+      final now = DateTime.now().toUtc();
+      final record = HealthDataRecord(
+        steps: steps,
+        activeMinutes: activeMinutes,
+        recordedAt: now,
+        source: 'HEALTH_CONNECT',
+        isMock: false,
+      );
+
+      return HealthDataResult(records: [record]);
+    } on Exception catch (e) {
+      return HealthDataResult(
+        records: [],
+        hasError: true,
+        error: 'Could not read health data: $e',
+      );
+    }
+  }
+
+  HealthDataResult _errorResult(HealthConnectStatus status) {
     switch (status) {
-      case HealthConnectStatus.granted:
-        // Permissions granted but real reads are not implemented yet.
-        return const HealthDataResult(records: []);
       case HealthConnectStatus.unavailable:
         return const HealthDataResult(
           records: [],
@@ -66,6 +95,8 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
           hasError: true,
           error: 'Health data permission has not been granted.',
         );
+      case HealthConnectStatus.granted:
+        return const HealthDataResult(records: []);
     }
   }
 }

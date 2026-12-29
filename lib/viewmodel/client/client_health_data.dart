@@ -60,6 +60,12 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
 
     final status = await _service.requestPermissions();
     state = status;
+
+    // Invalidate cached data providers so the UI refreshes with real data
+    // after a successful connection.
+    ref.invalidate(healthDataRecordsProvider);
+    ref.invalidate(healthDataTodayProvider);
+
     return status;
   }
 

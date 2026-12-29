@@ -115,4 +115,24 @@ class HealthConnectService {
       return false;
     }
   }
+
+  /// Reads today's step count from Health Connect.
+  Future<Map<String, dynamic>?> readSteps() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readSteps');
+      return result?.cast<String, dynamic>();
+    } on PlatformException catch (_) {
+      return null;
+    }
+  }
+
+  /// Reads today's active minutes from Health Connect exercise sessions.
+  Future<Map<String, dynamic>?> readActivity() async {
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readActivity');
+      return result?.cast<String, dynamic>();
+    } on PlatformException catch (_) {
+      return null;
+    }
+  }
 }
