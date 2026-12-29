@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/health_data_record.dart';
@@ -9,6 +10,8 @@ export 'health_connect_service.dart' show HealthConnectStatus;
 import 'health_connect_repository.dart'
     show healthConnectHealthDataRepositoryProvider;
 import 'health_data_sync_controller.dart' show healthDataSyncControllerProvider;
+
+const _hcConnTag = 'HealthConnectConn';
 
 /// Whether the client's phone health data is connected to FitNep.
 ///
@@ -35,11 +38,16 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
   bool get connected => state == HealthConnectStatus.granted;
 
   /// Check whether Health Connect is available on this device.
-  Future<bool> isAvailable() async => _service.isAvailable();
+  Future<bool> isAvailable() async {
+    final available = await _service.isAvailable();
+    debugPrint('$_hcConnTag · isAvailable → $available');
+    return available;
+  }
 
   /// Query the system for the current permission status and update state.
   Future<HealthConnectStatus> refreshStatus() async {
     final status = await _service.getStatus();
+    debugPrint('$_hcConnTag · refreshStatus → state=$status');
     state = status;
     return status;
   }
@@ -48,8 +56,10 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
   ///
   /// Only called after the client presses Continue on the explanation screen.
   Future<HealthConnectStatus> connect() async {
+    debugPrint('$_hcConnTag · connect → starting');
     final available = await _service.isAvailable();
     if (!available) {
+      debugPrint('$_hcConnTag · connect → Health Connect unavailable');
       state = HealthConnectStatus.unavailable;
       return HealthConnectStatus.unavailable;
     }
@@ -58,12 +68,15 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
     syncController.resume();
 
     final status = await _service.requestPermissions();
+    debugPrint('$_hcConnTag · connect → requestPermissions result=$status');
     state = status;
+    debugPrint('$_hcConnTag · connect → state set to $status');
 
     // Invalidate cached data providers so the UI refreshes with real data
     // after a successful connection.
     ref.invalidate(healthDataRecordsProvider);
     ref.invalidate(healthDataTodayProvider);
+    debugPrint('$_hcConnTag · connect → invalidated health data providers');
 
     return status;
   }
@@ -75,6 +88,7 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
   /// permission. The client may need to revoke it through Android Health
   /// Connect settings. FitNep stops its own reads regardless.
   Future<void> disconnect() async {
+    debugPrint('$_hcConnTag · disconnect → starting');
     final syncController = ref.read(healthDataSyncControllerProvider.notifier);
 
     // Cancel any pending synchronization tasks.
@@ -89,12 +103,14 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
     await _service.revokePermissions();
 
     // Update connection state to disconnected.
+    debugPrint('$_hcConnTag · disconnect → state=notRequested');
     state = HealthConnectStatus.notRequested;
 
     // Clear cached health-data provider state so the dashboard updates
     // immediately to show the disconnected state.
     ref.invalidate(healthDataRecordsProvider);
     ref.invalidate(healthDataTodayProvider);
+    debugPrint('$_hcConnTag · disconnect → invalidated health data providers');
   }
 }
 
@@ -103,8 +119,10 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
 /// default so mock data never appears in production unless explicitly enabled.
 final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
   if (AppConfig.healthDataMockEnabled) {
+    debugPrint('$_hcConnTag · healthDataRepositoryProvider → MOCK repository selected');
     return const MockHealthDataRepository();
   }
+  debugPrint('$_hcConnTag · healthDataRepositoryProvider → Health Connect repository selected');
   return ref.watch(healthConnectHealthDataRepositoryProvider);
 });
 
@@ -122,7 +140,9 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
   ref,
 ) async {
   final syncStatus = ref.watch(healthDataSyncControllerProvider);
+  debugPrint('$_hcConnTag · healthDataRecordsProvider → paused=${syncStatus.paused}');
   if (syncStatus.paused) {
+    debugPrint('$_hcConnTag · healthDataRecordsProvider → disconnected, returning early (no reads)');
     return const HealthDataResult(
       records: [],
       hasError: true,
@@ -130,6 +150,7 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
     );
   }
   final repository = ref.watch(healthDataRepositoryProvider);
+  debugPrint('$_hcConnTag · healthDataRecordsProvider → calling repository.getStepsAndActivity');
   return repository.getStepsAndActivity();
 });
 
@@ -143,7 +164,9 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
 /// Returns empty data when synchronization is paused.
 final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
   final syncStatus = ref.watch(healthDataSyncControllerProvider);
+  debugPrint('$_hcConnTag · healthDataTodayProvider → paused=${syncStatus.paused}');
   if (syncStatus.paused) {
+    debugPrint('$_hcConnTag · healthDataTodayProvider → disconnected, returning empty');
     return const HealthDataToday(
       totalSteps: 0,
       totalActiveMinutes: 0,
@@ -155,6 +178,10 @@ final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
       hasData: false,
     );
   }
+  debugPrint('$_hcConnTag · healthDataTodayProvider → awaiting healthDataRecordsProvider');
   final result = await ref.watch(healthDataRecordsProvider.future);
+  debugPrint(
+      '$_hcConnTag · healthDataTodayProvider → records result: hasData=${result.hasData} '
+      'recordCount=${result.records.length} hasError=${result.hasError} error=${result.error}');
   return HealthDataToday.fromRecords(result.records);
 });

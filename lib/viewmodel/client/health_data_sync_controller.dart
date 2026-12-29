@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+const _hcSyncTag = 'HealthConnectSync';
 
 /// The status of health-data synchronization.
 ///
@@ -30,6 +33,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
 
   /// Pauses all health-data reads.
   void pause() {
+    debugPrint('$_hcSyncTag · pause → health-data reads paused');
     state = HealthDataSyncStatus(
       paused: true,
       pendingTasks: state.pendingTasks,
@@ -38,6 +42,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
 
   /// Resumes health-data reads (called when the client reconnects).
   void resume() {
+    debugPrint('$_hcSyncTag · resume → health-data reads resumed');
     state = HealthDataSyncStatus(
       paused: false,
       pendingTasks: state.pendingTasks,

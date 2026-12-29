@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+const _hcTag = 'HealthConnect';
 
 /// The result of checking Health Connect availability and permissions.
 enum HealthConnectStatus {
@@ -38,20 +41,28 @@ class HealthConnectService {
 
   /// Whether Health Connect is available on this device.
   Future<bool> isAvailable() async {
+    debugPrint('$_hcTag · isAvailable → calling native');
     try {
-      return await _channel.invokeMethod<bool>('isAvailable') == true;
-    } on PlatformException catch (_) {
+      final available = await _channel.invokeMethod<bool>('isAvailable') == true;
+      debugPrint('$_hcTag · isAvailable → native response: $available');
+      return available;
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · isAvailable → PlatformException: ${e.message}');
       return false;
     }
   }
 
   /// The current permission status for steps and activity data.
   Future<HealthConnectStatus> getStatus() async {
+    debugPrint('$_hcTag · getStatus → calling native getPermissionStatus');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'getPermissionStatus',
       );
-      if (result == null) return HealthConnectStatus.notRequested;
+      if (result == null) {
+        debugPrint('$_hcTag · getStatus → native response: null');
+        return HealthConnectStatus.notRequested;
+      }
 
       final granted =
           (result['granted'] as List<dynamic>?)?.cast<String>().toList() ??
@@ -59,18 +70,26 @@ class HealthConnectService {
       final denied =
           (result['denied'] as List<dynamic>?)?.cast<String>().toList() ??
           <String>[];
+      debugPrint(
+          '$_hcTag · getStatus → native response: granted=$granted denied=$denied');
 
       if (granted.isNotEmpty && denied.isEmpty) {
+        debugPrint('$_hcTag · getStatus → parsed: granted');
         return HealthConnectStatus.granted;
       }
       if (granted.isNotEmpty && denied.isNotEmpty) {
+        debugPrint('$_hcTag · getStatus → parsed: partiallyGranted');
         return HealthConnectStatus.partiallyGranted;
       }
       if (denied.isNotEmpty) {
+        debugPrint('$_hcTag · getStatus → parsed: notRequested (denied non-empty)');
         return HealthConnectStatus.notRequested;
       }
+      debugPrint('$_hcTag · getStatus → parsed: notRequested');
       return HealthConnectStatus.notRequested;
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint(
+          '$_hcTag · getStatus → PlatformException: ${e.message}');
       return HealthConnectStatus.error;
     }
   }
@@ -80,20 +99,34 @@ class HealthConnectService {
   /// Returns the outcome of the request. The system permission dialog is shown
   /// to the user; this method only returns after the user responds.
   Future<HealthConnectStatus> requestPermissions() async {
+    debugPrint('$_hcTag · requestPermissions → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'requestPermissions',
       );
       final outcome = result?['outcome'] as String?;
+      final granted =
+          (result?['granted'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      final denied =
+          (result?['denied'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      debugPrint(
+          '$_hcTag · requestPermissions → native response: outcome=$outcome granted=$granted denied=$denied');
       switch (outcome) {
         case 'granted':
+          debugPrint('$_hcTag · requestPermissions → parsed: granted');
           return HealthConnectStatus.granted;
         case 'denied':
+          debugPrint('$_hcTag · requestPermissions → parsed: denied');
           return HealthConnectStatus.denied;
         default:
+          debugPrint('$_hcTag · requestPermissions → parsed: notRequested');
           return HealthConnectStatus.notRequested;
       }
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint(
+          '$_hcTag · requestPermissions → PlatformException: ${e.message}');
       return HealthConnectStatus.error;
     }
   }
@@ -116,20 +149,26 @@ class HealthConnectService {
 
   /// Reads today's step count from Health Connect.
   Future<Map<String, dynamic>?> readSteps() async {
+    debugPrint('$_hcTag · readSteps → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readSteps');
+      debugPrint('$_hcTag · readSteps → native response: $result');
       return result?.cast<String, dynamic>();
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · readSteps → PlatformException: ${e.message}');
       return null;
     }
   }
 
   /// Reads today's active minutes from Health Connect exercise sessions.
   Future<Map<String, dynamic>?> readActivity() async {
+    debugPrint('$_hcTag · readActivity → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readActivity');
+      debugPrint('$_hcTag · readActivity → native response: $result');
       return result?.cast<String, dynamic>();
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · readActivity → PlatformException: ${e.message}');
       return null;
     }
   }
@@ -140,10 +179,13 @@ class HealthConnectService {
   /// `"totalDistanceMeters"`, along with `"recordCount"` and `"source"`.
   /// Returns null when the platform call fails.
   Future<Map<String, dynamic>?> readDistance() async {
+    debugPrint('$_hcTag · readDistance → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readDistance');
+      debugPrint('$_hcTag · readDistance → native response: $result');
       return result?.cast<String, dynamic>();
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · readDistance → PlatformException: ${e.message}');
       return null;
     }
   }
@@ -154,10 +196,13 @@ class HealthConnectService {
   /// `"totalActiveCaloriesKcal"`, along with `"recordCount"` and `"source"`.
   /// Returns null when the platform call fails.
   Future<Map<String, dynamic>?> readCalories() async {
+    debugPrint('$_hcTag · readCalories → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readCalories');
+      debugPrint('$_hcTag · readCalories → native response: $result');
       return result?.cast<String, dynamic>();
-    } on PlatformException catch (_) {
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · readCalories → PlatformException: ${e.message}');
       return null;
     }
   }
