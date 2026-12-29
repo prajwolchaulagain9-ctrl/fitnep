@@ -317,6 +317,12 @@ void main() {
         await tester.pump();
         expect(server.records[_day]!.weightKg, 69);
         expect(store.entries.single.record.weightKg, 68);
+        expect(
+          store.entries.single.record.updatedAt.isAfter(
+            server.records[_day]!.updatedAt,
+          ),
+          isTrue,
+        );
         await tester.pump(const Duration(seconds: 30));
         await tester.pump();
         expect(server.records[_day]!.weightKg, 68);

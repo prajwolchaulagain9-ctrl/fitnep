@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../model/nutrition/food_catalogue_item.dart';
 import '../../../repo/nutrition/food_catalogue_repository.dart';
+import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
 class FoodAlternativesButton extends StatelessWidget {
@@ -18,11 +19,8 @@ class FoodAlternativesButton extends StatelessWidget {
     child: TextButton.icon(
       icon: const Icon(Icons.swap_horiz_rounded),
       label: const Text('Find alternatives'),
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        useSafeArea: true,
-        isScrollControlled: true,
-        showDragHandle: true,
+      onPressed: () => showFitSheet<void>(
+        context,
         builder: (_) => _AlternativesSheet(name, portion),
       ),
     ),
@@ -49,88 +47,74 @@ class _AlternativesSheetState extends ConsumerState<_AlternativesSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: FractionallySizedBox(
-          heightFactor: .85,
-          child: FutureBuilder<FoodAlternatives>(
-            future: results,
-            builder: (context, snapshot) {
-              final data = snapshot.data;
-              final matches =
-                  data?.foods
-                      .where((entry) => entry.search.contains(query))
-                      .toList() ??
-                  [];
-              return ListView(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  Text(
-                    'Alternatives for ${widget.name}',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  if (widget.portion case final portion?)
-                    Text('Planned serving · $portion'),
-                  const SizedBox(height: 16),
-                  if (snapshot.connectionState != ConnectionState.done)
-                    const LinearProgressIndicator()
-                  else if (data == null || data.foods.isEmpty) ...[
-                    Text(
-                      data == null
-                          ? 'Unable to check your food restrictions.'
-                          : 'No suitable alternative found.',
-                    ),
-                    if (data == null)
-                      TextButton(
-                        onPressed: () => setState(() => results = load()),
-                        child: const Text('Try again'),
-                      ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Tell Staff Support that ${widget.name} is unavailable and ask them to forward your concern to your assigned dietitian.',
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      icon: const Icon(Icons.chat_outlined),
-                      label: const Text('Open Staff Support'),
-                      onPressed: () {
-                        final router = GoRouter.of(context);
-                        Navigator.pop(context);
-                        router.push(AppRoutes.clientStaffSupport);
-                      },
-                    ),
-                  ] else ...[
-                    Text(data.group, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: 12),
-                    TextField(
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        labelText: 'Search alternatives',
-                      ),
-                      onChanged: (value) =>
-                          setState(() => query = value.trim().toLowerCase()),
-                    ),
-                    const SizedBox(height: 16),
-                    if (matches.isEmpty)
-                      const Text('No matches. Try another food name.'),
-                    for (final entry in matches) ...[
-                      _Serving(entry.item, entry.grams),
-                      const Divider(height: 28),
-                    ],
-                    Text(
-                      'Nutrition per suggested serving · Nepal Food Composition Table and USDA FoodData Central',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+    return FutureBuilder<FoodAlternatives>(
+      future: results,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final matches =
+            data?.foods
+                .where((entry) => entry.search.contains(query))
+                .toList() ??
+            [];
+        return FitSheetBody(
+          title: 'Alternatives for ${widget.name}',
+          children: [
+            if (widget.portion case final portion?)
+              Text('Planned serving · $portion'),
+            const SizedBox(height: 16),
+            if (snapshot.connectionState != ConnectionState.done)
+              const LinearProgressIndicator()
+            else if (data == null || data.foods.isEmpty) ...[
+              Text(
+                data == null
+                    ? 'Unable to check your food restrictions.'
+                    : 'No suitable alternative found.',
+              ),
+              if (data == null)
+                TextButton(
+                  onPressed: () => setState(() => results = load()),
+                  child: const Text('Try again'),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                'Tell Staff Support that ${widget.name} is unavailable and ask them to forward your concern to your assigned dietitian.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.chat_outlined),
+                label: const Text('Open Staff Support'),
+                onPressed: () {
+                  final router = GoRouter.of(context);
+                  Navigator.pop(context);
+                  router.push(AppRoutes.clientStaffSupport);
+                },
+              ),
+            ] else ...[
+              Text(data.group, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 12),
+              TextField(
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  labelText: 'Search alternatives',
+                ),
+                onChanged: (value) =>
+                    setState(() => query = value.trim().toLowerCase()),
+              ),
+              const SizedBox(height: 16),
+              if (matches.isEmpty)
+                const Text('No matches. Try another food name.'),
+              for (final entry in matches) ...[
+                _Serving(entry.item, entry.grams),
+                const Divider(height: 28),
+              ],
+              Text(
+                'Nutrition per suggested serving · Nepal Food Composition Table and USDA FoodData Central',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -147,7 +131,7 @@ class _Serving extends StatelessWidget {
     String amount(double? value) => (value! * scale).toStringAsFixed(1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 6,
+      spacing: AppSpacing.xs,
       children: [
         Text(food.name, style: theme.textTheme.titleSmall),
         Text(
@@ -157,7 +141,7 @@ class _Serving extends StatelessWidget {
           ),
         ),
         Wrap(
-          spacing: 14,
+          spacing: AppSpacing.md,
           children: [
             Text('Protein ${amount(food.proteinGrams)} g'),
             Text('Carbs ${amount(food.carbohydrateGrams)} g'),

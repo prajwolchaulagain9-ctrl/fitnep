@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/client/health_data_record.dart';
+import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
@@ -272,7 +273,7 @@ class _StepsTodayCard extends ConsumerWidget {
         caption: 'Could not load',
         tone: FitTone.danger,
         isMock: false,
-        error: error.toString(),
+        error: friendlyErrorMessage(error, action: 'load your steps'),
       ),
     );
   }
@@ -315,7 +316,7 @@ class _ActivityMinutesTodayCard extends ConsumerWidget {
         caption: 'Could not load',
         tone: FitTone.danger,
         isMock: false,
-        error: error.toString(),
+        error: friendlyErrorMessage(error, action: 'load your active minutes'),
       ),
     );
   }
@@ -479,7 +480,7 @@ class _RecordsSection extends ConsumerWidget {
       loading: () => const FitLoadingState(label: 'Loading health data…'),
       error: (error, _) => FitInlineError(
         title: 'Could not load health data',
-        message: error.toString(),
+        message: friendlyErrorMessage(error, action: 'load your health data'),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
       ),
     );

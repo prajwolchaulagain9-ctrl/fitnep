@@ -5,6 +5,7 @@ import 'package:fitnep/model/health_assessment/client_intake.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/authorization/pages/client_records_page.dart';
 import 'package:fitnep/view/authorization/widgets/client_plan_card.dart';
+import 'package:fitnep/view/authorization/widgets/diet_plan_meal_widgets.dart';
 import 'package:fitnep/view/routes/route_access_gate.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/health_assessment/client_intake_controller.dart';
@@ -1257,7 +1258,17 @@ void main() {
 
       await _openMeals(tester);
       expect(find.text('Breakfast'), findsOneWidget);
-      expect(find.text('Oats · 1 cup\nSoak overnight.'), findsOneWidget);
+      final details = find.byType(DietPlanMealDetails);
+      expect(details, findsOneWidget);
+      // Verify all displayed lines so a fabricated meal time cannot slip in.
+      final lines = tester.widgetList<Text>(
+        find.descendant(of: details, matching: find.byType(Text)),
+      );
+      expect(lines.map((text) => text.data), [
+        'Oats · 1 cup',
+        'Find alternatives',
+        'Soak overnight.',
+      ]);
     },
   );
 

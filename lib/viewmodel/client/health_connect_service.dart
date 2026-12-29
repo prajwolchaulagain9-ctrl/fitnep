@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 /// The result of checking Health Connect availability and permissions.
@@ -35,11 +38,15 @@ class HealthConnectService {
   HealthConnectService();
 
   static const _channel = MethodChannel('fitnep/health_connect');
+  static bool get _supported => !kIsWeb && Platform.isAndroid;
 
   /// Whether Health Connect is available on this device.
   Future<bool> isAvailable() async {
+    if (!_supported) return false;
     try {
       return await _channel.invokeMethod<bool>('isAvailable') == true;
+    } on MissingPluginException {
+      return false;
     } on PlatformException catch (_) {
       return false;
     }
@@ -47,6 +54,7 @@ class HealthConnectService {
 
   /// The current permission status for steps and activity data.
   Future<HealthConnectStatus> getStatus() async {
+    if (!_supported) return HealthConnectStatus.unavailable;
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'getPermissionStatus',
@@ -70,6 +78,8 @@ class HealthConnectService {
         return HealthConnectStatus.notRequested;
       }
       return HealthConnectStatus.notRequested;
+    } on MissingPluginException {
+      return HealthConnectStatus.unavailable;
     } on PlatformException catch (_) {
       return HealthConnectStatus.error;
     }
@@ -80,6 +90,7 @@ class HealthConnectService {
   /// Returns the outcome of the request. The system permission dialog is shown
   /// to the user; this method only returns after the user responds.
   Future<HealthConnectStatus> requestPermissions() async {
+    if (!_supported) return HealthConnectStatus.unavailable;
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         'requestPermissions',
@@ -93,6 +104,8 @@ class HealthConnectService {
         default:
           return HealthConnectStatus.notRequested;
       }
+    } on MissingPluginException {
+      return HealthConnectStatus.unavailable;
     } on PlatformException catch (_) {
       return HealthConnectStatus.error;
     }
@@ -106,9 +119,12 @@ class HealthConnectService {
   /// through the Android Health Connect settings. FitNep stops its own reads
   /// regardless of the return value.
   Future<bool> revokePermissions() async {
+    if (!_supported) return false;
     try {
       final result = await _channel.invokeMethod<bool>('revokePermissions');
       return result == true;
+    } on MissingPluginException {
+      return false;
     } on PlatformException catch (_) {
       return false;
     }
