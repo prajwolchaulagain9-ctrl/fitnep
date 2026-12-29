@@ -24,21 +24,31 @@ class ClientHealthDataSection extends ConsumerWidget {
       error: (Object e, StackTrace s) => 'error',
     );
     debugPrint(
-        '$_hcSectionTag · build → status=$status connected=$connected today=$todayDesc');
+      '$_hcSectionTag · build → status=$status connected=$connected today=$todayDesc',
+    );
     final theme = Theme.of(context);
 
+    final connect = FilledButton.icon(
+      key: const Key('client_home_connect_health_data'),
+      onPressed: connected
+          ? null
+          : () => context.push(AppRoutes.clientHealthData),
+      icon: const Icon(Icons.phone_android_rounded),
+      label: const Text('Connect'),
+    );
     return FitCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final stacked = constraints.maxWidth < 320 * textScale;
+          final summary = Row(
+            spacing: AppSpacing.md,
             children: [
               IconBadge(
                 icon: _statusIcon(status),
                 tone: _statusTone(status),
                 size: AppSizes.badgeSmall,
               ),
-              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,28 +120,26 @@ class ClientHealthDataSection extends ConsumerWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
-              FilledButton.icon(
-                key: const Key('client_home_connect_health_data'),
-                onPressed: connected
-                    ? null
-                    : () => context.push(AppRoutes.clientHealthData),
-                icon: const Icon(Icons.phone_android_rounded),
-                label: const Text('Connect'),
-              ),
-              if (connected) ...[
-                const SizedBox(width: AppSpacing.sm),
+              if (!stacked) connect,
+            ],
+          );
+          if (!stacked && !connected) return summary;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.md,
+            children: [
+              summary,
+              if (stacked) connect,
+              if (connected)
                 OutlinedButton.icon(
                   key: const Key('client_home_view_daily_activity'),
-                  onPressed: () =>
-                      context.push(AppRoutes.clientActivity),
+                  onPressed: () => context.push(AppRoutes.clientActivity),
                   icon: const Icon(Icons.directions_walk_rounded),
                   label: const Text('View Daily Activity'),
                 ),
-              ],
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }

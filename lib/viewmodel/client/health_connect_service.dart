@@ -1,4 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/services.dart';
 
 const _hcTag = 'HealthConnect';
@@ -38,14 +40,19 @@ class HealthConnectService {
   HealthConnectService();
 
   static const _channel = MethodChannel('fitnep/health_connect');
+  static bool get _supported => !kIsWeb && Platform.isAndroid;
 
   /// Whether Health Connect is available on this device.
   Future<bool> isAvailable() async {
+    if (!_supported) return false;
     debugPrint('$_hcTag · isAvailable → calling native');
     try {
-      final available = await _channel.invokeMethod<bool>('isAvailable') == true;
+      final available =
+          await _channel.invokeMethod<bool>('isAvailable') == true;
       debugPrint('$_hcTag · isAvailable → native response: $available');
       return available;
+    } on MissingPluginException {
+      return false;
     } on PlatformException catch (e) {
       debugPrint('$_hcTag · isAvailable → PlatformException: ${e.message}');
       return false;
@@ -54,6 +61,7 @@ class HealthConnectService {
 
   /// The current permission status for steps and activity data.
   Future<HealthConnectStatus> getStatus() async {
+    if (!_supported) return HealthConnectStatus.unavailable;
     debugPrint('$_hcTag · getStatus → calling native getPermissionStatus');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -71,7 +79,8 @@ class HealthConnectService {
           (result['denied'] as List<dynamic>?)?.cast<String>().toList() ??
           <String>[];
       debugPrint(
-          '$_hcTag · getStatus → native response: granted=$granted denied=$denied');
+        '$_hcTag · getStatus → native response: granted=$granted denied=$denied',
+      );
 
       if (granted.isNotEmpty && denied.isEmpty) {
         debugPrint('$_hcTag · getStatus → parsed: granted');
@@ -82,14 +91,17 @@ class HealthConnectService {
         return HealthConnectStatus.partiallyGranted;
       }
       if (denied.isNotEmpty) {
-        debugPrint('$_hcTag · getStatus → parsed: notRequested (denied non-empty)');
+        debugPrint(
+          '$_hcTag · getStatus → parsed: notRequested (denied non-empty)',
+        );
         return HealthConnectStatus.notRequested;
       }
       debugPrint('$_hcTag · getStatus → parsed: notRequested');
       return HealthConnectStatus.notRequested;
+    } on MissingPluginException {
+      return HealthConnectStatus.unavailable;
     } on PlatformException catch (e) {
-      debugPrint(
-          '$_hcTag · getStatus → PlatformException: ${e.message}');
+      debugPrint('$_hcTag · getStatus → PlatformException: ${e.message}');
       return HealthConnectStatus.error;
     }
   }
@@ -99,6 +111,7 @@ class HealthConnectService {
   /// Returns the outcome of the request. The system permission dialog is shown
   /// to the user; this method only returns after the user responds.
   Future<HealthConnectStatus> requestPermissions() async {
+    if (!_supported) return HealthConnectStatus.unavailable;
     debugPrint('$_hcTag · requestPermissions → calling native');
     try {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
@@ -107,12 +120,13 @@ class HealthConnectService {
       final outcome = result?['outcome'] as String?;
       final granted =
           (result?['granted'] as List<dynamic>?)?.cast<String>().toList() ??
-              <String>[];
+          <String>[];
       final denied =
           (result?['denied'] as List<dynamic>?)?.cast<String>().toList() ??
-              <String>[];
+          <String>[];
       debugPrint(
-          '$_hcTag · requestPermissions → native response: outcome=$outcome granted=$granted denied=$denied');
+        '$_hcTag · requestPermissions → native response: outcome=$outcome granted=$granted denied=$denied',
+      );
       switch (outcome) {
         case 'granted':
           debugPrint('$_hcTag · requestPermissions → parsed: granted');
@@ -124,9 +138,12 @@ class HealthConnectService {
           debugPrint('$_hcTag · requestPermissions → parsed: notRequested');
           return HealthConnectStatus.notRequested;
       }
+    } on MissingPluginException {
+      return HealthConnectStatus.unavailable;
     } on PlatformException catch (e) {
       debugPrint(
-          '$_hcTag · requestPermissions → PlatformException: ${e.message}');
+        '$_hcTag · requestPermissions → PlatformException: ${e.message}',
+      );
       return HealthConnectStatus.error;
     }
   }
@@ -139,9 +156,12 @@ class HealthConnectService {
   /// through the Android Health Connect settings. FitNep stops its own reads
   /// regardless of the return value.
   Future<bool> revokePermissions() async {
+    if (!_supported) return false;
     try {
       final result = await _channel.invokeMethod<bool>('revokePermissions');
       return result == true;
+    } on MissingPluginException {
+      return false;
     } on PlatformException catch (_) {
       return false;
     }
@@ -151,7 +171,9 @@ class HealthConnectService {
   Future<Map<String, dynamic>?> readSteps() async {
     debugPrint('$_hcTag · readSteps → calling native');
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readSteps');
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'readSteps',
+      );
       debugPrint('$_hcTag · readSteps → native response: $result');
       return result?.cast<String, dynamic>();
     } on PlatformException catch (e) {
@@ -164,7 +186,9 @@ class HealthConnectService {
   Future<Map<String, dynamic>?> readActivity() async {
     debugPrint('$_hcTag · readActivity → calling native');
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readActivity');
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'readActivity',
+      );
       debugPrint('$_hcTag · readActivity → native response: $result');
       return result?.cast<String, dynamic>();
     } on PlatformException catch (e) {
@@ -181,7 +205,9 @@ class HealthConnectService {
   Future<Map<String, dynamic>?> readDistance() async {
     debugPrint('$_hcTag · readDistance → calling native');
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readDistance');
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'readDistance',
+      );
       debugPrint('$_hcTag · readDistance → native response: $result');
       return result?.cast<String, dynamic>();
     } on PlatformException catch (e) {
@@ -198,7 +224,9 @@ class HealthConnectService {
   Future<Map<String, dynamic>?> readCalories() async {
     debugPrint('$_hcTag · readCalories → calling native');
     try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('readCalories');
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'readCalories',
+      );
       debugPrint('$_hcTag · readCalories → native response: $result');
       return result?.cast<String, dynamic>();
     } on PlatformException catch (e) {

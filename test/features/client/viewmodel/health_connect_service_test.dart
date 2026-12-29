@@ -1,7 +1,6 @@
+import 'package:fitnep/viewmodel/client/health_connect_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:fitnep/viewmodel/client/health_connect_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -47,40 +46,34 @@ void main() {
       },
     );
 
-    test(
-      'Given native returns null, when readDistance is called, '
-      'then it returns null',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readDistance');
-          return null;
-        });
+    test('Given native returns null, when readDistance is called, '
+        'then it returns null', () async {
+      final service = serviceWithHandler((call) async {
+        expect(call.method, 'readDistance');
+        return null;
+      });
 
-        final result = await service.readDistance();
+      final result = await service.readDistance();
 
-        resetHandler();
-        expect(result, isNull);
-      },
-    );
+      resetHandler();
+      expect(result, isNull);
+    });
 
-    test(
-      'Given PlatformException is thrown, when readDistance is called, '
-      'then it returns null',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readDistance');
-          throw PlatformException(
-            code: 'UNAVAILABLE',
-            message: 'Health Connect not available',
-          );
-        });
+    test('Given PlatformException is thrown, when readDistance is called, '
+        'then it returns null', () async {
+      final service = serviceWithHandler((call) async {
+        expect(call.method, 'readDistance');
+        throw PlatformException(
+          code: 'UNAVAILABLE',
+          message: 'Health Connect not available',
+        );
+      });
 
-        final result = await service.readDistance();
+      final result = await service.readDistance();
 
-        resetHandler();
-        expect(result, isNull);
-      },
-    );
+      resetHandler();
+      expect(result, isNull);
+    });
   });
 
   group('HealthConnectService.readCalories', () {
@@ -107,39 +100,47 @@ void main() {
       },
     );
 
-    test(
-      'Given native returns null, when readCalories is called, '
-      'then it returns null',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readCalories');
-          return null;
-        });
+    test('Given native returns null, when readCalories is called, '
+        'then it returns null', () async {
+      final service = serviceWithHandler((call) async {
+        expect(call.method, 'readCalories');
+        return null;
+      });
 
-        final result = await service.readCalories();
+      final result = await service.readCalories();
 
-        resetHandler();
-        expect(result, isNull);
-      },
-    );
+      resetHandler();
+      expect(result, isNull);
+    });
 
-    test(
-      'Given PlatformException is thrown, when readCalories is called, '
-      'then it returns null',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readCalories');
-          throw PlatformException(
-            code: 'PERMISSION_DENIED',
-            message: 'Permission not granted',
-          );
-        });
+    test('Given PlatformException is thrown, when readCalories is called, '
+        'then it returns null', () async {
+      final service = serviceWithHandler((call) async {
+        expect(call.method, 'readCalories');
+        throw PlatformException(
+          code: 'PERMISSION_DENIED',
+          message: 'Permission not granted',
+        );
+      });
 
-        final result = await service.readCalories();
+      final result = await service.readCalories();
 
-        resetHandler();
-        expect(result, isNull);
-      },
-    );
+      resetHandler();
+      expect(result, isNull);
+    });
   });
+
+  test(
+    'Health Connect reports unavailable when the native plugin is absent',
+    () async {
+      final service = HealthConnectService();
+      expect(await service.isAvailable(), isFalse);
+      expect(await service.getStatus(), HealthConnectStatus.unavailable);
+      expect(
+        await service.requestPermissions(),
+        HealthConnectStatus.unavailable,
+      );
+      expect(await service.revokePermissions(), isFalse);
+    },
+  );
 }

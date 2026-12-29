@@ -185,6 +185,12 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
           .timeout(weightSyncTimeout);
     }
 
+    // A replacement and its acknowledgement can share one clock tick.
+    // Keep an in-flight correction strictly newer than the completed write.
+    final completedAt = DateTime.now().toUtc();
+    final correctionTime =
+        (completedAt.isAfter(record.updatedAt) ? completedAt : record.updatedAt)
+            .add(const Duration(microseconds: 1));
     await _change(
       (entries) => [
         for (final item in entries)
@@ -192,13 +198,9 @@ class WeightQueueController extends AsyncNotifier<WeightQueueState> {
             item
           else if (item.record.updatedAt != record.updatedAt ||
               item.record.weightKg != record.weightKg)
-            // Entered while this one was being sent, so it is still waiting. A
-            // replacement gets the time it was sent: stay newer than that.
-            send
+            send && item.record.updatedAt.isBefore(correctionTime)
                 ? item.copyWith(
-                    record: item.record.copyWith(
-                      updatedAt: DateTime.now().toUtc(),
-                    ),
+                    record: item.record.copyWith(updatedAt: correctionTime),
                   )
                 : item,
       ],
