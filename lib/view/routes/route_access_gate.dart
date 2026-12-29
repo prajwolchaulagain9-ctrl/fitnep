@@ -10,6 +10,7 @@ import '../../model/authorization/account.dart';
 import '../../viewmodel/authorization/account_session.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
 import '../../widgets/ui/fitnep_ui.dart';
+import '../../widgets/app_startup_view.dart';
 import '../authentication/pages/registration_privacy_gate.dart';
 import '../authentication/widgets/hosted_session_gate.dart';
 import '../../model/onboarding/client_onboarding_status.dart';
@@ -86,7 +87,8 @@ class RouteAccessGate extends ConsumerWidget {
         .when(
           skipLoadingOnRefresh: false,
           skipLoadingOnReload: false,
-          loading: _loading,
+          loading: () =>
+              const AppStartupView(loadingLabel: 'Checking your account…'),
           error: (error, stackTrace) => _AccessMessage(
             title: 'Access unavailable',
             message: error is AuthorizationFailure
@@ -133,8 +135,6 @@ class RouteAccessGate extends ConsumerWidget {
           },
         );
   }
-
-  Widget _loading() => const Scaffold(body: FitLoadingState());
 }
 
 class _ClientOnboardingGate extends ConsumerWidget {
@@ -150,7 +150,8 @@ class _ClientOnboardingGate extends ConsumerWidget {
         .watch(progress)
         .when(
           skipLoadingOnRefresh: false,
-          loading: () => const Scaffold(body: FitLoadingState()),
+          loading: () =>
+              const AppStartupView(loadingLabel: 'Checking your setup…'),
           error: (_, _) => _AccessMessage(
             title: 'Could not load your setup',
             message: 'Check your connection and try again.',
@@ -166,7 +167,7 @@ class _ClientOnboardingGate extends ConsumerWidget {
                 context.goNamed(AppRoutes.clientOnboardingName);
               }
             });
-            return const Scaffold(body: FitLoadingState());
+            return const AppStartupView(loadingLabel: 'Opening your setup…');
           },
         );
   }

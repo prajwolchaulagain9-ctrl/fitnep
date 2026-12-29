@@ -2,6 +2,7 @@ import '../health_assessment/pages/client_intake_page.dart';
 import '../health_assessment/pages/intake_editor_page.dart';
 import '../health_assessment/pages/intake_history_page.dart';
 
+import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import '../admin/pages/staff_accounts_page.dart';
 import '../admin/pages/staff_shift_management_page.dart';
 import '../admin/pages/staff_account_history_page.dart';
 import '../../viewmodel/authentication/authentication_controller.dart';
+import '../../widgets/app_startup_view.dart';
 import '../authorization/pages/profile_page.dart';
 import '../authorization/pages/user_management_page.dart';
 import '../authorization/pages/assigned_clients_page.dart';
@@ -103,9 +105,63 @@ import '../../viewmodel/admin/client_profile_controller.dart';
 import '../../viewmodel/admin/audit_log_controller.dart';
 import '../../viewmodel/admin/package_management_controller.dart';
 
+bool _usesNativeBack(BuildContext context) =>
+    Theme.of(context).platform == TargetPlatform.iOS;
+
+Page<void> _publicPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child, {
+  bool fadeThrough = false,
+  bool sharedHeader = false,
+}) {
+  final arguments = {...state.pathParameters, ...state.uri.queryParameters};
+  final reduced = MediaQuery.disableAnimationsOf(context);
+  if (_usesNativeBack(context) && !reduced) {
+    // Keep the Cupertino route's interactive edge gesture.
+    return MaterialPage<void>(
+      key: state.pageKey,
+      name: state.name,
+      arguments: arguments,
+      restorationId: state.pageKey.value,
+      child: child,
+    );
+  }
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    name: state.name,
+    arguments: arguments,
+    restorationId: state.pageKey.value,
+    transitionDuration: reduced ? Duration.zero : AppMotion.screen,
+    reverseTransitionDuration: reduced ? Duration.zero : AppMotion.screen,
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (sharedHeader || MediaQuery.disableAnimationsOf(context)) return child;
+      if (fadeThrough) {
+        return FadeThroughTransition(
+          animation: animation,
+          secondaryAnimation: kAlwaysDismissedAnimation,
+          fillColor: Theme.of(context).scaffoldBackgroundColor,
+          child: child,
+        );
+      }
+      return FadeTransition(
+        opacity: animation.drive(CurveTween(curve: AppMotion.easeOut)),
+        child: child,
+      );
+    },
+  );
+}
+
 final _routerRefreshProvider = Provider<_RouterRefreshNotifier>((ref) {
   final notifier = _RouterRefreshNotifier();
   ref.listen(authenticationStateProvider, (_, _) => notifier.refresh());
+  ref.listen(
+    authenticationControllerProvider.select((action) => action.isLoading),
+    (previous, next) {
+      if (previous == true && !next) notifier.refresh();
+    },
+  );
   ref.listen(staffPasswordChangeRequiredProvider, (_, _) => notifier.refresh());
   ref.listen(routeSessionProvider, (previous, next) {
     if (next.hasValue && !next.isLoading) {
@@ -390,7 +446,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               }
               // The redirect above sends every other path here to the
               // role's own Home; this only shows until it has run.
-              return const Scaffold(body: FitLoadingState());
+              return const AppStartupView();
             },
           ),
         ),
@@ -752,40 +808,84 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         name: AppRoutes.welcome,
         path: AppRoutes.welcomePath,
-        builder: (context, state) => const WelcomePage(),
+        builder: (context, state) =>
+            const _AuthenticationEntry(child: WelcomePage()),
       ),
       GoRoute(
         name: AppRoutes.about,
         path: AppRoutes.aboutPath,
-        builder: (context, state) => const AboutPage(),
+        pageBuilder: (context, state) =>
+            _publicPage(context, state, const AboutPage(), fadeThrough: true),
       ),
       GoRoute(
         name: AppRoutes.dietitians,
         path: AppRoutes.dietitiansPath,
-        builder: (context, state) => const DietitiansPage(),
+        pageBuilder: (context, state) => _publicPage(
+          context,
+          state,
+          const DietitiansPage(),
+          fadeThrough: true,
+        ),
         routes: [
           GoRoute(
             name: AppRoutes.dietitianProfile,
             path: ':id',
-            builder: (context, state) =>
-                DietitianProfilePage(dietitianId: state.pathParameters['id']),
+            pageBuilder: (context, state) {
+              final profile = DietitianProfilePage(
+                dietitianId: state.pathParameters['id'],
+              );
+              final arguments = {
+                ...state.pathParameters,
+                ...state.uri.queryParameters,
+              };
+              if (MediaQuery.disableAnimationsOf(context)) {
+                return NoTransitionPage<void>(
+                  key: state.pageKey,
+                  name: state.name,
+                  arguments: arguments,
+                  restorationId: state.pageKey.value,
+                  child: profile,
+                );
+              }
+              // An animated route gives the portrait Hero time to fly.
+              return MaterialPage<void>(
+                key: state.pageKey,
+                name: state.name,
+                arguments: arguments,
+                restorationId: state.pageKey.value,
+                child: profile,
+              );
+            },
           ),
         ],
       ),
       GoRoute(
         name: AppRoutes.login,
         path: AppRoutes.loginPath,
-        builder: (context, state) => const LoginPage(),
+        pageBuilder: (context, state) => _publicPage(
+          context,
+          state,
+          const _AuthenticationEntry(child: LoginPage()),
+        ),
       ),
       GoRoute(
         name: AppRoutes.signup,
         path: AppRoutes.signupPath,
-        builder: (context, state) => const SignupPage(),
+        pageBuilder: (context, state) {
+          final nativeBack = _usesNativeBack(context);
+          return _publicPage(
+            context,
+            state,
+            _AuthenticationEntry(child: SignupPage(animateHeader: !nativeBack)),
+            sharedHeader: !nativeBack,
+          );
+        },
       ),
       GoRoute(
         name: AppRoutes.verifyEmail,
         path: AppRoutes.verifyEmailPath,
-        builder: (context, state) => const VerifyEmailPage(),
+        pageBuilder: (context, state) =>
+            _publicPage(context, state, const VerifyEmailPage()),
       ),
       GoRoute(
         name: AppRoutes.privacyPolicy,
@@ -1231,6 +1331,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+class _AuthenticationEntry extends ConsumerWidget {
+  const _AuthenticationEntry({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authenticationStateProvider);
+    if (auth.isLoading && !auth.hasValue) return const AppStartupView();
+    return child;
+  }
+}
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   final navigatorKey = GlobalKey<NavigatorState>();

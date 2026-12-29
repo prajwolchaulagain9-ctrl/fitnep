@@ -225,6 +225,18 @@ void main() {
     );
   });
 
+  test(
+    'Password requirement hints can be unavailable without consuming a reset',
+    () async {
+      auth.policyOffline = true;
+      expect(await service.passwordRequirements(), isNull);
+      expect(auth.used, isFalse);
+      auth.policyOffline = false;
+      await service.confirm('valid_code', 'Stronger!12');
+      expect(auth.used, isTrue);
+    },
+  );
+
   test("Given a password that misses policy requirements, when it is submitted, then the missing requirements are explained before the code is consumed", () async {
     auth.strongPassword = false;
     await expectLater(

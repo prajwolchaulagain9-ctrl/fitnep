@@ -40,6 +40,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
+import '../../support/reduced_motion.dart';
 import '../dietitian/dietitian_fakes.dart' show NoNotifications;
 
 /// Records every request and applies profile saves like the backend does.
@@ -196,6 +197,7 @@ Future<({GoRouter router, ProviderContainer container})> _open(
   PackagePurchaseEntity? purchase,
   _ReminderRepository? reminderRepository,
 }) async {
+  useReducedMotion(tester);
   final account = FitNepAccount.fromJson(api.account);
   final reminders = reminderRepository ?? _ReminderRepository();
   if (reminderRepository == null) addTearDown(reminders.updates.close);
@@ -921,6 +923,7 @@ void main() {
     testWidgets(
       "Given a signed-out visitor, when they open the account hub, then they are sent to login",
       (tester) async {
+        useReducedMotion(tester);
         final container = ProviderContainer(
           retry: (_, _) => null,
           overrides: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../view/theme/app_tokens.dart';
+import 'fit_spinner.dart';
 import 'fit_tone.dart';
 import 'icon_badge.dart';
 
@@ -17,12 +18,13 @@ class FitLoadingState extends StatelessWidget {
       child: Semantics(
         liveRegion: true,
         label: label ?? 'Loading',
+        excludeSemantics: true,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const FitSpinner(size: AppSizes.badgeCompact),
               if (label != null) ...[
                 const SizedBox(height: AppSpacing.lg),
                 Text(

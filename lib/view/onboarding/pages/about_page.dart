@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../routes/app_routes.dart';
-import '../../shared/top_back_button.dart';
+import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../../../widgets/app_page.dart';
 import '../../../widgets/fitnep_wordmark.dart';
+import '../../routes/app_routes.dart';
+import '../../routes/public_navigation.dart';
+import '../../shared/himalayan_artwork.dart';
+import '../../shared/motion_entrance.dart';
+import '../../shared/motion_press.dart';
+import '../../shared/top_back_button.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/app_tokens.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
@@ -12,62 +20,82 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    const sectionDivider = Divider(
+      height: AppSpacing.xxl,
+      indent: AppSizes.icon + AppSpacing.lg,
+    );
 
     return AppPage(
       alignment: Alignment.topCenter,
+      padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: PublicPageBackButton(),
-          ),
-          const SizedBox(height: 16),
-          const Center(child: FitNepWordmark()),
-          const SizedBox(height: 32),
-          Text('About FitNep', style: theme.textTheme.headlineMedium),
-          const SizedBox(height: 8),
-          Text(FitNepWordmark.tagline, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 24),
-          Text(
-            'FitNep brings clients and their nutrition team into one place, '
-            'with a focus on practical plans and steady progress.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 24),
-          const _Detail(
-            title: 'Your goals',
-            description: 'Start with what you want to achieve and the habits that fit your life.',
-          ),
-          const _Detail(
-            title: 'Your nutrition team',
-            description:
-                'Dietitians and staff work together to support your program.',
-          ),
-          const _Detail(
-            title: 'Your next step',
-            description: 'A suitable package is the starting point for your FitNep journey.',
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: () => context.push(AppRoutes.clientPackages),
-            icon: const Icon(Icons.inventory_2_outlined),
-            label: const Text('View packages'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () => context.push(AppRoutes.clientPrivacyPreferences),
-            icon: const Icon(Icons.privacy_tip_outlined),
-            label: const Text('Privacy preferences'),
-          ),
-          TextButton(
-            onPressed: () => context.pushNamed(AppRoutes.privacyPolicy),
-            child: const Text('Read the Privacy Policy'),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: () => context.goNamed(AppRoutes.welcome),
-            child: const Text('Back to welcome'),
+          const _AboutHeader(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MotionEntrance(
+                  child: Text(
+                    'FitNep brings clients and their nutrition team together, '
+                    'making personalised nutrition planning and steady '
+                    'progress easier to manage.',
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxl),
+                const _Detail(
+                  icon: LucideIcons.target,
+                  title: 'Your goals',
+                  description:
+                      'Start with what you want to achieve and the habits '
+                      'that fit your everyday life.',
+                ),
+                sectionDivider,
+                const _Detail(
+                  order: 1,
+                  icon: LucideIcons.usersRound,
+                  title: 'Your nutrition team',
+                  description:
+                      'Dietitians and staff work together to support your '
+                      'nutrition programme.',
+                ),
+                sectionDivider,
+                const _Detail(
+                  order: 2,
+                  icon: LucideIcons.packageOpen,
+                  title: 'Your next step',
+                  description:
+                      'Choose a suitable package to begin your FitNep journey.',
+                ),
+                const SizedBox(height: AppSpacing.xxxl),
+                MotionPress(
+                  child: FilledButton(
+                    onPressed: () =>
+                        context.pushPublic(AppRoutes.clientPackages),
+                    child: const Text(
+                      'View packages',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                MotionPress(
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        context.pushPublicNamed(AppRoutes.dietitians),
+                    child: const Text(
+                      'Meet our dietitians',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const _AboutLinks(),
+              ],
+            ),
           ),
         ],
       ),
@@ -75,31 +103,199 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-class _Detail extends StatelessWidget {
-  const _Detail({required this.title, required this.description});
-
-  final String title;
-  final String description;
+class _AboutHeader extends StatelessWidget {
+  const _AboutHeader();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
+    final colors = theme.colorScheme;
+    final night = PreLoginPalette.nightOf(context);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) {
+                final tint = colors.onSurface.withValues(
+                  alpha: .40 + .20 * night,
+                );
+                return LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0, .42, .92],
+                  colors: [tint, tint, Colors.transparent],
+                ).createShader(bounds);
+              },
+              child: const HimalayanArtwork(),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(description, style: theme.textTheme.bodyMedium),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xxl,
+            AppSpacing.xl,
+            AppSpacing.xxl,
+            AppSpacing.xxl,
+          ),
+          child: MotionEntrance(
+            duration: AppMotion.entrance,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Center(child: FitNepWordmark.symbol(width: 80)),
+                const SizedBox(height: AppSpacing.md),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    'About FitNep',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  FitNepWordmark.tagline,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          top: AppSpacing.xxs,
+          start: AppSpacing.md,
+          end: AppSpacing.md,
+          child: IconButtonTheme(
+            data: IconButtonThemeData(
+              style: theme.iconButtonTheme.style?.copyWith(
+                foregroundColor: WidgetStatePropertyAll(colors.primary),
+              ),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [PublicPageBackButton(), ThemeModeButton()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Detail extends StatelessWidget {
+  const _Detail({
+    required this.icon,
+    required this.title,
+    required this.description,
+    this.order = 0,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+  final int order;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MotionEntrance(
+      delay: AppMotion.stagger * order,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.lg,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.hairline),
+            child: Icon(
+              icon,
+              size: AppSizes.icon,
+              color: theme.colorScheme.primary,
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.xxs,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(title, style: theme.textTheme.titleLarge),
+                ),
+                Text(
+                  description,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _AboutLinks extends StatelessWidget {
+  const _AboutLinks();
+
+  @override
+  Widget build(BuildContext context) {
+    final linkStyle = TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+    );
+    return Column(
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final labelScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            return Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton(
+                  style: linkStyle,
+                  onPressed: () =>
+                      context.pushPublic(AppRoutes.clientPrivacyPreferences),
+                  child: const Text(
+                    'Privacy preferences',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                if (constraints.maxWidth >= 272 * labelScale)
+                  const ExcludeSemantics(child: Text('·')),
+                TextButton(
+                  style: linkStyle,
+                  onPressed: () =>
+                      context.pushPublicNamed(AppRoutes.privacyPolicy),
+                  child: const Text(
+                    'Privacy Policy',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        TextButton(
+          onPressed: () => context.goNamed(AppRoutes.welcome),
+          child: Text(
+            'Back to welcome',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

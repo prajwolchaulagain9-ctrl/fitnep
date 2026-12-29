@@ -2,18 +2,30 @@ import '../support/offline_hosted_session.dart';
 
 import 'dart:async';
 
+import 'package:fitnep/constants/app_assets.dart';
 import 'package:fitnep/main.dart' as app;
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
+import 'package:fitnep/widgets/app_startup_view.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/signed_out_auth.dart';
+import '../support/reduced_motion.dart';
+import '../support/auth_ui_capture.dart';
 
 void main() {
+  setUpAll(() async {
+    final inter = FontLoader('Inter')
+      ..addFont(rootBundle.load('lib/view/assets/fonts/Inter-Variable.ttf'));
+    await inter.load();
+  });
+
   for (final (mode, deviceBrightness, appBrightness) in [
     (ThemeMode.dark, Brightness.light, Brightness.dark),
     (ThemeMode.light, Brightness.dark, Brightness.light),
@@ -29,6 +41,12 @@ void main() {
             deviceBrightness;
         addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
+        if (const bool.fromEnvironment('FITNEP_CAPTURE_AUTH_UI')) {
+          await tester.runAsync(loadAuthCaptureFonts);
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(390, 844);
+          addTearDown(tester.view.reset);
+        }
         final ready = Completer<void>();
         await tester.pumpWidget(
           ProviderScope(
@@ -39,13 +57,23 @@ void main() {
                 (ref) => ready.future,
               ),
             ],
-            child: await app.prepareApp(),
+            child: authCaptureBoundary(await app.prepareApp()),
           ),
         );
 
+        final wordmark = find.byType(FitNepWordmark);
+        expect(Theme.of(tester.element(wordmark)).brightness, appBrightness);
+        expect(find.byType(AppStartupView), findsOneWidget);
         expect(
-          Theme.of(tester.element(find.byType(FitNepWordmark))).brightness,
-          appBrightness,
+          find.descendant(
+            of: wordmark,
+            matching: find.text(FitNepWordmark.tagline),
+          ),
+          findsOneWidget,
+        );
+        await captureAuthUi(
+          tester,
+          'restoration-loading-${appBrightness.name}',
         );
         ready.complete();
         await tester.pumpAndSettle();
@@ -76,7 +104,7 @@ void main() {
   );
 
   testWidgets(
-    "Given a signed-out startup, when it runs before Firebase is ready, then the welcome screen shows",
+    'Session restoration leaves the welcome screen hidden until identity is known',
     (tester) async {
       final ready = Completer<void>();
       await tester.pumpWidget(
@@ -90,11 +118,9 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Learn about FitNep'), findsOneWidget);
+      expect(find.byType(AppStartupView), findsOneWidget);
+      expect(find.text('Learn about FitNep'), findsNothing);
       expect(find.byType(FitNepWordmark), findsOneWidget);
-      final logo = tester.widget<Image>(find.byType(Image));
-      expect((logo.image as AssetImage).assetName, FitNepWordmark.assetPath);
-      expect(logo.width! / logo.height!, closeTo(641 / 615, 0.001));
       ready.complete();
       await tester.pumpAndSettle();
       expect(find.text('Learn about FitNep'), findsOneWidget);
@@ -102,7 +128,7 @@ void main() {
   );
 
   testWidgets(
-    "Given the branded startup on a small screen with large text, when it shows, then it fits the screen",
+    "Given large text and reduced motion on a small screen, welcome scrolls and advances immediately",
     (tester) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
@@ -110,6 +136,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      useReducedMotion(tester);
       final ready = Completer<void>();
       await tester.pumpWidget(
         ProviderScope(
@@ -121,10 +148,33 @@ void main() {
           child: const FitNepApp(),
         ),
       );
-      await tester.pump();
-      expect(find.byType(FitNepWordmark), findsOneWidget);
-      expect(tester.takeException(), isNull);
       ready.complete();
+      await tester.pumpAndSettle();
+      final carousel = find.byKey(const Key('welcome_carousel'));
+      expect(
+        tester
+            .widgetList<Opacity>(
+              find.descendant(of: carousel, matching: find.byType(Opacity)),
+            )
+            .map((widget) => widget.opacity),
+        everyElement(1),
+      );
+      final next = find.byKey(const Key('welcome_next_button'));
+      await tester.ensureVisible(next);
+      await tester.pumpAndSettle();
+      await tester.tap(next);
+      await tester.pump();
+      expect(tester.widget<PageView>(carousel).controller!.page, 1);
+      final description = find.text(
+        'Complete a health intake about your goals, routine, medical history '
+        'and food preferences, then meet your dietitian for a consultation.',
+      );
+      await tester.ensureVisible(description);
+      await tester.pumpAndSettle();
+      final bounds = tester.getRect(description);
+      expect(bounds.top, greaterThanOrEqualTo(0));
+      expect(bounds.bottom, lessThanOrEqualTo(568));
+      expect(tester.takeException(), isNull);
       await tester.pumpAndSettle();
     },
   );
@@ -182,6 +232,17 @@ void main() {
       );
       await tester.pumpAndSettle();
       final carousel = find.byKey(const Key('welcome_carousel'));
+      final next = find.byKey(const Key('welcome_next_button'));
+      final footer = find.text('Our dietitians');
+      Future<void> tapVisible(Finder target) async {
+        if (target.hitTestable().evaluate().isEmpty) {
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
       void expectSlide(IconData icon, String title, String description) {
         final viewport = tester.getRect(carousel);
         final illustration = tester.getRect(find.byIcon(icon));
@@ -194,6 +255,7 @@ void main() {
           expect(rect.left, greaterThan(viewport.left));
           expect(rect.right, lessThan(viewport.right));
         }
+        expect(body.bottom, lessThanOrEqualTo(viewport.bottom));
       }
 
       expect(find.text('Personal nutrition support'), findsOneWidget);
@@ -204,25 +266,65 @@ void main() {
         'Pick the package that suits your goals and pay in NPR. Our team '
             'verifies your payment before your programme begins.',
       );
-      await tester.tap(find.byTooltip('Use dark theme'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Use light theme'), findsOneWidget);
-      expectSlide(
-        Icons.inventory_2_outlined,
-        'Choose a nutrition package',
-        'Pick the package that suits your goals and pay in NPR. Our team '
-            'verifies your payment before your programme begins.',
+      final daylight = _asset(AppAssets.himalayaLight);
+      final mountains = tester.getRect(daylight);
+      final footerBounds = tester.getRect(footer);
+      final pages = tester.widget<PageView>(carousel).controller!;
+      final swipe = await tester.startGesture(
+        Offset(
+          292,
+          tester.getCenter(find.byIcon(Icons.inventory_2_outlined)).dy,
+        ),
       );
-      await tester.drag(carousel, const Offset(-280, 0));
+      await swipe.moveBy(
+        const Offset(-30, 0),
+        timeStamp: const Duration(milliseconds: 20),
+      );
+      await swipe.moveBy(
+        const Offset(-110, 0),
+        timeStamp: const Duration(milliseconds: 80),
+      );
+      await tester.pump();
+      expect(pages.page, inExclusiveRange(0, 1));
+      expect(tester.getRect(daylight), mountains);
+      expect(tester.getRect(footer), footerBounds);
+      final beforeReversal = pages.page!;
+      final partlyShownIcon = tester.getRect(
+        find.byIcon(Icons.assignment_outlined),
+      );
+      await swipe.moveBy(
+        const Offset(50, 0),
+        timeStamp: const Duration(milliseconds: 110),
+      );
+      await tester.pump();
+      expect(pages.page, lessThan(beforeReversal));
+      final backingIcon = tester.getRect(
+        find.byIcon(Icons.assignment_outlined),
+      );
+      expect(backingIcon.center.dx, greaterThan(partlyShownIcon.center.dx));
+      expect(backingIcon.width, lessThan(partlyShownIcon.width));
+      expect(tester.getRect(daylight), mountains);
+      expect(tester.getRect(footer), footerBounds);
+      await swipe.moveBy(
+        const Offset(-190, 0),
+        timeStamp: const Duration(milliseconds: 160),
+      );
+      await swipe.up(timeStamp: const Duration(milliseconds: 240));
       await tester.pumpAndSettle();
+      expect(pages.page, 1);
+      expect(tester.getRect(daylight), mountains);
+      expect(tester.getRect(footer), footerBounds);
+      await tapVisible(find.byTooltip('Use dark theme'));
+      expect(find.byTooltip('Use light theme'), findsOneWidget);
+      expect(pages.page, 1);
+      expect(tester.getRect(_asset(AppAssets.himalayaDark)), mountains);
       expectSlide(
         Icons.assignment_outlined,
         'Share your health details',
         'Complete a health intake about your goals, routine, medical history '
             'and food preferences, then meet your dietitian for a consultation.',
       );
-      await tester.tap(find.byKey(const Key('welcome_next_button')));
-      await tester.pumpAndSettle();
+      await tapVisible(next);
       expectSlide(
         Icons.restaurant_menu_rounded,
         'Get a plan made for you',
@@ -230,24 +332,31 @@ void main() {
             'life and can revise it as you progress.',
       );
       expect(find.text('Get started'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('welcome_next_button')));
-      await tester.pumpAndSettle();
+      await tapVisible(next);
       expect(find.text('Create your account'), findsOneWidget);
       await tester.ensureVisible(find.byTooltip('Back'));
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Get started'), findsOneWidget);
-      await tester.drag(carousel, const Offset(280, 0));
+      final lastIcon = find.byIcon(Icons.restaurant_menu_rounded);
+      await tester.ensureVisible(lastIcon);
+      await tester.dragFrom(tester.getCenter(lastIcon), const Offset(280, 0));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('welcome_skip_button')));
-      await tester.pumpAndSettle();
+      await tapVisible(find.byKey(const Key('welcome_skip_button')));
       expect(find.text('Create your account'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('welcome_login_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Welcome back'), findsOneWidget);
+      useReducedMotion(tester);
+      await tapVisible(find.byKey(const Key('welcome_login_button')));
+      expect(find.byType(LoginPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 }
+
+Finder _asset(String path) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Image &&
+      widget.image is AssetImage &&
+      (widget.image as AssetImage).assetName == path,
+);

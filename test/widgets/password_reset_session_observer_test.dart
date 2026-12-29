@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:fitnep/view/app.dart';
+import 'package:fitnep/view/authentication/pages/login_page.dart';
 import 'package:fitnep/view/routes/app_router.dart';
 import 'package:fitnep/view/routes/app_routes.dart';
 import 'package:fitnep/repo/shared/firebase_providers.dart';
@@ -18,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/memory_session_preference_store.dart';
+import '../support/reduced_motion.dart';
 
 class _User extends Fake implements User {
   @override
@@ -61,6 +63,7 @@ Future<ProviderContainer> _open(
   _Auth auth, {
   NotificationRepository? notifications,
 }) async {
+  useReducedMotion(tester);
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
     ProviderScope(
@@ -160,7 +163,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(auth.currentUser == null, isTrue);
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byType(LoginPage), findsOneWidget);
       await _close(tester, auth);
     },
   );
@@ -175,7 +178,7 @@ void main() {
       await tester.pump(const Duration(seconds: 31));
       await tester.pumpAndSettle();
       expect(auth.currentUser == null, isTrue);
-      expect(find.text('Welcome back'), findsOneWidget);
+      expect(find.byType(LoginPage), findsOneWidget);
       await _close(tester, auth);
     },
   );

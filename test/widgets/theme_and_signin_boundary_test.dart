@@ -39,8 +39,9 @@ class _Auth extends Fake implements FirebaseAuth {
 
 class _CompletingGoogleSignIn extends AuthenticationController {
   @override
-  AuthenticationActionState build() =>
-      const AuthenticationActionState(isLoading: true, isGoogleSignIn: true);
+  AuthenticationActionState build() => const AuthenticationActionState(
+    pendingAction: AuthenticationAction.googleLogin,
+  );
   void finish() => state = const AuthenticationActionState();
 }
 
