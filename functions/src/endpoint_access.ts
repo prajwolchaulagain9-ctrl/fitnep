@@ -25,6 +25,7 @@ const resources: Partial<Record<Permission, string>> = {
   manage_client_water_targets: "client_water_target",
 };
 const endpoints: [string, RegExp, Permission][] = [
+  ["POST", /^\/food-alternatives$/, "view_own_diet_plans"],
   ["GET", /^\/staff\/client-flags$/, "view_staff_dashboard"],
   ["GET", /^\/staff\/meal-photo-reviews$/, "view_staff_dashboard"],
   ["GET", /^\/session$/, "view_dashboard"],

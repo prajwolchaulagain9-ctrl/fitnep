@@ -3,9 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CLIENT_ID</key>
-	<string>1005066655980-sqn2mcjmojfi2dol96lolric34cnl1b6.apps.googleusercontent.com</string>
+	<string>1005066655980-nv1ol3up5939ff80r24fhthkm8logtck.apps.googleusercontent.com</string>
 	<key>REVERSED_CLIENT_ID</key>
-	<string>com.googleusercontent.apps.1005066655980-sqn2mcjmojfi2dol96lolric34cnl1b6</string>
+	<string>com.googleusercontent.apps.1005066655980-nv1ol3up5939ff80r24fhthkm8logtck</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>1005066655980-0r3ibijse15o4lrhuhfl1tb9342qs9ig.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
 	<string>AIzaSyBogN_EXrlu55GAYaihZBiryjj2Oa0SuTY</string>
 	<key>GCM_SENDER_ID</key>
@@ -13,7 +15,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.example.fitnep</string>
+	<string>com.fitnep.app</string>
 	<key>PROJECT_ID</key>
 	<string>fitnep-88908</string>
 	<key>STORAGE_BUCKET</key>
@@ -29,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:1005066655980:ios:b66d19dd781a157b83edc9</string>
+	<string>1:1005066655980:ios:81821c89f92ea8c583edc9</string>
 </dict>
 </plist>

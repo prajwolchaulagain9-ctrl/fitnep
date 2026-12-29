@@ -34,10 +34,7 @@ class ClientHealthDataSection extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Health Data',
-                      style: theme.textTheme.titleMedium,
-                    ),
+                    Text('Health Data', style: theme.textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.xxs),
                     today.when(
                       data: (todayData) {
@@ -79,8 +76,7 @@ class ClientHealthDataSection extends ConsumerWidget {
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: todayData.isMock
                                       ? theme.colorScheme.onPrimaryContainer
-                                      : theme.colorScheme
-                                          .onSecondaryContainer,
+                                      : theme.colorScheme.onSecondaryContainer,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -122,34 +118,33 @@ class ClientHealthDataSection extends ConsumerWidget {
   }
 
   IconData _statusIcon(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => Icons.check_circle_rounded,
-        HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
-        HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
-        HealthConnectStatus.denied => Icons.block_rounded,
-        HealthConnectStatus.error => Icons.error_outline_rounded,
-        _ => Icons.cloud_off_outlined,
-      };
+    HealthConnectStatus.granted => Icons.check_circle_rounded,
+    HealthConnectStatus.unavailable => Icons.cloud_off_outlined,
+    HealthConnectStatus.partiallyGranted => Icons.remove_circle_outlined,
+    HealthConnectStatus.denied => Icons.block_rounded,
+    HealthConnectStatus.error => Icons.error_outline_rounded,
+    _ => Icons.cloud_off_outlined,
+  };
 
   FitTone _statusTone(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted => FitTone.success,
-        HealthConnectStatus.unavailable => FitTone.danger,
-        HealthConnectStatus.partiallyGranted => FitTone.warning,
-        HealthConnectStatus.denied => FitTone.warning,
-        HealthConnectStatus.error => FitTone.danger,
-        _ => FitTone.danger,
-      };
+    HealthConnectStatus.granted => FitTone.success,
+    HealthConnectStatus.unavailable => FitTone.danger,
+    HealthConnectStatus.partiallyGranted => FitTone.warning,
+    HealthConnectStatus.denied => FitTone.warning,
+    HealthConnectStatus.error => FitTone.danger,
+    _ => FitTone.danger,
+  };
 
   String _sectionMessage(HealthConnectStatus status) => switch (status) {
-        HealthConnectStatus.granted =>
-            'Your phone shares steps and activity with FitNep.',
-        HealthConnectStatus.unavailable =>
-            'Health Connect is not available on this device.',
-        HealthConnectStatus.partiallyGranted =>
-            'Some permissions granted. Steps and activity may be incomplete.',
-        HealthConnectStatus.denied =>
-            'Permission was denied. Steps and activity data will not be read.',
-        HealthConnectStatus.error => 'Could not check connection status.',
-        _ =>
-            'Connect your phone to track steps and activity alongside your meals and water.',
-      };
+    HealthConnectStatus.granted =>
+      'Your phone shares steps and activity with FitNep.',
+    HealthConnectStatus.unavailable =>
+      'Health Connect is not available on this device.',
+    HealthConnectStatus.partiallyGranted =>
+      'Some permissions granted. Steps and activity may be incomplete.',
+    HealthConnectStatus.denied =>
+      'Permission was denied. Steps and activity data will not be read.',
+    HealthConnectStatus.error => 'Could not check connection status.',
+    _ => 'Connect your phone to track steps and activity alongside your meals and water.',
+  };
 }

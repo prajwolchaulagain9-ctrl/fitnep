@@ -49,3 +49,10 @@ jobs:
       - run: npx --yes firebase-tools@15.32.0 emulators:exec --only auth,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:packages:emulator"
         env:
           JAVA_TOOL_OPTIONS: '-Xmx384m -XX:ActiveProcessorCount=2'
+
+  deliver:
+    needs: [checks, recovery-functions]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/development' || github.ref == 'refs/heads/main')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

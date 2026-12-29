@@ -48,6 +48,17 @@ Promise<WaterTarget & { next: { target_ml: number; effective_from: string } | nu
   return { target_ml: settings.current.target_ml, source: settings.current.source, next: settings.next };
 }
 
+export async function readHistoricalWaterTarget(db: Firestore, transaction: Transaction, clientId: string,
+  date: string): Promise<WaterTarget> {
+  const current = await readWaterTarget(db, transaction, clientId, date);
+  if (current.source === "dietitian") return current;
+  const history = await transaction.get(headRef(db, clientId).collection("history")
+    .where("effective_from", "<=", date).select("revision", "target_ml"));
+  const latest = history.docs.reduce<(typeof history.docs)[number] | undefined>((previous, change) =>
+    !previous || change.get("revision") > previous.get("revision") ? change : previous, undefined);
+  return latest ? { target_ml: latest.get("target_ml") as number, source: "dietitian" } : current;
+}
+
 export function waterTargetSettings(data: DocumentData | undefined, today: string): WaterTargetSettings {
   const targets = storedTargets(data);
   const current = targetOn(targets, today);

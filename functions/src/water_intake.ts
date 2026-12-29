@@ -9,9 +9,9 @@ import { readEngagement, saveEngagement } from "./client_engagement";
 import { AuthenticatedUser } from "./domain";
 import { nepalCalendarDate, nepalTimeZone } from "./nepal_time";
 import { FirestorePrivacyAcceptanceStore } from "./privacy_policy_acceptance";
-import { readWaterDay, waterDayRef, WaterIntakeEntry, waterTotal, waterTotalUntil } from "./water_day";
+import { readWaterDay, waterClientRef, waterDayRef, WaterIntakeEntry, waterTotal, waterTotalUntil } from "./water_day";
 import { WaterIntakeError } from "./water_intake_error";
-import { readWaterTarget } from "./water_targets";
+import { readHistoricalWaterTarget, readWaterTarget } from "./water_targets";
 
 const dayMillis = 86_400_000;
 const maxEntryMl = 10_000;
@@ -86,19 +86,23 @@ export async function logWaterIntake(db: Firestore, actor: AuthenticatedUser, cl
   const { amount_ml, request_id, date } = parseWaterIntakeInput(input);
   const entryId = request_id === undefined ? db.collection("client_water_intake").doc().id
     : createHash("sha256").update(JSON.stringify([clientId, "water_intake", request_id])).digest("hex");
+  const client = waterClientRef(db, clientId);
+  const requestRef = request_id === undefined ? null : client.collection("requests").doc(entryId);
   return db.runTransaction(async transaction => {
     await assertCanRecord(db, transaction, actor, clientId);
     const now = Date.now();
     const { today, water, target, meals, engagement } = await readDayState(db, transaction, clientId, now);
     const entryRef = water.ref.collection("entries").doc(entryId);
-    if (request_id !== undefined) {
-      const previous = (await transaction.getAll(entryRef,
-        waterDayRef(db, clientId, shiftDate(today, -1)).collection("entries").doc(entryId)))
-        .find(snapshot => snapshot.exists);
-      if (previous) {
+    if (requestRef) {
+      const request = await transaction.get(requestRef);
+      const previous = request.exists
+        ? await transaction.get(waterDayRef(db, clientId, request.get("date") as string).collection("entries").doc(entryId))
+        : await findLegacyWaterRequest(transaction, client, entryId);
+      if (previous?.exists) {
         if (previous.get("amount_ml") !== amount_ml) {
           throw new WaterIntakeError(409, "request-conflict", "This water entry was already saved with another amount.");
         }
+        if (!request.exists) transaction.create(requestRef, { date: previous.get("date") });
         return { already_recorded: true, undone: previous.get("voided_at") !== undefined,
           entry: { id: entryId, client_id: clientId, date: previous.get("date") as string, amount_ml,
             recorded_at: (previous.get("recorded_at") as Timestamp).toDate().toISOString() },
@@ -115,15 +119,25 @@ export async function logWaterIntake(db: Firestore, actor: AuthenticatedUser, cl
     const entry: WaterIntakeEntry = { id: entryId, client_id: clientId, date: today, amount_ml,
       recorded_at: recorded_at.toDate().toISOString() };
     const total_ml = water.total_ml + amount_ml;
+    if (requestRef) transaction.create(requestRef, { date: today });
     transaction.create(entryRef, { client_id: clientId, date: today, amount_ml, recorded_at,
       sequence: water.stored_count + 1 });
     transaction.set(water.ref, { client_id: clientId, date: today, total_ml, target_ml: target.target_ml,
-      target_source: target.source, updated_at: recorded_at });
+      updated_at: recorded_at }, { merge: true });
     saveEngagement(db, transaction, clientId, engagement, { meals, water_ml: total_ml, target },
       { now, actor, correlationId });
     return { already_recorded: false, undone: false, entry,
       ...daySummary(today, total_ml, [...water.entries, entry], target) };
   });
+}
+
+async function findLegacyWaterRequest(transaction: Transaction, client: ReturnType<typeof waterClientRef>, entryId: string) {
+  // Only day summaries from the original keyed tracker have target_source. Keep
+  // it on those days so a retry can find and index an entry saved before this change.
+  const days = await transaction.get(client.collection("days").where("target_source", "in", ["default", "dietitian"]).select());
+  if (days.empty) return undefined;
+  const entries = await transaction.getAll(...days.docs.map(day => day.ref.collection("entries").doc(entryId)));
+  return entries.find(entry => entry.exists);
 }
 
 /**
@@ -157,7 +171,7 @@ export async function undoWaterIntake(db: Firestore, actor: AuthenticatedUser, c
     const voided_at = Timestamp.fromMillis(now);
     transaction.update(stored.ref, { voided_at });
     transaction.set(water.ref, { client_id: clientId, date: today, total_ml, target_ml: target.target_ml,
-      target_source: target.source, updated_at: voided_at });
+      updated_at: voided_at }, { merge: true });
     saveEngagement(db, transaction, clientId, engagement, { meals, water_ml: total_ml, target },
       { now, actor, correlationId, undoing: true });
     new FirestoreAuditWriter(db).appendInTransaction(transaction, {
@@ -181,7 +195,9 @@ export async function readWaterIntake(db: Firestore, transaction: Transaction, a
   const requested = date ?? today;
   const water = await readWaterDay(db, transaction, clientId, requested);
   if (requested !== today) {
-    const target = await readWaterTarget(db, transaction, clientId, requested);
+    const target = requested < today
+      ? await readHistoricalWaterTarget(db, transaction, clientId, requested)
+      : await readWaterTarget(db, transaction, clientId, requested);
     return { ...daySummary(requested, water.total_ml, water.entries, target), today, entries: water.entries };
   }
   const yesterday = shiftDate(today, -1);

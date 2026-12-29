@@ -18,6 +18,7 @@ import '../../shared/day_stepper.dart';
 import '../../shared/status_badges.dart';
 import 'meal_photo_picker_button.dart';
 import 'meal_photo_feedback_card.dart';
+import 'food_alternatives.dart';
 
 /// Opens the Meals page from My Plan, also in the saved-plan view offline.
 class ClientMealsShortcut extends StatelessWidget {
@@ -517,10 +518,12 @@ class _MealDetails extends StatelessWidget {
                     dietMealTime(time)?.format(context) ?? 'Time not scheduled',
                   null => 'Time not scheduled',
                 }),
-                for (final food in meal.foods)
+                for (final food in meal.foods) ...[
                   Text(
                     '${food.name} · ${food.portion ?? 'portion not specified'}',
                   ),
+                  FoodAlternativesButton(food.name, food.portion),
+                ],
                 if (note case final value? when value.isNotEmpty)
                   Text('Note: $value', style: theme.textTheme.bodySmall),
               ],
@@ -692,10 +695,12 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
                   ),
                 )
               else
-                for (final food in meal.foods)
+                for (final food in meal.foods) ...[
                   Text(
                     '${food.name} · ${food.portion ?? 'Portion not specified'}',
                   ),
+                  FoodAlternativesButton(food.name, food.portion),
+                ],
               const Divider(height: 1),
               Wrap(
                 spacing: AppSpacing.md,

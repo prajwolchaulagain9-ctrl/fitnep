@@ -22,7 +22,7 @@ abstract final class DefaultFirebaseOptions {
 
   static const android = FirebaseOptions(
     apiKey: 'AIzaSyB1osBZADes1iRhYvonewMgTwcjUUOTPTE',
-    appId: '1:1005066655980:android:439e90e7ff1e252483edc9',
+    appId: '1:1005066655980:android:d806fd0c811d2a9183edc9',
     messagingSenderId: '1005066655980',
     projectId: 'fitnep-88908',
     storageBucket: 'fitnep-88908.firebasestorage.app',
@@ -30,10 +30,10 @@ abstract final class DefaultFirebaseOptions {
 
   static const ios = FirebaseOptions(
     apiKey: 'AIzaSyBogN_EXrlu55GAYaihZBiryjj2Oa0SuTY',
-    appId: '1:1005066655980:ios:b66d19dd781a157b83edc9',
+    appId: '1:1005066655980:ios:81821c89f92ea8c583edc9',
     messagingSenderId: '1005066655980',
     projectId: 'fitnep-88908',
     storageBucket: 'fitnep-88908.firebasestorage.app',
-    iosBundleId: 'com.example.fitnep',
+    iosBundleId: 'com.fitnep.app',
   );
 }

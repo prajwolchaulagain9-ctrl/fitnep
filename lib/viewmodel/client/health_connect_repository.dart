@@ -11,10 +11,10 @@ import 'health_connect_service.dart';
 /// [AppConfig.healthDataMockEnabled] is false.
 final healthConnectHealthDataRepositoryProvider =
     Provider<HealthDataRepository>((ref) {
-  return HealthConnectHealthDataRepository(
-    ref.watch(healthConnectServiceProvider),
-  );
-});
+      return HealthConnectHealthDataRepository(
+        ref.watch(healthConnectServiceProvider),
+      );
+    });
 
 /// Production implementation of [HealthDataRepository] over Health Connect.
 ///

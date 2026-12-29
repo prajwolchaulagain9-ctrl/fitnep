@@ -50,6 +50,7 @@ class DietPlanSchedule extends StatelessWidget {
 class DietPlanMealDetails extends StatelessWidget {
   const DietPlanMealDetails({
     required this.meal,
+    this.foodAction,
     this.hasFoodWarnings = false,
     this.showAcknowledgements = false,
     super.key,
@@ -57,11 +58,25 @@ class DietPlanMealDetails extends StatelessWidget {
 
   final DietPlanMeal meal;
   final bool hasFoodWarnings;
+  final Widget Function(String, String?)? foodAction;
   final bool showAcknowledgements;
 
   @override
   Widget build(BuildContext context) {
     final time = dietMealTime(meal.time)?.format(context);
+    if (foodAction case final action?) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (time != null) Text(time),
+          for (final food in meal.foods) ...[
+            Text('${food.name} · ${food.portion}'),
+            action(food.name, food.portion),
+          ],
+          if (meal.notes.isNotEmpty) Text(meal.notes),
+        ],
+      );
+    }
     final details = [
       ?time,
       for (final food in meal.foods) ...[

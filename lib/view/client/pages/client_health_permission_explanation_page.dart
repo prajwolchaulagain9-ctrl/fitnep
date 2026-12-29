@@ -50,7 +50,10 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
                       'The number of steps you take each day, so FitNep can '
                       'show your activity progress on your Health Data screen.',
                 ),
-                const Divider(height: 1, indent: AppSizes.badge + AppSpacing.md),
+                const Divider(
+                  height: 1,
+                  indent: AppSizes.badge + AppSpacing.md,
+                ),
                 _PermissionDataItem(
                   icon: Icons.fitness_center_rounded,
                   title: 'Supported physical activity',
@@ -123,9 +126,8 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
               ),
               FilledButton(
                 key: const Key('client_health_permission_continue'),
-                onPressed: () => context.push(
-                  AppRoutes.clientHealthPermissionRequest,
-                ),
+                onPressed: () =>
+                    context.push(AppRoutes.clientHealthPermissionRequest),
                 child: const Text('Continue'),
               ),
             ],

@@ -97,12 +97,14 @@ class DietPlanDayView extends StatelessWidget {
 class DietPlanMealView extends StatelessWidget {
   const DietPlanMealView({
     required this.meal,
+    this.foodAction,
     this.nutrition,
     this.showFoodSource = false,
     super.key,
   });
 
   final DietPlanMeal meal;
+  final Widget Function(String, String?)? foodAction;
   final NutritionTotal? nutrition;
 
   /// For dietitians and staff: where each food's nutrition comes from.
@@ -149,6 +151,7 @@ class DietPlanMealView extends StatelessWidget {
         if (meal.foods.isNotEmpty)
           DietPlanPortions(
             foods: meal.foods,
+            foodAction: foodAction,
             showHeader: false,
             showFoodSource: showFoodSource,
           ),

@@ -418,9 +418,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           icon: Icons.phone_android_rounded,
           title: 'Health Data',
           subtitle: 'Connect your phone and track steps and activity',
-          onTap: saving
-              ? null
-              : () => context.push(AppRoutes.clientHealthData),
+          onTap: saving ? null : () => context.push(AppRoutes.clientHealthData),
         ),
       ],
     );

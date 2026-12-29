@@ -42,6 +42,9 @@ import '../../support/offline_hosted_session.dart';
 import '../../support/support_chat_server.dart';
 import 'dietitian_fakes.dart';
 
+// 23:57 in Nepal, near the boundary that exposed the CI failures.
+final _dashboardNow = DateTime.utc(2026, 12, 9, 18, 12);
+
 void main() {
   group('agenda summary', () {
     Consultation item(String id, DateTime at, [String status = 'scheduled']) =>
@@ -91,12 +94,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final api = DietitianApi(
-        consultations: [
-          consultationJson(
-            'today',
-            DateTime.now().add(const Duration(minutes: 30)),
-          ),
-        ],
+        consultations: [consultationJson('today', _dashboardNow)],
       );
       final router = await _pumpRouter(tester, api, AppRoutes.dietitianHome);
 
@@ -534,12 +532,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final api = DietitianApi(
-        consultations: [
-          consultationJson(
-            'soon',
-            DateTime.now().add(const Duration(minutes: 30)),
-          ),
-        ],
+        consultations: [consultationJson('soon', _dashboardNow)],
       );
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
 
@@ -711,12 +704,7 @@ void main() {
         final router = await _pumpRouter(
           tester,
           DietitianApi(
-            consultations: [
-              consultationJson(
-                'soon',
-                DateTime.now().add(const Duration(minutes: 20)),
-              ),
-            ],
+            consultations: [consultationJson('soon', _dashboardNow)],
           ),
           AppRoutes.dietitianHome,
         );
@@ -751,12 +739,7 @@ void main() {
       addTearDown(tester.view.reset);
       final api = DietitianApi(
         failedAgendaLoads: 1,
-        consultations: [
-          consultationJson(
-            'soon',
-            DateTime.now().add(const Duration(minutes: 30)),
-          ),
-        ],
+        consultations: [consultationJson('soon', _dashboardNow)],
       );
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       final error = byKey('dietitian_home_agenda_error');
@@ -1010,12 +993,7 @@ void main() {
       addTearDown(tester.view.reset);
       final api = DietitianApi(
         summaryGate: Completer<void>(),
-        consultations: [
-          consultationJson(
-            'soon',
-            DateTime.now().add(const Duration(minutes: 30)),
-          ),
-        ],
+        consultations: [consultationJson('soon', _dashboardNow)],
       );
       // The summary spinners keep animating, so the page cannot settle.
       await _pumpRouter(tester, api, AppRoutes.dietitianHome, settle: false);
@@ -1088,12 +1066,7 @@ void main() {
           'plans_to_prepare': 5,
           'plans_returned': 4,
         },
-        consultations: [
-          consultationJson(
-            'soon',
-            DateTime.now().add(const Duration(minutes: 30)),
-          ),
-        ],
+        consultations: [consultationJson('soon', _dashboardNow)],
       );
       await _pumpRouter(tester, api, AppRoutes.dietitianHome);
       Finder inTile(String key, String text) =>
@@ -1344,11 +1317,10 @@ void main() {
       tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final soon = DateTime.now().add(const Duration(minutes: 20));
       final states = <(String, DietitianApi)>[
         (
           'consultations today',
-          DietitianApi(consultations: [consultationJson('a', soon)]),
+          DietitianApi(consultations: [consultationJson('a', _dashboardNow)]),
         ),
         ('no consultations today', DietitianApi()),
         ('agenda failed', DietitianApi(failedAgendaLoads: 1)),
@@ -1386,7 +1358,7 @@ void main() {
               consultations: [
                 consultationJson(
                   'soon',
-                  DateTime.now().add(const Duration(minutes: 20)),
+                  _dashboardNow,
                   client: 'Asha Sharma Thapa Magar Bhandari',
                 ),
               ],
@@ -1475,6 +1447,7 @@ Future<GoRouter> _pumpRouter(
         (ref) => Stream.value(dietitianAccount(role)),
       ),
       authorizationRepositoryProvider.overrideWithValue(api),
+      dietitianDashboardClockProvider.overrideWithValue(() => _dashboardNow),
       if (chat != null) supportChatRepositoryProvider.overrideWithValue(chat),
       if (loadQuickReplies != null)
         supportChatQuickRepliesProvider.overrideWith(
