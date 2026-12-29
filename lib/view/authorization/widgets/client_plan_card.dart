@@ -7,6 +7,7 @@ import '../../nutrition/widgets/diet_plan_nutrition_summary.dart';
 import '../../nutrition/widgets/diet_plan_portions.dart';
 import '../../shared/formats.dart';
 import 'diet_plan_meal_widgets.dart';
+import '../../client/widgets/food_alternatives.dart';
 
 /// Shown above a client's published plans.
 class PlanReadyHero extends StatelessWidget {
@@ -224,6 +225,7 @@ class _Meals extends StatelessWidget {
                 for (final (index, meal) in catalogueMeals.indexed)
                   DietPlanMealView(
                     meal: meal,
+                    foodAction: FoodAlternativesButton.new,
                     nutrition: nutrition.meals[index].total,
                   ),
                 for (final (index, meal) in structuredMeals.indexed)
@@ -235,12 +237,16 @@ class _Meals extends StatelessWidget {
                         title: meal.type.label,
                         total: nutrition.meals[index].total,
                       ),
-                      DietPlanMealDetails(meal: meal),
+                      DietPlanMealDetails(
+                        meal: meal,
+                        foodAction: FoodAlternativesButton.new,
+                      ),
                     ],
                   ),
                 if (scheduledPortions.isNotEmpty)
                   DietPlanPortions(
                     foods: scheduledPortions,
+                    foodAction: FoodAlternativesButton.new,
                     showHeader: false,
                     showDailyNutrition: false,
                   ),
@@ -251,7 +257,10 @@ class _Meals extends StatelessWidget {
           ),
         ],
         if (generalPortions.isNotEmpty)
-          DietPlanPortions(foods: generalPortions),
+          DietPlanPortions(
+            foods: generalPortions,
+            foodAction: FoodAlternativesButton.new,
+          ),
         if (day == null && generalPortions.isEmpty)
           const Text('No meals have been added to this plan.'),
       ],
@@ -269,8 +278,8 @@ class _Tips extends StatelessWidget {
     ),
     (
       Icons.swap_horiz_rounded,
-      'If a food does not suit you, tell your dietitian instead of swapping '
-          'it on your own.',
+      'Use Find alternatives when a food is unavailable. Staff Support can '
+          'ask your dietitian for help.',
     ),
     (
       Icons.update_rounded,

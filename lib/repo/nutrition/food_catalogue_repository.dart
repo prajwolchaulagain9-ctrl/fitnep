@@ -9,10 +9,38 @@ final foodCatalogueRepositoryProvider = Provider<FoodCatalogueRepository>(
   (ref) => FoodCatalogueRepository(ref.watch(authorizationRepositoryProvider)),
 );
 
+typedef FoodAlternatives = ({
+  String group,
+  List<({FoodCatalogueItem item, int grams, String search})> foods,
+});
+
 class FoodCatalogueRepository {
   const FoodCatalogueRepository(this._api);
 
   final AuthorizationRepository _api;
+
+  Future<FoodAlternatives> alternatives(String name, String? portion) async {
+    final data = await _api.request(
+      'food-alternatives',
+      method: 'POST',
+      data: {'name': name, 'portion': ?portion},
+    );
+    final foods = (data['foods'] as List).map((json) {
+      final item = _parseFood(json);
+      final grams = json['suggested_grams'] as int;
+      if (!item.nutrition.isComplete ||
+          grams <= 0 ||
+          item.standardPortionUnit != 'g') {
+        throw const FormatException('Invalid serving.');
+      }
+      final search = [
+        item.name,
+        ...json['aliases'] as List,
+      ].join(' ').toLowerCase();
+      return (item: item, grams: grams, search: search);
+    }).toList();
+    return (group: data['group'] as String, foods: foods);
+  }
 
   Future<FoodCatalogueItem> createCustom(Map<String, dynamic> details) async {
     final data = await _api.request(
