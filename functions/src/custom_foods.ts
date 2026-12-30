@@ -7,7 +7,7 @@ import { isCustomFoodId, normalizeFoodName, planFoodDetails, PlanFoodDetails, Pl
   PlanFoodSelection } from "./food_catalogue";
 import { FoodCatalogueEntry } from "./food_catalogue_seed";
 
-const collection = (db: Firestore, uid: string) => db.collection(`users/${uid}/custom_foods`);
+export const customFoodCollection = (db: Firestore, uid: string) => db.collection(`users/${uid}/custom_foods`);
 
 export async function createCustomFood(db: Firestore, actor: AuthenticatedUser, input: Record<string, unknown>) {
   const details = customFoodDetails(input);
@@ -17,13 +17,13 @@ export async function createCustomFood(db: Firestore, actor: AuthenticatedUser, 
   await db.runTransaction(async transaction => {
     const account = accountFrom(actor.uid, (await transaction.get(db.doc(`users/${actor.uid}`))).data());
     if (actor.role !== "dietitian" || !accountMatchesActor(account, actor)) throw new PermissionDeniedError();
-    transaction.set(collection(db, actor.uid).doc(food.id), food);
+    transaction.set(customFoodCollection(db, actor.uid).doc(food.id), food);
   });
   return food;
 }
 
 export async function listCustomFoods(db: Firestore, uid: string): Promise<FoodCatalogueEntry[]> {
-  return (await collection(db, uid).get()).docs.map(doc => doc.data() as FoodCatalogueEntry);
+  return (await customFoodCollection(db, uid).get()).docs.map(doc => doc.data() as FoodCatalogueEntry);
 }
 
 export async function customFoodsForPlan(db: Firestore, transaction: Transaction, uid: string,
@@ -35,7 +35,7 @@ export async function customFoodsForPlan(db: Firestore, transaction: Transaction
     .filter(item => isCustomFoodId(item.food_id) && (item.refresh_nutrition || !saved.has(item.food_id)))
     .map(item => item.food_id))];
   if (ids.length === 0) return foods;
-  const refs = ids.map(id => collection(db, uid).doc(id));
+  const refs = ids.map(id => customFoodCollection(db, uid).doc(id));
   for (const snapshot of await transaction.getAll(...refs)) {
     const food = snapshot.data() as FoodCatalogueEntry | undefined;
     if (!food) continue;

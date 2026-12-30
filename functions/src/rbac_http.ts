@@ -42,6 +42,7 @@ import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
 import { foodAlternatives } from "./food_alternatives";
+import { listApprovalConfiguration, listApprovalHistory } from "./food_alternative_approvals";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
   updateLibraryMeal } from "./meal_library";
@@ -508,6 +509,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       response.json({ data: { meal } });
     }));
   }
+  router.get("/food-alternative-approvals", wrap(async (request, response) => {
+    response.json({ data: await listApprovalConfiguration(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/history", wrap(async (request, response) => {
+    response.json({ data: await listApprovalHistory(store(), actor(response), request.query) });
+  }));
   // A dietitian's own exchange lists (dietitian-chosen alternatives only).
   router.get("/exchange-lists", wrap(async (request, response) => {
     const data = await listExchangeLists(store().firestore, actor(response), request.query);

@@ -106,6 +106,14 @@ const catalogue = foodCatalogueSeed.map(indexFood);
 
 const foodsById = new Map(foodCatalogueSeed.map(food => [food.id, food]));
 
+export function catalogueContainsFood(id: string): boolean {
+  return foodsById.has(id);
+}
+
+export function isCatalogueFoodId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9-]{1,120}$/.test(value);
+}
+
 export function isCustomFoodId(id: string): boolean {
   return /^custom-[a-f0-9]{64}$/.test(id);
 }
@@ -147,7 +155,7 @@ export function parsePlanFoodSelections(input: unknown): PlanFoodSelection[] {
       throw new AccountInputError("Each food needs a catalogue ID and an amount.");
     }
     const { food_id, amount, amount_text: amountText, slot, refresh_nutrition } = item;
-    if (typeof food_id !== "string" || !/^[a-z0-9-]{1,120}$/.test(food_id)) {
+    if (!isCatalogueFoodId(food_id)) {
       throw new AccountInputError("Choose a food from the catalogue.");
     }
     if ((amount === undefined) === (amountText === undefined)) {

@@ -93,6 +93,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["PATCH", /^\/meal-library\/([^/]+)$/, "manage_meal_library"],
   ["POST", /^\/meal-library\/([^/]+)\/(?:archive|restore)$/, "manage_meal_library"],
   ["GET", /^\/exchange-lists$/, "manage_exchange_lists"],
+  ["GET", /^\/food-alternative-approvals(?:\/history)?$/, "manage_exchange_lists"],
   ["POST", /^\/exchange-lists$/, "manage_exchange_lists"],
   ["PATCH", /^\/exchange-lists\/([^/]+)$/, "manage_exchange_lists"],
   ["POST", /^\/exchange-lists\/([^/]+)\/(?:archive|restore)$/, "manage_exchange_lists"],
