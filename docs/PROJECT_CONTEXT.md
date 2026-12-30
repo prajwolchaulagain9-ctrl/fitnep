@@ -1,6 +1,188 @@
 # FitNEP project context
 
-Last updated: 2026-12-26
+Last updated: 2026-12-30
+
+## US47: activity goals (in progress)
+
+**Validation (2026-12-30):** all US47 work, merged with `development`, passed its automated
+checks, and a debug APK was built. Results: `docs/DEVELOPMENT_LOG.md`.
+
+- Backend: type check and build passed; unit tests 411 of 411; emulator suite 519 passed,
+  0 failed, 2 skipped; roles suite 150 of 150 (including those 2); package emulator suite
+  13 of 13.
+- App: formatting (725 files) and analysis clean; 1,943 of 1,943 tests passed.
+- **Outstanding:** testing on a physical phone, a release build, running the `integration_test`
+  files, and deployment.
+
+Unit 1, the daily step goal, is built and tested with automated tests
+(2026-12-29); phone test and deployment open. Rules: `docs/rbac.md` (Daily step
+goal).
+
+- The client sets and changes their own goal, 500 to 50,000 steps, on Health Data
+  (`/client/health-data`, `StepGoalCard`). There is no default goal. A change
+  applies from today (Nepal time) and earlier days keep their goal.
+- With step data the card shows today's steps, percentage and steps to go.
+  Without it, only the goal and "No step data yet", never 0%. Steps are never
+  typed in.
+- Today's steps come from Health Connect (see "Health Connect integration" below).
+  Labelled mock data is for development only (`HEALTH_DATA_MOCK_ENABLED`, off by
+  default).
+- Owner decisions: daily step totals are stored on the server (this replaces "never
+  uploaded" under Home metrics), clients can keep their activity history private from
+  the care team, admins never see it, it is kept until the client deletes it, and
+  weeks start on Sunday.
+
+Unit 2A, the server side of the daily step history, is built and tested with
+automated tests (2026-12-29). Not deployed. Rules: `docs/rbac.md` (Daily step history).
+
+- One total per client and Nepal day, steps only, stored whatever the client shares.
+  Assigned dietitians and staff read it only while sharing is on. Admins never do.
+- Stored history, sharing consent and the step goal are separate: turning sharing off
+  deletes nothing, and the goal is never shared.
+- The client can permanently delete the whole history. Days before the deletion cannot
+  be uploaded again. The step goal and old undated records stay.
+- The old `activity-data` upload is closed (410). Admins can no longer read its old
+  records either.
+
+Unit 2B, the client app for that history, is built and tested with automated tests
+(2026-12-29). Not deployed and not tested on a phone.
+
+- **2B-A, data (complete):** `StepHistory` model, `StepHistoryRepository` and
+  `stepHistoryProvider`.
+- **2B-B, screen (complete):** Step history (`ClientStepHistoryPage`,
+  `/client/health-data/step-history`, opened from a card on Health Data). It shows one Nepal
+  week, Sunday to Saturday, and moves by week, never past today.
+  - A day without a saved total says "Not recorded" (today: "Nothing recorded yet"). A saved
+    zero says "0 steps". Today shows "so far", and a past total read before its day ended is
+    marked as possibly incomplete.
+  - Loading, a week without saved days, and errors each have their own state. Try again is
+    offered unless the server refused access.
+- **2B-C, privacy (complete):** the page and Privacy preferences explain who sees the
+  history. Sharing on includes earlier days; sharing off deletes nothing. The choice is
+  changed only in Privacy preferences. The records page does not offer admins "Device
+  activity".
+- **2B-D, deletion (complete):** `StepHistoryDeletionPage` needs a tick and a separate button.
+  It keeps the step goal and the old undated records. "Deleted" shows only after the server
+  confirmed it. Without a confirmation it says "Not confirmed", and trying again is safe.
+  - Clients who have not accepted version 3 reach it from the privacy step ("Delete my stored
+    step history"). It uses the deletion-only session (owner decision 2026-12-29; contract in
+    `functions/README.md`) and accepts nothing.
+- **2B-E, regression tests (complete):** on 2026-12-29, 1,743 passed and 14 failed in the full
+  app suite; the 14 also failed without Unit 2B. None failed in the validation of 2026-12-30.
+
+**Health Connect integration** (Android) is built and tested with automated tests
+(2026-12-29). Not deployed, and **never run on a phone or an Android emulator**. No release
+build was made. Results: `docs/DEVELOPMENT_LOG.md`.
+
+It was merged with the Health Connect work on `development` on 2026-12-30, which added
+distance, active calories and the Daily Activity page. The validation above covers the merged
+code, and its debug APK was built from it.
+
+- **What each reading is for:**
+  - Steps: today's steps on Home, Health Data and Daily Activity, the step goal, and the
+    saved daily step history.
+  - Activity minutes (from exercise sessions): Health Data and Daily Activity.
+  - Distance and active calories: the cards on Daily Activity (`ClientActivityPage`,
+    `/client/activity`, opened with "View Daily Activity" on Home while connected). Both also
+    appear in the "Recent activity" list there and on Health Data.
+- **Permissions:** read-only access to steps (`READ_STEPS`), exercise (`READ_EXERCISE`),
+  distance (`READ_DISTANCE`) and active calories (`READ_ACTIVE_CALORIES_BURNED`). Android asks
+  only after the client continues from FitNep's own explanation, and allowing just one works.
+  "Connected" means steps and exercise are allowed; with only some it says "Partially
+  Connected". Distance and calories are optional and do not change that. Health
+  Data links to Health Connect settings, or to the store when the Health Connect app is
+  missing or too old. The privacy link inside Health Connect opens FitNep's Privacy Policy.
+- **Exact permissions (2026-12-30):** `healthPermissionsProvider` holds which of the four the
+  client allows, and nothing while there is no connection. The status is only a summary:
+  - Fully granted (`granted`): steps and exercise are allowed. Distance and active calories may
+    still be missing.
+  - Partially granted (`partiallyGranted`): something is allowed, but not both steps and
+    exercise. FitNep still reads whatever is allowed, and steps are still saved when they are.
+- **Missing permissions:** Home, the Steps Counter and Health Data say whether steps or activity
+  are not allowed; Daily Activity says it for each of the four figures. This is kept apart from
+  "nothing recorded yet today". A figure that is not allowed shows "—", never 0, and allowed
+  readings stay visible.
+- **Review permissions:** offered on Home while partially granted, and on Health Data while any
+  of the four is missing. It opens the permission page directly, without the explanation again:
+  the page lists all four as allowed or not, "Allow missing data" asks Android, and a button
+  opens Health Connect settings. The list follows what the client changed in settings when they
+  return. Android may not show its permission screen after earlier refusals; this differs
+  between versions and was not tested on a phone. So when nothing was added, the page says so
+  and points to settings. A review that fails does not end a working connection.
+- **Phones:** Android 9 and newer; Android 13 and older also need the Health Connect app.
+  Something on the phone must record the data there. FitNep itself needs Android 8 or newer
+  (`minSdk = 26`, raised from Android 7 on `development`). On Android 8 it says that Health
+  Connect is unavailable.
+- **Reading:** daily totals for today and the 29 days before it, each from Nepal midnight to
+  Nepal midnight, whatever the phone's time zone. Health Connect only offers the 30 days
+  before the permission was first given, so an older day could be incomplete and look like a
+  real, lower total. Health Connect does the totalling, so a walk recorded by two apps counts
+  once. A day without data is missing, never 0.
+- **Saving:** whole-day step totals go to the existing daily history
+  (`PUT /clients/:id/activity-days`); there is no second history. All readable days are sent
+  once per Nepal day, and in between only changed ones. A failed save is shown on Health Data
+  and the next reading sends it again.
+- **Never sent:** activity minutes, distance and active calories, which are only shown on the
+  phone, and mock data. The server has no field for them.
+- **Connection:** needs Android's permission and the client's own choice. The choice is kept
+  on the phone per account and survives a restart, so another client who signs in must
+  connect for themself. No step count is kept with it. Other roles never read or send.
+- **Disconnecting** stops reading and saving for that account, also after a restart. Saved
+  history stays until the client deletes it, and Android's permission stays until the client
+  removes it in Health Connect.
+- **Sharing is separate:** daily totals are saved whether or not the client shares them.
+  Sharing only decides whether the assigned dietitian and staff may read them.
+
+Limitations of the integration:
+
+- No background synchronization: steps are read and saved only while the app is in use, after
+  Home or Health Data was opened. After more than 30 days without opening it, the older days
+  are not saved.
+- No iPhone support (HealthKit).
+- Several clients on one phone: the steps belong to the phone, not to a person. If two
+  clients both connect, both accounts save the same phone's steps.
+- After a permanent deletion, a phone that is still connected starts a new history from that
+  day. The deletion page says how to stop it.
+- The server refuses a save when the phone's clock is more than 5 minutes ahead.
+- Distance, active calories and activity minutes have no history on the server. The app shows
+  only what Health Connect still offers, at most the last 30 days.
+
+**Before a Google Play release:** reading Health Connect data must be declared in Play
+Console (what is read and why), with a privacy policy that covers it. Check Google's current
+requirements first. This has not been done. The Privacy Policy text names only the step count.
+Activity minutes, distance and active calories are explained on the permission page, not in
+the policy.
+
+**Release warnings (policy version 3):**
+
+1. **Do not release version 3 before the compatible backend and app are ready.** The policy
+   promises that clients can delete their step history, and only the Unit 2B app has the
+   button.
+2. **Deploy the backend and the Firestore rules together with that app.** Older apps cannot
+   accept version 3 and may be blocked at the privacy step.
+3. **Every existing client must accept again.** Their care team cannot open their shared
+   records until they do. Clients under 18 must also confirm guardian permission again.
+4. **Clients who decline must be able to reach the deletion-only flow** ("Delete my stored
+   step history" on the privacy step).
+5. **Health Connect depends on version 3.** It is the wording that covers storing daily step
+   totals, so do not release the integration to clients under an older policy. A client who
+   has not accepted it cannot save steps. The integration did not change the wording.
+6. **Local demo:** a restart renews acceptance only for the built-in demo client. Other
+   demo clients count as not having accepted the current policy. Emulator and demo builds
+   skip the privacy step, so they cannot fully demonstrate the deletion-only flow.
+
+Remaining limitations:
+
+- The server cannot confirm that a submitted step count comes from Health Connect.
+- The backend lets assigned dietitians and staff read shared daily totals, but the app has no
+  screen for it yet. "Device activity" on the records page shows only the old undated
+  records.
+- Nothing in US47 was tested on a phone. The Firestore trigger suites and
+  `auth-emulator.test.cjs`, not run for the single units, passed in the validation of
+  2026-12-30.
+
+Not built: background sync, iPhone support, the care-team history screen (and
+clearing it when access ends), weekly summaries, workouts, US49 charts.
 
 ## Client engagement and Water Tracker (2026-12-26)
 
@@ -146,7 +328,7 @@ consultation, meal plan, plan-ready notification, chat support).
 | 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D done** (2026-12-08) and committed (`a4895ae`). 5E/5F need separate scope approval |
 
 Backend-dependent features that need separate approval (not in Phases 2–5
-unless approved): chat, steps/sleep tracking (water: approved 2026-12-26), client self-booking of
+unless approved): chat, sleep tracking (water: approved 2026-12-26; steps: see US47), client self-booking of
 consultations, PDF download of plans (owner declined for now), and a client
 "update weight" action.
 
@@ -240,10 +422,14 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   with 2x text in light and dark mode. Staff weight recording: assigned
   staff only, immutable entries, corrections as new entries with a reason
   and a link to the corrected one, who and when recorded, no weight value
-  in audit metadata, latest by measurement date. Sleep and steps are read
-  on the device (Health Connect on Android 9+, HealthKit on iOS), never
-  uploaded or shared; older devices show an unavailable state rather than
-  raising the app's minimum Android version. Never fabricated values.
+  in audit metadata, latest by measurement date. Sleep (not built
+  yet) is read on the device only (Health Connect on Android 9+, HealthKit on
+  iOS), never uploaded or shared. Steps are read from Health Connect (built for
+  Android on 2026-12-29, see US47): daily totals are uploaded to FitNep, and the
+  assigned dietitian and assigned staff can read them only while the client
+  shares device activity, admins never; older devices show an unavailable state rather than
+  raising the app's minimum Android version (it was raised to Android 8 on
+  `development` on 2026-12-29). Never fabricated values.
   The four cards' UI was built on 2026-12-13 ahead of Phase F (see "Client
   UI updates, 2026-12-13"): Sleep and Steps show only a not-connected
   state until Phase F adds device data; staff weight recording and the

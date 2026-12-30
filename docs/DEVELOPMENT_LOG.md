@@ -2,6 +2,260 @@
 
 Newest entries first.
 
+## 2026-12-30 — US47: full validation before commit
+
+Requested by the owner. Checks all of US47 (step goal, step history, Health Connect and partial
+permissions) as merged with `development`. No source code or test was changed. Everything ran on
+an exact copy of the working files, with its own emulator ports; the demo emulator was not used.
+
+| Check | Result |
+| --- | --- |
+| Backend type check and build | Passed |
+| Backend unit tests | 411 of 411 passed |
+| Emulator suite, with the Firestore triggers | 519 passed, 0 failed, 2 skipped |
+| Roles suite, without the triggers | 150 of 150 passed |
+| Package emulator suite | 13 of 13 passed |
+| `dart format` on `lib`, `test` and `integration_test` | 725 files, no changes needed |
+| `flutter analyze` | No issues |
+| Full Flutter suite, in two halves | 1,943 of 1,943 passed |
+| Debug APK | Built |
+
+- The 2 skipped tests are in the roles suite and skip by design while the triggers run. Both
+  passed in the run without them. Some tests are in more than one suite, so the numbers must not
+  be added up.
+- The emulator suite included the Firestore trigger suites and `auth-emulator.test.cjs`, which
+  the earlier US47 entries list as not run.
+- The older failures named in the earlier US47 entries no longer occur.
+
+**Still open:** testing on a physical phone, a release build, and running the `integration_test`
+files (they were only formatted and analysed). Real permission screens and real step data are
+therefore unproven. Not deployed.
+
+## 2026-12-30 — US47: partial Health Connect permissions
+
+Requested by the owner. Changes only the app's Dart code: no change to the backend, the
+Android code, or the privacy and upload rules.
+
+Root causes:
+
+- The app kept only "partially granted", not which data was allowed. The screens guessed, and
+  Home still offered "Connect" to a client who was already connected.
+- Pressing "Request Permission" twice could lose the permission just given.
+- An error during a later request ended a working connection.
+- A disconnection in the running app also stopped readings for the next client on the phone.
+- After Android's answer the client landed on the explanation page again.
+- "Try again" on Health Data did not check a failed connection again.
+- The Steps Counter could briefly show old steps after the steps permission was removed.
+
+Fixes and affected areas:
+
+- **State** (`health_connect_service.dart`, `client_health_data.dart`,
+  `health_data_sync_controller.dart`): `healthPermissionsProvider` holds exactly what is
+  allowed, and a change of it reads the days again. One request at a time, a failed request
+  keeps a working connection, and disconnecting is remembered per account.
+- **Home, Steps Counter, Health Data and Daily Activity:** name what is not allowed and keep
+  the allowed readings. Home and Health Data check a failed connection again.
+- **Permission pages:** "Review permissions" lists all four permissions, asks for the missing
+  ones and links to Health Connect settings. The explanation page closes after the answer.
+- **Shared wording and actions:** `lib/view/client/widgets/health_permissions.dart`.
+
+| Check | Result |
+| --- | --- |
+| Full Flutter suite, in two halves | 1,943 of 1,943 passed (32 new) |
+| `flutter analyze` | No issues |
+| `dart format` on `lib` and `test` | Clean |
+
+The backend tests and the Android build were not run again for this change, because neither
+changed. Both ran later that day; see the validation entry above.
+
+**Still open: testing on a physical phone.** Android's real permission screen (also after
+refusals), the settings button on different Android versions, and removing and restoring
+permissions with real readings have not been checked.
+
+## 2026-12-29 — US47: Health Connect integration
+
+Requested by the owner after `development` was merged into `barsha` (`c28b136`). State and
+limitations: `docs/PROJECT_CONTEXT.md` (US47). The merge had brought only formatting changes
+to the Health Connect code; the Android side was still a placeholder. No change to the
+backend, Firestore rules, package name, Firebase configuration, signing or version.
+
+- **Android:** read-only permissions for steps and exercise, daily totals from Health
+  Connect's own aggregation, links to its settings and to the store, and its privacy link to
+  FitNep's Privacy Policy. New libraries: `androidx.health.connect:connect-client` 1.1.0 and
+  `kotlinx-coroutines-android` 1.10.2. The lowest Android version stays 7.
+- **Connection:** kept per account on the phone, so disconnecting survives a restart and
+  another client must connect for themself.
+- **Reading:** Nepal days, today and the 29 before it. Missing steps are no longer shown as 0.
+- **Saving:** whole-day step totals to the existing `PUT /clients/:id/activity-days`,
+  whatever the client shares. No activity minutes and no mock data.
+- **Screens:** clearer wording on Health Data, the permission pages, Step history and the
+  deletion page; a settings link, "Get Health Connect" and a message when saving failed.
+
+Automated tests, on separate emulators where needed:
+
+| Check | Result |
+| --- | --- |
+| Backend unit tests | 406 of 406 passed |
+| Emulator: step history | 24 of 24 passed |
+| Emulator: security, sessions, step goal, meal adherence, engagement | 69 of 69 passed |
+| Emulator: roles and permissions | 150 of 150 passed |
+| Sign-in, privacy and hosted API | 28 of 28 passed |
+| App upload code against the real backend code | 5 passes in a row, temporary script |
+| Full app suite, **before the final fix** | 1,757 passed, 11 failed, 1 file did not compile |
+| Step goal and Health Connect tests, **after the final fix** | 51 of 51 passed |
+
+- The file that did not compile was `step_goal_test.dart`: today's steps can now be missing.
+  It was corrected, and one condition in `step_upload.dart` was simplified without changing
+  what it does. **The full app suite was not repeated after that.**
+- 8 of the 11 failures are known Home and Progress layout tests. The other 3 also fail on the
+  committed merge without US47: two design rules broken by `food_alternatives.dart`, and
+  "older structured meals without a clock time" in `client_records_page_test.dart`.
+- The upload script's first complete attempt was refused at sign-in (401), most likely
+  because a leftover test run used the same ports.
+- Dart analysis and formatting: clean. `flutter pub get` did not change the lock file.
+- A debug APK was built.
+- **Not verified:** nothing was run on a physical phone or an Android emulator, so real
+  permission screens and real step data are unproven.
+- **Not run:** a release build, `flutter clean`, `flutter run`, the Firestore trigger suites,
+  `auth-emulator.test.cjs`, and the emulator suites of other features (such as staff shifts,
+  meal library and plan templates).
+- Not deployed.
+
+## 2026-12-29 — US47 Unit 2B: step history, privacy and deletion in the app
+
+Owner-approved. State, release warnings and limitations: `docs/PROJECT_CONTEXT.md` (US47).
+App only: no backend or Firestore rule change, and the Unit 1 step goal is unchanged.
+
+- **2B-A:** step-history model, repository and provider on `GET` and `DELETE
+  /clients/:id/activity-days`.
+- **2B-B:** Step history page, one Nepal week at a time, opened from a new card on Health
+  Data. Missing days say "Not recorded"; a saved zero says "0 steps".
+- **2B-C:** the page and Privacy preferences explain activity sharing. The records page no
+  longer offers admins "Device activity". Policy version and wording unchanged.
+- **2B-D:** permanent deletion with a tick and a separate button. Clients who have not
+  accepted version 3 can delete from the privacy step through the deletion-only session, with
+  its own HTTP client; no normal session is started, stored or needed. An old sign-in or
+  ended session asks them to sign in again.
+- **2B-E:** regression tests, below.
+
+Not included: a care-team history screen. Health Connect reading and uploads followed the same
+day (entry above).
+
+Tests:
+
+- Full app suite: 1,743 passed, 14 failed. The same 14 Home, Progress and health overview
+  tests failed on a copy of the code from before Unit 2B, so they are pre-existing.
+- App integration tests against the real backend code passed on separate local emulators:
+  normal and restricted deletion, repeated deletion and an outdated policy. They were run
+  once with a temporary script that is not in the repository.
+- Dart analysis and formatting of the changed app code: clean.
+- **Not run:** the backend suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and tests on a phone.
+- Not deployed.
+
+## 2026-12-29 — US47: deletion-only session (backend)
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history); contract for the app:
+`functions/README.md`.
+
+- `POST /sessions/step-history-deletion` lets a signed-in client who has not accepted the
+  current policy delete their own step history, and nothing else. It lasts 5 minutes, one per
+  sign-in, and is never renewed. It needs a sign-in from the last 15 minutes.
+- It has its own header and collection, so the normal session check cannot accept it. Normal
+  sessions and policy enforcement are unchanged. One new deny rule in `firestore.rules`.
+- No app screen in this entry; Unit 2B, above, added it.
+
+Tests:
+
+- Eight new emulator tests; all 24 in that file pass, including deletion and simultaneous
+  uploads.
+- Regression: backend unit list 405 passed; session, security, step goal, water and meal
+  adherence emulator suites 69 passed; RBAC emulator suite 150 passed; auth, privacy and API
+  suites 110 passed (some overlap with the unit list). TypeScript type check clean.
+- Not run: the other emulator suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and the app tests (no app file changed). Not deployed.
+
+## 2026-12-29 — US47: delete step history without the new policy
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history).
+
+- The hosted session check no longer asks for the current privacy policy on
+  `DELETE /clients/:id/activity-days`, and only there (`platform_sessions.ts`,
+  `http_app.ts`). Every other check stays; `GET` and `PUT` still need the policy.
+- Limit at that point: it worked only while a hosted session was open. The entry above
+  removes it.
+
+Tests:
+
+- Four new hosted emulator tests; all 16 in that file pass, including deletion and
+  simultaneous uploads.
+- Regression: backend unit list 405 passed; session, security, step goal, water and meal
+  adherence emulator suites 69 passed; RBAC emulator suite 150 passed; auth, privacy and API
+  suites 110 passed (some overlap with the unit list). TypeScript type check clean.
+- Not run: the other emulator suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and the app tests (no app file changed).
+
+## 2026-12-29 — US47 Unit 2A: daily step history (backend)
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history); remaining limitations:
+`docs/PROJECT_CONTEXT.md` (US47).
+
+- `GET`, `PUT` and `DELETE /clients/:id/activity-days` (`functions/src/activity_days.ts`):
+  one total per Nepal day in `client_activity_days/{clientId}/days/{YYYY-MM-DD}`, stored
+  whatever the client shares, read by the assigned dietitian and staff only while it is
+  shared, never by admins.
+- Repeats, older readings, corrections and several installations never inflate a day.
+  Collisions give a retry-safe 503.
+- Permanent deletion raises a `generation` in the parent document, so it applies to all
+  readers at once and old uploads cannot restore deleted days.
+- The old `activity-data` upload answers 410. Its records stay readable, but no longer by
+  admins.
+- Privacy policy version 3 in the backend and the app (wording and version only).
+- Unit 1 code is unchanged. One line of its emulator test now expects 410 instead of 403
+  from the old upload.
+
+**Release warnings (policy version 3):**
+
+Kept up to date in `docs/PROJECT_CONTEXT.md` (US47). Version 3 needs the Unit 2B app.
+
+Tests:
+
+- Backend unit list: 405 passed. TypeScript type check clean.
+- Main emulator suites, on separate ports: 397 passed, 12 of them new.
+- Auth, privacy and API suites with emulators: 110 passed; some are also in the unit list.
+- App tests related to the policy: 267 passed. Dart analysis and formatting of the changed
+  app code clean.
+- **Not run:** the Firestore trigger suites and `auth-emulator.test.cjs`, which need the
+  Functions emulator, and the full app suite. The 14 known Home failures and hangs were not
+  rechecked. This is not a project-wide verification.
+- These emulator tests ran without hosted sessions; the entry above adds them.
+- Not deployed and not tested on a phone.
+
+## 2026-12-29 — US47 Unit 1: daily step goal
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step goal); state and known
+limitation: `docs/PROJECT_CONTEXT.md` (US47).
+
+- Backend: `GET` and `PUT /clients/:id/step-goal` (`functions/src/step_goals.ts`),
+  client only, with a revision check, one history entry per changed Nepal day and an
+  audit event without the number. Firestore rules deny direct access.
+- App: `StepGoalCard` on Health Data. Without step data there is no percentage.
+- Also changed on that page: "today" is the Nepal date; plain error messages; an empty
+  state instead of "Could not load" when the phone is not connected; the value and its
+  source badge wrap at 320 px.
+- Not part of this unit: real Health Connect reading, built later the same day.
+
+Tests:
+
+- Backend: 393 passed (387 plus 6 session tests). Emulator suites on separate ports:
+  step goals and water 24 passed, security and RBAC 176 passed. The other emulator
+  suites were not run.
+- Flutter: 21 new tests passed; analysis clean. Full suite: 1,698 passed, 14 did not
+  pass. The same 14 also fail on the unchanged commit `f6f7825`: 12 fail and 2 hang, all
+  on the client Home, whose Health Data card overflows at 320 px with 2x text.
+- The format check fails for seven older files that this work did not touch.
+- Not tested on a phone.
+
 ## 2026-12-26 — Dietitian profiles
 
 Owner-approved upgrade of the existing "Our dietitians" page. App only: no

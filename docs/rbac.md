@@ -62,8 +62,8 @@ controls menus/actions, and `permissionForRoute` supplies reusable route guards.
 | Dietitian | Dietitian home, own profile/notifications, assigned client details, consented private records, create/edit plans for assigned active clients |
 | Admin/CEO | Admin home, user/role/status/care-team management, existing client management, packages/payment approvals/history and audit logs |
 
-Staff cannot access private health/photo/activity records under FitNEP's existing
-privacy policy. Admin status does not grant a bypass to clients' private records.
+Staff cannot access private health/photo records under FitNEP's existing
+privacy policy. Shared activity is an exception (see Daily step history). Admin status does not grant a bypass to clients' private records.
 These are deliberate business restrictions; granting private record access to
 Staff would require a separate consent/assignment policy change.
 
@@ -470,6 +470,206 @@ ready, then the backend, then the app. Not deployed as of 2026-12-25.
   `achievement.reversed` hold identifiers only, never amounts. Reads write
   `health.read`.
 - Deploy the backend and rules before the app. No new Firestore index is needed.
+
+## Daily step goal
+
+| Route | Permission | Who |
+|---|---|---|
+| `GET /clients/:id/step-goal` | `view_own_client_records` | the client |
+| `PUT /clients/:id/step-goal` | `collect_own_records` | the client |
+
+- Only the client reads or changes their goal. Other clients, staff, dietitians and
+  admins get 403, also while `share_activity_data` is on. Turning that choice off
+  never stops the client from managing the goal.
+- A change needs an active account, the current privacy acceptance and the current
+  `revision` (409 `goal-changed`). Sending the saved goal again changes nothing.
+  Goals are whole numbers from 500 to 50,000; without one `goal_steps` is null.
+- The server decides the date (Nepal). A goal applies from today.
+  `client_step_goals/{clientId}` holds the current goal and `history/{date}` the last
+  goal set on each day it changed. The goal of any day is the newest history entry
+  with `effective_from` on or before it; earlier entries are never rewritten.
+- Firestore rules deny every direct read and write of `client_step_goals`.
+- Audit: `step_goal.updated` holds identifiers and the revision, never the number.
+  Reads write `health.read`.
+- Deploy the backend and rules before the app. No new Firestore index is needed.
+
+## Daily step history
+
+US47 Unit 2A (backend) and Unit 2B (client app), both complete and not deployed. The server
+decides every rule below. Code: `functions/src/activity_days.ts`.
+
+Validated with automated tests on 2026-12-30, together with the step goal and the merged Health
+Connect code:
+
+- Backend type check and build passed. Unit tests: 411 of 411. Emulator suite: 519 passed,
+  0 failed, 2 skipped. Roles suite: 150 of 150, including those 2. Package emulator suite:
+  13 of 13.
+- Flutter formatting (725 files) and analysis are clean, 1,943 of 1,943 tests passed, and a
+  debug APK was built.
+- Outstanding: testing on a physical phone, a release build and running the `integration_test`
+  files. Details: `docs/DEVELOPMENT_LOG.md`.
+
+| Route | Permission | Who |
+|---|---|---|
+| `GET /clients/:id/activity-days?from=&to=` | `view_client_records` | the client; the assigned dietitian and staff while activity is shared |
+| `PUT /clients/:id/activity-days` | `collect_own_records` | the client |
+| `DELETE /clients/:id/activity-days` | `collect_own_records` | the client |
+
+Three separate things:
+
+- **Stored history:** the client's own daily totals, kept until the client deletes them.
+- **Sharing consent** (`share_activity_data`): only decides whether the care team can
+  read that history. It never starts, stops or deletes storage.
+- **Step goal** (Daily step goal): private to the client, never part of this history,
+  never shared and not removed when the history is deleted.
+
+Access:
+
+- The client uploads and reads their own history with sharing on or off. Uploading needs
+  an active account and the current privacy acceptance.
+- The assigned dietitian and assigned staff can read while sharing is on, the assignment
+  is current and the client has accepted the current policy. With sharing off they get
+  403 `activity-sharing-required`. They can never upload or delete.
+- Admins are always refused, even on the care team, for this history and for the old
+  `activity-data` records (`careTeamOnlyHealthCategories`). Other clients and unassigned
+  staff or dietitians are refused too.
+- **Withdrawal** applies to the next read and deletes nothing. Data already on a
+  viewer's screen cannot be recalled. Turning sharing on shows earlier days too.
+- **Reassignment** ends the former care team's access at the next read and opens it to the
+  new team while sharing is on.
+- **Inactive accounts:** an inactive client cannot read, upload or delete, and the care
+  team cannot read that client's history. An inactive staff member is refused. The
+  history is kept.
+- **Direct Firestore access** to `client_activity_days` is denied to every role.
+  Responses use `Cache-Control: no-store`.
+
+Storage:
+
+- `client_activity_days/{clientId}/days/{YYYY-MM-DD}` holds one total per Nepal day:
+  `client_id`, `date`, `steps`, `observed_at`, `source`, `readings` (the newest reading of
+  each app installation), `revision`, `generation` and `updated_at`. The API never returns
+  the readings, source, revision, generation or times.
+- The parent `client_activity_days/{clientId}` exists only after a deletion and holds
+  `client_id`, `generation` and `deleted_at`, never steps. Without it the generation is 0.
+  A day counts only when its `generation` equals the parent's.
+- No new Firestore index is needed.
+
+Upload (`PUT`):
+
+- The body has `installation_id` (8 to 64 letters, digits, `_` or `-`, starting with a
+  letter or digit) and 1 to 31 `days` of `date`, `steps` (0 to 200,000) and `observed_at`
+  (ISO time with its offset). Dates run from 30 days ago to today in Nepal. A reading
+  cannot be older than the start of its Nepal day or more than 5 minutes ahead of the
+  server. Unknown fields and repeated dates are refused. One invalid day refuses the
+  whole request (400).
+- `steps` is the day's whole total, never an amount to add, so a repeat cannot raise it.
+- Each day answers with a `status`: `saved`; `unchanged` (the same reading again);
+  `ignored_older` (that installation already sent a newer one); `ignored_deleted`;
+  `ignored_limit` (a sixth installation on one day).
+- An installation's newer reading replaces its older one, also when it is lower (a
+  correction). Two totals read at the same moment: the higher one stays.
+- Several installations: the day's total is the highest one, never the sum.
+- Uploads run in transactions. When too many collide, the answer is 503 `activity-busy`:
+  nothing was saved and sending the same request again is safe.
+
+Read (`GET`):
+
+- At most 90 days, none after today. Every date is listed. `steps` is null when nothing
+  was saved and 0 only for a recorded zero.
+- `in_progress` marks today. `complete` means the total was read after the day ended;
+  `false` on a past day can be a real but unfinished total.
+
+Permanent deletion (`DELETE`):
+
+- Removes the client's whole daily history and returns `deleted` and `deleted_days`. The
+  first commit raises the parent's `generation`, which hides every earlier day from all
+  readers at once. The documents are then removed in pages of up to 300. If that is
+  interrupted (including a 503), sending `DELETE` again removes the rest. Repeating it is
+  safe.
+- Old uploads cannot bring the history back: days before the deletion's Nepal date stay
+  closed for good, and the day of the deletion starts again only from a reading made after
+  it.
+- It keeps the step goal, the old undated `activity-data` records and the audit entries,
+  which hold no dates or step counts.
+- **It does not need the current privacy policy** (owner decision 2026-12-29). The hosted
+  server checks acceptance on every other client request; `http_app.ts` skips only that
+  check, and only for this route and method. Sign-in, an open hosted session, the login
+  lock, an active account, the client role and ownership are still required. Hosted `GET`
+  and `PUT` still need the current policy.
+- A normal hosted session cannot be started or extended without the current policy and ends
+  after its idle time (15 minutes by default). A client who has not accepted can delete
+  while an earlier session is still open, or with a deletion-only session (below).
+
+Deletion-only session (hosted server, owner decision 2026-12-29):
+
+- `POST /sessions/step-history-deletion` (empty body, no query) gives a signed-in client who
+  has **not** accepted the current policy a session for one request:
+  `DELETE /clients/:id/activity-days` on their own ID.
+- Needed to start it: a valid sign-in made in the last 15 minutes, a verified e-mail, no
+  pending password change, no login lock, an active account and the client role. Staff,
+  dietitians and admins get 403. So does a client who accepted the current policy: they use
+  their normal session.
+- It lasts 5 minutes, at most one per sign-in. Asking again returns the same session with the
+  same end time. After it ends, only a new sign-in can start another. Nothing extends it or
+  turns it into a normal session. It can be used again while open, so a lost answer is safe
+  to repeat.
+- It travels in its own header, `X-FitNEP-Deletion-Session`, and lives in its own collection,
+  `platform_deletion_sessions`, closed to direct Firestore access. The server reads that
+  header only for this route and method. Everywhere else, and in the normal session header,
+  it is worthless.
+- Sign-in, lock, account, role and expiry are checked again on the delete itself, and the
+  route still checks ownership. Signing out of the normal session closes it too.
+- Starting one writes the audit event `session.started` with status `deletion_only`, without
+  the session ID.
+
+In the app (Unit 2B); hiding something there never replaces the checks above:
+
+- The client reads their history on `/client/health-data/step-history`, inside
+  `RouteAccessGate` with `view_own_client_records`. Sharing is changed only in Privacy
+  preferences.
+- The client deletes it from that page with the normal session, or from the privacy step with
+  the deletion-only session when they have not accepted the current policy. Both need a tick
+  and a separate button, only ever name the signed-in client, and report success only after
+  the server's confirmation.
+- Only the signed-in, active client reads the phone's Health Connect data and sends it
+  through `PUT`, always for their own ID. Staff, dietitians and admins never do, whatever is
+  stored on the phone.
+- It needs Android's permission and the client's own choice to connect, which is kept per
+  account on that phone. Another client who signs in there has to connect too. If both do,
+  both accounts save the same phone's steps.
+- Disconnecting stops reading and sending. It is not a deletion and not a sharing choice:
+  saved history and `share_activity_data` stay as they are. Turning sharing off does not stop
+  saving either.
+- Health Connect readings and where they go:
+
+  | Reading | Shown in the app | Sent to FitNep |
+  |---|---|---|
+  | Steps | the client | yes, as whole-day Nepal totals (`PUT`) |
+  | Activity minutes, distance, active calories | the client | no, they stay on the phone |
+
+  `PUT` refuses unknown fields, so it cannot store the last three. With no copy on the server,
+  the care team cannot read them, whatever the client shares.
+- Daily Activity is `/client/activity`, inside `RouteAccessGate` with
+  `view_own_client_records`, which only the client role has. It shows the signed-in client's
+  own phone readings and calls no route of its own.
+- Admins are not offered "Device activity" on the records page.
+- Assigned dietitians and staff may read shared totals through `GET`, but the app has no
+  screen for it yet. "Device activity" shows them only the old undated records.
+
+Old upload:
+
+- `POST /clients/:id/records/activity-data` is closed for the client: 410
+  `activity-upload-closed`. Everyone else gets 403. Old records have no activity date:
+  they stay readable there under the same sharing rule and are never converted or added
+  to daily totals.
+
+Also:
+
+- The numbers are what the client's app reports. The server cannot confirm that they come
+  from Health Connect. The app sends only what it read there, and never mock data.
+- Audit: `activity_days.updated` (only when something was saved) and
+  `activity_days.deleted` hold identifiers only. Reads write `health.read`.
+- Release warnings for policy version 3: `docs/PROJECT_CONTEXT.md` (US47).
 
 ## Staff shift schedule (US56)
 
