@@ -87,12 +87,18 @@ describe("contact-detail detection", () => {
     ["C6", "Mobile - 0 980 000 0000"],
   ];
 
-  for (const [label, text] of accepted) {
-    it(`accepts ${label}: ${text}`, () => assert.equal(containsContactDetails(text), false));
-  }
-  for (const [label, text] of rejected) {
-    it(`rejects ${label}`, () => assert.equal(containsContactDetails(text), true));
-  }
+  // Every example is checked; a failure lists all the examples that went wrong.
+  const wrong = (examples: [string, string][], expected: boolean) =>
+    examples.filter(([, text]) => containsContactDetails(text) !== expected).map(([label, text]) => `${label}: ${text}`);
+
+  it("accepts quantities, times and instructions", () => {
+    assert.equal(accepted.length, 34);
+    assert.deepEqual(wrong(accepted, false), []);
+  });
+  it("rejects e-mail addresses and phone numbers in every format", () => {
+    assert.equal(rejected.length, 25);
+    assert.deepEqual(wrong(rejected, true), []);
+  });
 
   it("checks meal names, notes and text quantities without echoing the detected value", () => {
     const fields: [Record<string, unknown>, string][] = [

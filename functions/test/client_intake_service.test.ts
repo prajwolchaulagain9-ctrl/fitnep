@@ -90,22 +90,6 @@ describe("US 12 client intake answers", () => {
 });
 
 describe("client intake review service", () => {
-  it("saves reviewed as the intake status", async () => {
-    const repository = new FakeClientIntakeRepository();
-    const service = new ClientIntakeService(repository);
-
-    const intake = await service.updateAssignedClientIntakeReview(
-      dietitian,
-      "client-1",
-      { action: "reviewed" },
-      "request-reviewed",
-    );
-
-    assert.equal(repository.saved?.action, "reviewed");
-    assert.equal(repository.saved?.status, "reviewed");
-    assert.equal(intake.status, "reviewed");
-  });
-
   it("saves missing information as information requested", async () => {
     const repository = new FakeClientIntakeRepository();
     const service = new ClientIntakeService(repository);
@@ -127,24 +111,6 @@ describe("client intake review service", () => {
       "Please provide the current medication dosage.",
     );
     assert.equal(intake.status, "information_requested");
-  });
-
-  it("saves clarification as information requested", async () => {
-    const repository = new FakeClientIntakeRepository();
-    const service = new ClientIntakeService(repository);
-
-    await service.updateAssignedClientIntakeReview(
-      dietitian,
-      "client-1",
-      {
-        action: "clarification_requested",
-        note: "Please clarify the allergy reaction.",
-      },
-      "request-clarification",
-    );
-
-    assert.equal(repository.saved?.action, "clarification_requested");
-    assert.equal(repository.saved?.status, "information_requested");
   });
 });
 

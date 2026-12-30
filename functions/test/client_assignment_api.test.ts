@@ -29,51 +29,31 @@ const dietitian: AuthenticatedUser = { uid: "dietitian-1", role: "dietitian" };
 const otherDietitian: AuthenticatedUser = { uid: "dietitian-2", role: "dietitian" };
 
 describe("client assignment", () => {
-  it("allows an active-package client to be assigned", async () => {
-    const fixture = createFixture("active");
-
-    const eligibility = await request(fixture.app)
-      .get("/admin/client-assignments/client-1/eligibility")
-      .set(bearer("admin"))
-      .expect(200);
-    assert.equal(eligibility.body.data.eligibility.can_assign, true);
-    assert.equal(eligibility.body.data.eligibility.package_status, "active");
-
-    const response = await request(fixture.app)
-      .put("/admin/client-assignments/client-1")
-      .set(bearer("admin"))
-      .send({ dietitian_id: "dietitian-1" })
-      .expect(200);
-
-    assert.equal(response.body.data.assignment.client_id, "client-1");
-    assert.equal(response.body.data.assignment.dietitian_id, "dietitian-1");
-    assert.equal(fixture.assignments.records.length, 1);
-  });
-
-  for (const status of [
-    "pending", "scheduled", "expired", "inactive", "none", "unavailable",
-  ] as const) {
-    it(`allows assignment when the package is ${status}`, async () => {
+  it("allows assignment whatever the package status is", async () => {
+    for (const status of [
+      "active", "pending", "scheduled", "expired", "inactive", "none", "unavailable",
+    ] as const) {
       const fixture = createFixture(status);
 
       const eligibility = await request(fixture.app)
         .get("/admin/client-assignments/client-1/eligibility")
-        .set(bearer("admin"))
-        .expect(200);
-      assert.equal(eligibility.body.data.eligibility.can_assign, true);
+        .set(bearer("admin"));
+      assert.equal(eligibility.status, 200, status);
+      assert.equal(eligibility.body.data.eligibility.can_assign, true, status);
       assert.equal(eligibility.body.data.eligibility.package_status, status);
-      assert.equal(eligibility.body.data.eligibility.message, null);
+      assert.equal(eligibility.body.data.eligibility.message, null, status);
 
       const response = await request(fixture.app)
         .put("/admin/client-assignments/client-1")
         .set(bearer("admin"))
-        .send({ dietitian_id: "dietitian-1" })
-        .expect(200);
-      assert.equal(response.body.data.assignment.dietitian_id, "dietitian-1");
-      assert.equal(fixture.assignments.records.length, 1);
-      assert.equal(fixture.assignments.audits.length, 1);
-    });
-  }
+        .send({ dietitian_id: "dietitian-1" });
+      assert.equal(response.status, 200, status);
+      assert.equal(response.body.data.assignment.client_id, "client-1", status);
+      assert.equal(response.body.data.assignment.dietitian_id, "dietitian-1", status);
+      assert.equal(fixture.assignments.records.length, 1, status);
+      assert.equal(fixture.assignments.audits.length, 1, status);
+    }
+  });
 
   it("requires an active dietitian regardless of the package status", async () => {
     const fixture = createFixture("active");
