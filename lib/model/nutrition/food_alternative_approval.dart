@@ -8,15 +8,125 @@ enum FoodAlternativeApprovalKind {
 
   const FoodAlternativeApprovalKind(this.apiName);
   final String apiName;
+
+  bool get supportsAudience =>
+      this == foodApproval || this == exchangeListApproval;
 }
 
 enum FoodAlternativeApprovalStatus { active, revoked }
 
 enum ApprovalExchangeListStatus { active, archived, unavailable }
 
+enum FoodAlternativeAudienceMode {
+  allClients('all_clients'),
+  allExceptSelected('all_except_selected'),
+  selectedOnly('selected_only');
+
+  const FoodAlternativeAudienceMode(this.apiName);
+  final String apiName;
+}
+
+class FoodAlternativeAudience {
+  const FoodAlternativeAudience._(
+    this.mode,
+    this.clientIds,
+    this._selectionCount,
+    this._obsoleteCount,
+  );
+
+  static const maxClients = 100;
+  static const allClients = FoodAlternativeAudience._(
+    FoodAlternativeAudienceMode.allClients,
+    [],
+    null,
+    null,
+  );
+
+  factory FoodAlternativeAudience({
+    required FoodAlternativeAudienceMode mode,
+    Iterable<String> clientIds = const [],
+  }) => FoodAlternativeAudience._read({
+    'audience_mode': mode.apiName,
+    'audience_client_ids': clientIds.toList(),
+  }, FoodAlternativeApprovalKind.foodApproval)!;
+
+  final FoodAlternativeAudienceMode mode;
+  final List<String> clientIds;
+  final int? _selectionCount;
+  final int? _obsoleteCount;
+
+  int get selectionCount => _selectionCount ?? clientIds.length;
+  int get obsoleteCount => _obsoleteCount ?? 0;
+
+  static FoodAlternativeAudience? _read(
+    Map<String, dynamic> json,
+    FoodAlternativeApprovalKind kind,
+  ) {
+    final hasCounts =
+        json.containsKey('audience_selection_count') ||
+        json.containsKey('audience_obsolete_count');
+    if (!hasCounts &&
+        !json.containsKey('audience_mode') &&
+        !json.containsKey('audience_client_ids')) {
+      return null;
+    }
+    final mode = FoodAlternativeAudienceMode.values.firstWhere(
+      (mode) => mode.apiName == json['audience_mode'],
+      orElse: () => throw const FormatException('Invalid approval audience.'),
+    );
+    final ids = json['audience_client_ids'];
+    if (!kind.supportsAudience || ids is! List || ids.length > maxClients) {
+      throw const FormatException('Invalid approval audience.');
+    }
+    final selected = ids.map((id) => _identifier(id, _id)).toSet().toList()
+      ..sort();
+    final count = hasCounts
+        ? json['audience_selection_count']
+        : selected.length;
+    final obsolete = hasCounts ? json['audience_obsolete_count'] : 0;
+    if (count is! int ||
+        obsolete is! int ||
+        obsolete < 0 ||
+        count != selected.length + obsolete ||
+        count > maxClients ||
+        (mode == FoodAlternativeAudienceMode.allClients
+            ? count != 0
+            : count == 0)) {
+      throw const FormatException('Invalid approval audience selection.');
+    }
+    return FoodAlternativeAudience._(
+      mode,
+      List.unmodifiable(selected),
+      hasCounts ? count : null,
+      hasCounts ? obsolete : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'audience_mode': mode.apiName,
+    'audience_client_ids': clientIds,
+    'audience_selection_count': ?_selectionCount,
+    'audience_obsolete_count': ?_obsoleteCount,
+  };
+
+  Map<String, dynamic> toRequestJson() {
+    if (obsoleteCount != 0) {
+      throw const FormatException(
+        'Choose the current client selection before saving.',
+      );
+    }
+    return {'audience_mode': mode.apiName, 'audience_client_ids': clientIds};
+  }
+}
+
 enum FoodAlternativeApprovalAction {
   foodApprovalAdded(FoodAlternativeApprovalKind.foodApproval, true),
   foodApprovalRemoved(FoodAlternativeApprovalKind.foodApproval, false),
+  foodApprovalUpdated(
+    FoodAlternativeApprovalKind.foodApproval,
+    false,
+    updated: true,
+  ),
   exchangeListApprovalAdded(
     FoodAlternativeApprovalKind.exchangeListApproval,
     true,
@@ -24,6 +134,11 @@ enum FoodAlternativeApprovalAction {
   exchangeListApprovalRemoved(
     FoodAlternativeApprovalKind.exchangeListApproval,
     false,
+  ),
+  exchangeListApprovalUpdated(
+    FoodAlternativeApprovalKind.exchangeListApproval,
+    false,
+    updated: true,
   ),
   foodPairExclusionAdded(FoodAlternativeApprovalKind.foodPairExclusion, true),
   foodPairExclusionRemoved(
@@ -33,11 +148,21 @@ enum FoodAlternativeApprovalAction {
   clientExclusionAdded(FoodAlternativeApprovalKind.clientExclusion, true),
   clientExclusionRemoved(FoodAlternativeApprovalKind.clientExclusion, false);
 
-  const FoodAlternativeApprovalAction(this.kind, this.added);
+  const FoodAlternativeApprovalAction(
+    this.kind,
+    this.added, {
+    this.updated = false,
+  });
   final FoodAlternativeApprovalKind kind;
   final bool added;
+  final bool updated;
 
-  String get apiName => '${kind.apiName}_${added ? 'added' : 'removed'}';
+  String get apiName =>
+      '${kind.apiName}_${updated
+          ? 'updated'
+          : added
+          ? 'added'
+          : 'removed'}';
 }
 
 class FoodAlternativeRelationship {
@@ -113,6 +238,7 @@ class FoodAlternativeApproval {
     required this.updatedBy,
     this.referencesAvailable,
     this.exchangeListStatus,
+    this.audience,
   });
 
   final String id;
@@ -128,6 +254,13 @@ class FoodAlternativeApproval {
   /// Reference availability from a management read, independent of stored status.
   final bool? referencesAvailable;
   final ApprovalExchangeListStatus? exchangeListStatus;
+  final FoodAlternativeAudience? audience;
+
+  FoodAlternativeAudienceMode? get audienceMode =>
+      audience?.mode ??
+      (relationship.kind.supportsAudience
+          ? FoodAlternativeAudienceMode.allClients
+          : null);
 
   factory FoodAlternativeApproval.fromJson(Map<String, dynamic> json) {
     final dietitianId = _identifier(json['dietitian_id'], _id);
@@ -144,9 +277,10 @@ class FoodAlternativeApproval {
         updatedAt.isBefore(createdAt)) {
       throw const FormatException('Invalid approval attribution.');
     }
+    final relationship = FoodAlternativeRelationship.fromJson(json);
     return FoodAlternativeApproval._(
       id: _identifier(json['id'], _approvalId),
-      relationship: FoodAlternativeRelationship.fromJson(json),
+      relationship: relationship,
       dietitianId: dietitianId,
       status: _status(json['status']),
       revision: _revision(json['revision']),
@@ -155,6 +289,7 @@ class FoodAlternativeApproval {
       createdBy: createdBy,
       updatedBy: updatedBy,
       referencesAvailable: referencesAvailable as bool?,
+      audience: FoodAlternativeAudience._read(json, relationship.kind),
       exchangeListStatus: switch (json['exchange_list_status']) {
         null => null,
         'active' => ApprovalExchangeListStatus.active,
@@ -179,6 +314,7 @@ class FoodAlternativeApproval {
     'updated_by': updatedBy,
     'references_available': ?referencesAvailable,
     'exchange_list_status': ?exchangeListStatus?.name,
+    ...?audience?.toJson(),
   };
 }
 
@@ -189,6 +325,7 @@ class FoodAlternativeApprovalSnapshot {
     required this.foodLabels,
     this.exchangeListName,
     this.exchangeListRevision,
+    this.audience,
   });
 
   final FoodAlternativeApprovalStatus status;
@@ -196,6 +333,7 @@ class FoodAlternativeApprovalSnapshot {
   final Map<String, String> foodLabels;
   final String? exchangeListName;
   final int? exchangeListRevision;
+  final FoodAlternativeAudience? audience;
 
   factory FoodAlternativeApprovalSnapshot._fromJson(
     Object? value,
@@ -228,6 +366,7 @@ class FoodAlternativeApprovalSnapshot {
       status: _status(value['status']),
       revision: _revision(value['revision']),
       foodLabels: Map.unmodifiable(labels),
+      audience: FoodAlternativeAudience._read(value, relationship.kind),
       exchangeListName: hasList
           ? _label(value['exchange_list_name'], ExchangeList.maxNameLength)
           : null,
@@ -243,6 +382,7 @@ class FoodAlternativeApprovalSnapshot {
     'food_labels': foodLabels,
     'exchange_list_name': ?exchangeListName,
     'exchange_list_revision': ?exchangeListRevision,
+    ...?audience?.toJson(),
   };
 }
 
@@ -291,12 +431,17 @@ class FoodAlternativeApprovalHistoryEntry {
     );
     final actorId = _identifier(json['actor_id'], _id);
     final dietitianId = _identifier(json['dietitian_id'], _id);
+    final active = after.status == FoodAlternativeApprovalStatus.active;
+    final validChange = action.updated
+        ? before?.status == FoodAlternativeApprovalStatus.active &&
+              active &&
+              after.audience != null
+        : action.added == active &&
+              before?.status != after.status &&
+              (before != null || active);
     if (actorId != dietitianId ||
         action.kind != relationship.kind ||
-        action.added !=
-            (after.status == FoodAlternativeApprovalStatus.active) ||
-        before?.status == after.status ||
-        (before == null && !action.added) ||
+        !validChange ||
         after.revision != (before?.revision ?? 0) + 1) {
       throw const FormatException('Invalid approval history transition.');
     }
@@ -335,6 +480,67 @@ class FoodAlternativeApprovalHistoryEntry {
     'after': after.toJson(),
     'reason': reason,
   };
+}
+
+enum FoodAlternativeDecisionReason {
+  assignmentUnavailable('assignment_unavailable'),
+  foodUnavailable('food_unavailable'),
+  clientExclusion('client_exclusion'),
+  foodPairExclusion('food_pair_exclusion'),
+  audienceRestricted('audience_restricted'),
+  noApproval('no_approval');
+
+  const FoodAlternativeDecisionReason(this.apiName);
+  final String apiName;
+}
+
+class FoodAlternativeClientDecision {
+  const FoodAlternativeClientDecision._({
+    required this.alternativeFoodId,
+    required this.approved,
+    this.reason,
+    this.individualApprovalId,
+    this.exchangeListIds = const [],
+  });
+
+  final String alternativeFoodId;
+  final bool approved;
+  final FoodAlternativeDecisionReason? reason;
+  final String? individualApprovalId;
+  final List<String> exchangeListIds;
+
+  factory FoodAlternativeClientDecision.fromJson(Map<String, dynamic> json) {
+    final id = _identifier(json['alternative_food_id'], _foodId);
+    if (json['approved'] == false) {
+      return FoodAlternativeClientDecision._(
+        alternativeFoodId: id,
+        approved: false,
+        reason: FoodAlternativeDecisionReason.values.firstWhere(
+          (reason) => reason.apiName == json['reason'],
+          orElse: () =>
+              throw const FormatException('Invalid approval decision reason.'),
+        ),
+      );
+    }
+    final listIds = json['exchange_list_ids'];
+    if (json['approved'] != true || listIds is! List) {
+      throw const FormatException('Invalid approval decision.');
+    }
+    final individual = json['individual_approval_id'];
+    if (individual == null && listIds.isEmpty) {
+      throw const FormatException('Missing approval source.');
+    }
+    return FoodAlternativeClientDecision._(
+      alternativeFoodId: id,
+      approved: true,
+      individualApprovalId: individual == null
+          ? null
+          : _identifier(individual, _approvalId),
+      exchangeListIds: List.unmodifiable(
+        listIds.map((id) => _identifier(id, _id)),
+      ),
+    );
+  }
 }
 
 final _foodId = RegExp(r'^[a-z0-9-]{1,120}$');

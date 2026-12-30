@@ -69,11 +69,16 @@ class FoodAlternativeApprovalRepository {
   );
 
   /// Use revision zero for the first approval and the saved revision to reactivate.
+  /// Omit [audience] to preserve the saved audience.
+  /// Use [reselectedClientIds] for clients explicitly picked in a selected-only
+  /// edit after refreshing assignments. Carry-over selections need no acknowledgment.
   Future<FoodAlternativeApproval> approveFoodAlternative({
     required String originalFoodId,
     required String alternativeFoodId,
     int revision = 0,
     String? reason,
+    FoodAlternativeAudience? audience,
+    List<String> reselectedClientIds = const [],
   }) => _activate(
     FoodAlternativeApprovalKind.foodApproval,
     {
@@ -82,6 +87,8 @@ class FoodAlternativeApprovalRepository {
     },
     revision,
     reason,
+    audience: audience,
+    reselectedClientIds: reselectedClientIds,
   );
 
   Future<FoodAlternativeApproval> revokeFoodApproval(
@@ -89,15 +96,20 @@ class FoodAlternativeApprovalRepository {
     String? reason,
   }) => _revoke(approval, FoodAlternativeApprovalKind.foodApproval, reason);
 
+  /// Uses the same audience and reselection rules as [approveFoodAlternative].
   Future<FoodAlternativeApproval> approveExchangeList({
     required String exchangeListId,
     int revision = 0,
     String? reason,
+    FoodAlternativeAudience? audience,
+    List<String> reselectedClientIds = const [],
   }) => _activate(
     FoodAlternativeApprovalKind.exchangeListApproval,
     {'exchange_list_id': exchangeListId},
     revision,
     reason,
+    audience: audience,
+    reselectedClientIds: reselectedClientIds,
   );
 
   Future<FoodAlternativeApproval> revokeExchangeListApproval(
@@ -158,12 +170,16 @@ class FoodAlternativeApprovalRepository {
     FoodAlternativeApprovalKind kind,
     Map<String, dynamic> references,
     int revision,
-    String? reason,
-  ) => _changeStatus(
+    String? reason, {
+    FoodAlternativeAudience? audience,
+    List<String> reselectedClientIds = const [],
+  }) => _changeStatus(
     {'kind': kind.apiName, ...references},
     FoodAlternativeApprovalStatus.active,
     revision,
     reason,
+    audience: audience,
+    reselectedClientIds: reselectedClientIds,
   );
 
   Future<FoodAlternativeApproval> _revoke(
@@ -188,8 +204,15 @@ class FoodAlternativeApprovalRepository {
     Map<String, dynamic> relationship,
     FoodAlternativeApprovalStatus status,
     int revision,
-    String? reason,
-  ) async {
+    String? reason, {
+    FoodAlternativeAudience? audience,
+    List<String> reselectedClientIds = const [],
+  }) async {
+    if (audience != null && audience.obsoleteCount != 0) {
+      throw const AuthorizationFailure(
+        'Choose the current client selection before saving.',
+      );
+    }
     try {
       final data = await _api.request(
         AppConstants.foodAlternativeApprovalsEndpoint,
@@ -199,6 +222,9 @@ class FoodAlternativeApprovalRepository {
           'status': status.name,
           'revision': revision,
           'reason': ?reason,
+          ...?audience?.toRequestJson(),
+          if (reselectedClientIds.isNotEmpty)
+            'reselect_client_ids': reselectedClientIds,
         },
       );
       final approval = data['approval'];
@@ -209,6 +235,40 @@ class FoodAlternativeApprovalRepository {
     } on FormatException {
       throw const AuthorizationFailure(
         'Could not confirm the approval change.',
+      );
+    }
+  }
+
+  /// Checks US 55 approval for an assigned client using the backend resolver.
+  Future<List<FoodAlternativeClientDecision>> clientEligibility({
+    required String clientId,
+    required String originalFoodId,
+    required List<String> alternativeFoodIds,
+  }) async {
+    try {
+      final data = await _api.request(
+        '${AppConstants.foodAlternativeApprovalsEndpoint}/eligibility',
+        query: {
+          'client_id': clientId,
+          'original_food_id': originalFoodId,
+          'alternative_food_id': alternativeFoodIds,
+        },
+      );
+      final rows = data['decisions'];
+      if (rows is! List) {
+        throw const FormatException('Invalid approval decisions.');
+      }
+      return List.unmodifiable(
+        rows.map((row) {
+          if (row is! Map<String, dynamic>) {
+            throw const FormatException('Invalid approval decision.');
+          }
+          return FoodAlternativeClientDecision.fromJson(row);
+        }),
+      );
+    } on FormatException {
+      throw const AuthorizationFailure(
+        'Could not read client approval eligibility.',
       );
     }
   }

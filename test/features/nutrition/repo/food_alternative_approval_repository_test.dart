@@ -51,6 +51,247 @@ Map<String, dynamic> auditJson() => {
 };
 
 void main() {
+  test('round-trips all audience modes and normalizes immutable IDs', () {
+    for (final mode in FoodAlternativeAudienceMode.values) {
+      final ids = mode == FoodAlternativeAudienceMode.allClients
+          ? <String>[]
+          : ['client-b', 'client-a', 'client-b'];
+      final audience = FoodAlternativeAudience(mode: mode, clientIds: ids);
+      final row = FoodAlternativeApproval.fromJson({
+        ...approvalJson(pair),
+        ...audience.toRequestJson(),
+      });
+      expect(row.audienceMode, mode);
+      expect(
+        row.audience!.clientIds,
+        ids.isEmpty ? [] : ['client-a', 'client-b'],
+      );
+      expect(row.audience!.selectionCount, ids.isEmpty ? 0 : 2);
+      expect(
+        () => row.audience!.clientIds.add('client-c'),
+        throwsUnsupportedError,
+      );
+      expect(row.audience!.toRequestJson(), audience.toRequestJson());
+    }
+    final legacy = FoodAlternativeApproval.fromJson(approvalJson(pair));
+    expect(legacy.audienceMode, FoodAlternativeAudienceMode.allClients);
+    expect(legacy.toJson(), approvalJson(pair));
+    for (final badAudience in [
+      {'audience_mode': 'selected_only'},
+      {
+        'audience_client_ids': ['client-a'],
+      },
+      {'audience_mode': 'selected_only', 'audience_client_ids': []},
+      {
+        'audience_mode': 'all_clients',
+        'audience_client_ids': ['client-a'],
+      },
+      {
+        'audience_mode': 'all_except_selected',
+        'audience_client_ids': ['client/a'],
+      },
+      {'audience_mode': 'invalid', 'audience_client_ids': []},
+    ]) {
+      expect(
+        () => FoodAlternativeApproval.fromJson({
+          ...approvalJson(pair),
+          ...badAudience,
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('decodes obsolete selection counts and audience update history', () {
+    final json = {
+      ...approvalJson(pair),
+      'audience_mode': 'selected_only',
+      'audience_client_ids': <String>[],
+      'audience_selection_count': 2,
+      'audience_obsolete_count': 2,
+      'references_available': true,
+    };
+    final approval = FoodAlternativeApproval.fromJson(json);
+    expect(approval.audience!.obsoleteCount, 2);
+    expect(approval.audience!.selectionCount, 2);
+    expect(approval.referencesAvailable, isTrue);
+    expect(approval.toJson(), json);
+    expect(approval.audience!.toRequestJson, throwsFormatException);
+    expect(
+      () => FoodAlternativeApproval.fromJson({
+        ...json,
+        'audience_obsolete_count': 0,
+      }),
+      throwsFormatException,
+    );
+
+    final audit = auditJson();
+    final after = audit['after'] as Map<String, dynamic>;
+    final updated = FoodAlternativeApprovalHistoryEntry.fromJson({
+      ...audit,
+      'action': 'food_approval_updated',
+      'after': {
+        ...after,
+        'status': 'active',
+        'audience_mode': 'selected_only',
+        'audience_client_ids': ['client-a'],
+      },
+    });
+    expect(updated.action, FoodAlternativeApprovalAction.foodApprovalUpdated);
+    expect(updated.before!.audience, isNull);
+    expect(updated.after.audience!.clientIds, ['client-a']);
+    expect(
+      FoodAlternativeApprovalHistoryEntry.fromJson(audit).after.audience,
+      isNull,
+    );
+  });
+
+  test(
+    'decodes history with fully and partly obsolete selected-only snapshots',
+    () async {
+      final audit = auditJson();
+      final json = {
+        ...audit,
+        'action': 'food_approval_updated',
+        'before': {
+          ...audit['before'] as Map<String, dynamic>,
+          'audience_mode': 'selected_only',
+          'audience_client_ids': <String>[],
+          'audience_selection_count': 1,
+          'audience_obsolete_count': 1,
+        },
+        'after': {
+          ...audit['after'] as Map<String, dynamic>,
+          'status': 'active',
+          'audience_mode': 'selected_only',
+          'audience_client_ids': ['client-b'],
+          'audience_selection_count': 2,
+          'audience_obsolete_count': 1,
+        },
+      };
+      final api = _ApprovalApi({
+        'entries': [json],
+        'next_cursor': null,
+      });
+      final page = await FoodAlternativeApprovalRepository(api).history();
+      final entry = page.entries.single;
+      final before = entry.before!.audience!;
+      final after = entry.after.audience!;
+      expect(before.mode, FoodAlternativeAudienceMode.selectedOnly);
+      expect(before.clientIds, isEmpty);
+      expect(before.selectionCount, 1);
+      expect(before.obsoleteCount, 1);
+      expect(after.clientIds, ['client-b']);
+      expect(after.selectionCount, 2);
+      expect(after.obsoleteCount, 1);
+      expect(entry.toJson(), json);
+      expect(
+        () => FoodAlternativeApprovalHistoryEntry.fromJson({
+          ...json,
+          'after': {
+            ...json['after'] as Map<String, dynamic>,
+            'audience_selection_count': 1,
+          },
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'sends explicit audience edits and omits audience on a legacy call',
+    () async {
+      final api = _ApprovalApi({'approval': approvalJson(pair)});
+      final repository = FoodAlternativeApprovalRepository(api);
+      final selected = FoodAlternativeAudience(
+        mode: FoodAlternativeAudienceMode.selectedOnly,
+        clientIds: ['client-b', 'client-a'],
+      );
+      await repository.approveFoodAlternative(
+        originalFoodId: rice,
+        alternativeFoodId: brownRice,
+        revision: 2,
+        audience: selected,
+        reselectedClientIds: ['client-a'],
+      );
+      expect(api.method, 'PUT');
+      expect(api.data, {
+        ...pair,
+        'status': 'active',
+        'revision': 2,
+        ...selected.toRequestJson(),
+        'reselect_client_ids': ['client-a'],
+      });
+      await repository.approveExchangeList(
+        exchangeListId: 'list-1',
+        revision: 4,
+        audience: FoodAlternativeAudience.allClients,
+      );
+      expect(api.data, {
+        'kind': 'exchange_list_approval',
+        'exchange_list_id': 'list-1',
+        'status': 'active',
+        'revision': 4,
+        'audience_mode': 'all_clients',
+        'audience_client_ids': [],
+      });
+      await repository.approveExchangeList(
+        exchangeListId: 'list-1',
+        revision: 5,
+      );
+      expect(api.data, {
+        'kind': 'exchange_list_approval',
+        'exchange_list_id': 'list-1',
+        'status': 'active',
+        'revision': 5,
+      });
+      api.response = {'entries': [], 'next_cursor': null};
+      await repository.history(
+        action: FoodAlternativeApprovalAction.exchangeListApprovalUpdated,
+      );
+      expect(api.query, {'action': 'exchange_list_approval_updated'});
+    },
+  );
+
+  test(
+    'decodes client-context approval sources and audience decisions',
+    () async {
+      final api = _ApprovalApi({
+        'decisions': [
+          {
+            'alternative_food_id': brownRice,
+            'approved': false,
+            'reason': 'audience_restricted',
+          },
+          {
+            'alternative_food_id': 'quinoa-cooked',
+            'approved': true,
+            'individual_approval_id': approvalId,
+            'exchange_list_ids': ['list-1'],
+          },
+        ],
+      });
+      final repository = FoodAlternativeApprovalRepository(api);
+      final result = await repository.clientEligibility(
+        clientId: 'client-a',
+        originalFoodId: rice,
+        alternativeFoodIds: [brownRice, 'quinoa-cooked'],
+      );
+      expect(api.path, 'food-alternative-approvals/eligibility');
+      expect(api.query, {
+        'client_id': 'client-a',
+        'original_food_id': rice,
+        'alternative_food_id': [brownRice, 'quinoa-cooked'],
+      });
+      expect(
+        result.first.reason,
+        FoodAlternativeDecisionReason.audienceRestricted,
+      );
+      expect(result.last.individualApprovalId, approvalId);
+      expect(result.last.exchangeListIds, ['list-1']);
+    },
+  );
+
   test(
     'decodes management availability separately from the saved status',
     () async {

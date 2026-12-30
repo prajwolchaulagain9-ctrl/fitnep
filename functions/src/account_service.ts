@@ -68,13 +68,25 @@ export function accountMatchesActor(account: Account, actor: AuthenticatedUser):
     account.role_revision === (actor.roleRevision ?? 0);
 }
 
+function assignmentTeamForClient(data: Record<string, unknown> | undefined, clientId: string) {
+  if (data?.client_id !== undefined && data.client_id !== clientId) return null;
+  return currentAssignedTeam(data);
+}
+
+function currentAssignmentAccounts(data: Record<string, unknown>, client: Account, dietitianRoleRevision: number,
+  includeInactiveClient = false) {
+  return client.role === "client" && (includeInactiveClient || client.account_status === "active") &&
+    (data.client_role_revision ?? 0) === client.role_revision &&
+    (data.dietitian_role_revision ?? 0) === dietitianRoleRevision;
+}
+
 /** Reuse current account revisions across private records, directories and counts. */
 export async function getCurrentAssignment(firestore: Firestore, clientId: string, transaction?: Transaction,
   { includeInactiveClient = false } = {}) {
   const read = (reference: FirebaseFirestore.DocumentReference) => transaction ? transaction.get(reference) : reference.get();
   const data = (await read(firestore.collection("client_assignments").doc(identifier(clientId)))).data();
-  const team = currentAssignedTeam(data);
-  if (!team || (data!.client_id !== undefined && data!.client_id !== clientId)) return null;
+  const team = assignmentTeamForClient(data, clientId);
+  if (!team || !data) return null;
   try {
     const [client, dietitian] = await Promise.all([
       read(firestore.collection("users").doc(clientId)),
@@ -82,16 +94,51 @@ export async function getCurrentAssignment(firestore: Firestore, clientId: strin
     ]);
     const clientAccount = accountFrom(clientId, client.data());
     const dietitianAccount = accountFrom(team.dietitianId, dietitian.data());
-    if (clientAccount.role !== "client" || (!includeInactiveClient && clientAccount.account_status !== "active") ||
-        dietitianAccount.role !== "dietitian" || dietitianAccount.account_status !== "active" ||
-        (data!.client_role_revision ?? 0) !== clientAccount.role_revision ||
-        (data!.dietitian_role_revision ?? 0) !== dietitianAccount.role_revision) return null;
-    return { data: data!, team, client: clientAccount, dietitian: dietitianAccount,
+    if (dietitianAccount.role !== "dietitian" || dietitianAccount.account_status !== "active" ||
+        !currentAssignmentAccounts(data, clientAccount, dietitianAccount.role_revision, includeInactiveClient)) return null;
+    return { data, team, client: clientAccount, dietitian: dietitianAccount,
       lastActivityAt: client.get("last_activity_at") };
   } catch (error) {
     if (error instanceof PermissionDeniedError || error instanceof AccountInputError) return null;
     throw error;
   }
+}
+
+/** Batch-check client ownership after verifying the dietitian in the same transaction. */
+export async function getOwnedClientAssignments(db: Firestore, actor: AuthenticatedUser, tx: Transaction,
+  clientIds: readonly string[]) {
+  if (actor.role !== "dietitian") throw new PermissionDeniedError();
+  const owned = new Map<string, Record<string, unknown>>();
+  const ids = [...new Set(clientIds)];
+  const batchSize = 500;
+  const accountFields = ["role", "role_revision", "account_status", "created_at", "updated_at"];
+  const assignmentRefs = db.collection("client_assignments");
+  const accountRefs = db.collection("users");
+  for (let offset = 0; offset < ids.length; offset += batchSize) {
+    const refs = ids.slice(offset, offset + batchSize).map(id => assignmentRefs.doc(identifier(id)));
+    const assignments = await tx.getAll(...refs, {
+      fieldMask: ["client_id", "dietitian_id", "active", "team_member_ids", "staff_ids",
+        "client_role_revision", "dietitian_role_revision", "version", "assigned_at"],
+    });
+    const matching = new Map<string, Record<string, unknown>>();
+    for (const doc of assignments) {
+      const data = doc.data();
+      if (data && assignmentTeamForClient(data, doc.id)?.dietitianId === actor.uid &&
+          (data.dietitian_role_revision ?? 0) === (actor.roleRevision ?? 0)) matching.set(doc.id, data);
+    }
+    if (!matching.size) continue;
+    const clientRefs = [...matching.keys()].map(id => accountRefs.doc(id));
+    const clients = await tx.getAll(...clientRefs, { fieldMask: accountFields });
+    for (const doc of clients) {
+      const data = matching.get(doc.id)!;
+      try {
+        if (currentAssignmentAccounts(data, accountFrom(doc.id, doc.data()), actor.roleRevision ?? 0)) owned.set(doc.id, data);
+      } catch (error) {
+        if (!(error instanceof PermissionDeniedError)) throw error;
+      }
+    }
+  }
+  return owned;
 }
 
 export function assignmentIncludesActor(actor: AuthenticatedUser,

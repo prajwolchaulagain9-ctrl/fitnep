@@ -44,6 +44,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const client = "approval-client-a";
   const anotherClient = "approval-client-b";
   const peerClient = "approval-client-c";
+  const newClient = "approval-client-new";
   const endpoint = "/food-alternative-approvals";
   const historyEndpoint = endpoint + "/history";
   const get = (path: string, uid = owner.uid as string, query: Record<string, string> = {}) =>
@@ -51,6 +52,13 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const change = (relationship: ApprovalRelationship, revision: number, status: "active" | "revoked" = "active",
     reason?: string | null, uid = owner.uid as string) => request(api).put(endpoint)
     .set("Authorization", "Bearer " + tokens[uid]).send({ ...relationship, revision, status, reason });
+  const setAudience = (relationship: ApprovalRelationship, revision: number, mode: string, ids: string[],
+    reselected?: string[]) =>
+    request(api).put(endpoint).set("Authorization", "Bearer " + tokens[owner.uid])
+      .send({ ...relationship, revision, status: "active", audience_mode: mode, audience_client_ids: ids,
+        reselect_client_ids: reselected });
+  const assign = (id: string, dietitian: string | null) => request(api).put("/admin/clients/" + id + "/assignment")
+    .set("Authorization", "Bearer " + tokens["approval-admin"]).send({ dietitian_id: dietitian, staff_ids: [] }).expect(200);
   const decision = async (source: string, alternative: string, forClient = client) =>
     (await db.runTransaction(tx => resolveFoodAlternativeApprovals(db, tx, forClient, source, [alternative]),
       { readOnly: true })).get(alternative);
@@ -79,7 +87,8 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.ok(resetAuth.ok);
     await resetFirestoreEmulator(firestoreHost!, projectId);
     const users: Record<string, UserRole> = {
-      [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client", [peerClient]: "client",
+      [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client",
+      [peerClient]: "client", [newClient]: "client",
       "approval-staff": "staff", "approval-admin": "admin", "approval-unverified": "dietitian",
     };
     await Promise.all(Object.entries(users).map(async ([uid, role]) => {
@@ -95,11 +104,9 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       assert.ok(result.ok);
       tokens[uid] = (await result.json() as { idToken: string }).idToken;
     }));
-    await Promise.all([
-      db.doc(`client_assignments/${client}`).set({ client_id: client, dietitian_id: owner.uid, active: true }),
-      db.doc(`client_assignments/${anotherClient}`).set({ client_id: anotherClient, dietitian_id: other, active: true }),
-      db.doc(`client_assignments/${peerClient}`).set({ client_id: peerClient, dietitian_id: owner.uid, active: true }),
-    ]);
+    await Promise.all([[client, owner.uid], [anotherClient, other], [peerClient, owner.uid]].map(([id, dietitian]) =>
+      db.doc(`client_assignments/${id}`).set({ client_id: id, dietitian_id: dietitian, active: true,
+        version: 1, assigned_at: time.toDate().toISOString() })));
   });
   after(async () => { if (app) await deleteApp(app); });
 
@@ -698,6 +705,390 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await history.get()).size, 1);
     await change(approval, 1, "revoked").expect(200);
     assert.equal((await history.get()).size, 2);
+  });
+
+
+  it("applies all three audiences to foods and lists for current and newly assigned clients", async () => {
+    const original = "blueberries-raw";
+    const listSource = "zucchini-boiled-with-skin";
+    const modes = [
+      { mode: "all_clients", ids: [], food: "strawberries-raw", member: "pumpkin-boiled", expected: [true, true, true] },
+      { mode: "all_except_selected", ids: [peerClient], food: "green-kiwi-raw", member: "cabbage-raw", expected: [true, false, true] },
+      { mode: "selected_only", ids: [peerClient], food: "watermelon-raw", member: "carrot-raw", expected: [false, true, false] },
+    ];
+    for (const { mode, ids, food, member } of modes) {
+      const direct = { kind: "food_approval", original_food_id: original, alternative_food_id: food } as const;
+      const list = await createList("audience-mode-" + mode, [listSource, member]);
+      const group = { kind: "exchange_list_approval", exchange_list_id: list } as const;
+      for (const relation of [direct, group]) {
+        const result = (await setAudience(relation, 0, mode, ids).expect(200)).body.data.approval;
+        assert.equal(result.id, approvalRecordId(relation));
+        assert.equal(result.revision, 1);
+        assert.equal(result.audience_mode, mode);
+        assert.deepEqual(result.audience_client_ids, ids);
+        assert.equal(result.audience_selection_count, ids.length);
+        assert.equal(result.audience_obsolete_count, 0);
+        assert.equal(result.audience_assignment_keys, undefined);
+      }
+      assert.deepEqual(await decision(original, food, newClient), { approved: false, reason: "assignment_unavailable" });
+    }
+    await assign(newClient, owner.uid);
+    try {
+      for (const { food, member, expected } of modes) {
+        for (const [index, id] of [client, peerClient, newClient].entries()) {
+          assert.equal((await decision(original, food, id))?.approved, expected[index]);
+          assert.equal((await decision(listSource, member, id))?.approved, expected[index]);
+          assert.equal((await decision(member, listSource, id))?.approved, expected[index]);
+          assert.deepEqual(await decision(food, original, id), { approved: false, reason: "no_approval" });
+        }
+      }
+      const results = await get(endpoint + "/eligibility", owner.uid, {
+        client_id: peerClient, original_food_id: original,
+      }).query("alternative_food_id=strawberries-raw&alternative_food_id=green-kiwi-raw").expect(200);
+      assert.deepEqual(results.body.data.decisions, [
+        { alternative_food_id: "strawberries-raw", approved: true, individual_approval_id: approvalRecordId({
+          kind: "food_approval", original_food_id: original, alternative_food_id: "strawberries-raw",
+        }), exchange_list_ids: [] },
+        { alternative_food_id: "green-kiwi-raw", approved: false, reason: "audience_restricted" },
+      ]);
+    } finally {
+      await assign(newClient, null);
+    }
+  });
+
+  it("intersects overlapping audiences and gives independent exclusions priority", async () => {
+    const original = "chicken-breast-roasted", alternative = "turkey-breast-roasted";
+    const direct = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
+    const firstList = await createList("audience-overlap-a", [original, alternative]);
+    const secondList = await createList("audience-overlap-b", [original, alternative]);
+    const first = { kind: "exchange_list_approval", exchange_list_id: firstList } as const;
+    const second = { kind: "exchange_list_approval", exchange_list_id: secondList } as const;
+    const denied = { approved: false, reason: "audience_restricted" };
+    await assign(newClient, owner.uid);
+    try {
+      await setAudience(direct, 0, "selected_only", [client]).expect(200);
+      await change(first, 0).expect(200);
+      assert.deepEqual(await decision(original, alternative, peerClient), denied);
+      assert.deepEqual(await decision(original, alternative, client), {
+        approved: true, individualApprovalId: approvalRecordId(direct), exchangeListIds: [firstList],
+      });
+
+      await setAudience(direct, 1, "all_clients", []).expect(200);
+      await setAudience(first, 1, "all_except_selected", [client]).expect(200);
+      assert.deepEqual(await decision(original, alternative, client), denied);
+      assert.equal((await decision(original, alternative, peerClient))?.approved, true);
+
+      await setAudience(first, 2, "selected_only", [client, peerClient]).expect(200);
+      await setAudience(second, 0, "selected_only", [peerClient, newClient]).expect(200);
+      assert.deepEqual(await decision(original, alternative, client), denied);
+      assert.deepEqual(await decision(original, alternative, newClient), denied);
+      assert.deepEqual(await decision(original, alternative, peerClient), {
+        approved: true, individualApprovalId: approvalRecordId(direct), exchangeListIds: [firstList, secondList].sort(),
+      });
+      await setAudience(second, 1, "selected_only", [newClient]).expect(200);
+      for (const id of [client, peerClient, newClient]) assert.deepEqual(await decision(original, alternative, id), denied);
+      await change(second, 2, "revoked").expect(200);
+      assert.equal((await decision(original, alternative, client))?.approved, true);
+      await change(second, 3).expect(200);
+      assert.deepEqual(await decision(original, alternative, client), denied);
+      await request(api).post("/exchange-lists/" + secondList + "/archive")
+        .set("Authorization", "Bearer " + tokens[owner.uid]).send({ revision: 1 }).expect(200);
+      assert.equal((await decision(original, alternative, client))?.approved, true);
+
+      const individualBlock = { ...direct, kind: "food_pair_exclusion" } as const;
+      const clientBlock = { kind: "client_exclusion", client_id: client, alternative_food_id: alternative } as const;
+      await change(individualBlock, 0).expect(200);
+      assert.deepEqual(await decision(original, alternative, peerClient), { approved: false, reason: "food_pair_exclusion" });
+      await change(clientBlock, 0).expect(200);
+      assert.deepEqual(await decision(original, alternative, client), { approved: false, reason: "client_exclusion" });
+      await change(individualBlock, 1, "revoked").expect(200);
+      await setAudience(first, 3, "all_clients", []).expect(200);
+      assert.deepEqual(await decision(original, alternative, client), { approved: false, reason: "client_exclusion" });
+      await setAudience(first, 4, "selected_only", [peerClient]).expect(200);
+      await change(clientBlock, 1, "revoked").expect(200);
+      assert.deepEqual(await decision(original, alternative, client), denied);
+      const updates = (await get(historyEndpoint, owner.uid, {
+        exchange_list_id: firstList, action: "exchange_list_approval_updated",
+      }).expect(200)).body.data.entries;
+      assert.deepEqual(updates.map((entry: DocumentData) => entry.after.revision), [5, 4, 3, 2]);
+      assert.deepEqual(updates[0].after.audience_client_ids, [peerClient]);
+    } finally {
+      await assign(newClient, null);
+    }
+  });
+
+  it("validates audience inputs and protects audience management reads", async () => {
+    const relation = { kind: "food_approval", original_food_id: "avocado-raw", alternative_food_id: "carrot-raw" } as const;
+    const input = { ...relation, status: "active", revision: 0 };
+    const put = (fields: Record<string, unknown>, uid = owner.uid as string) => request(api).put(endpoint)
+      .set("Authorization", "Bearer " + tokens[uid]).send({ ...input, ...fields });
+    for (const bad of [
+      { audience_mode: "unknown", audience_client_ids: [] },
+      { audience_mode: "selected_only" },
+      { audience_client_ids: [client] },
+      { audience_mode: "selected_only", audience_client_ids: [] },
+      { audience_mode: "all_except_selected", audience_client_ids: [] },
+      { audience_mode: "all_clients", audience_client_ids: [client] },
+      { audience_mode: "selected_only", audience_client_ids: "client" },
+      { audience_mode: "selected_only", audience_client_ids: [null] },
+      { audience_mode: "selected_only", audience_client_ids: ["bad/path"] },
+      { audience_mode: "selected_only", audience_client_ids: Array(101).fill(client) },
+      { audience_mode: "all_clients", audience_client_ids: [], audience_assignment_keys: {} },
+      { reselect_client_ids: [client] },
+      { audience_mode: "all_except_selected", audience_client_ids: [client], reselect_client_ids: [client] },
+      { audience_mode: "selected_only", audience_client_ids: [client], reselect_client_ids: [peerClient] },
+      { audience_mode: "all_clients", audience_client_ids: [], dietitian_id: other },
+      { kind: "food_pair_exclusion", audience_mode: "all_clients", audience_client_ids: [] },
+      { kind: "client_exclusion", client_id: client, original_food_id: undefined,
+        audience_mode: "all_clients", audience_client_ids: [] },
+    ]) await put(bad).expect(400);
+    for (const id of [anotherClient, newClient, owner.uid, "no-client"]) {
+      const denied = await put({ audience_mode: "selected_only", audience_client_ids: [id] }).expect(403);
+      assert.ok(!JSON.stringify(denied.body).includes('"'+id+'"'));
+    }
+    const account = db.doc("users/" + peerClient);
+    await account.update({ account_status: "inactive" });
+    try {
+      await put({ audience_mode: "all_except_selected", audience_client_ids: [peerClient] }).expect(403);
+    } finally {
+      await account.update({ account_status: "active" });
+    }
+    await put({ audience_mode: "selected_only", audience_client_ids: [client] }, client).expect(403);
+    await get(endpoint, client, { status: "all" }).expect(403);
+    await get(historyEndpoint, client, { action: "food_approval_updated" }).expect(403);
+    for (const uid of [owner.uid, client]) {
+      await get(endpoint + "/eligibility", uid, {
+        client_id: anotherClient, original_food_id: "avocado-raw", alternative_food_id: "carrot-raw",
+      }).expect(403);
+    }
+    assert.equal((await approvalDocument(relation).get()).exists, false);
+  });
+
+  it("filters historical selections and requires explicit reselection after a client returns", async () => {
+    const original = "avocado-raw", alternative = "cucumber-raw-with-peel";
+    const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
+    const history = async () => {
+      const data = (await get(historyEndpoint, owner.uid, { food_id: original }).expect(200)).body.data;
+      assert.doesNotMatch(JSON.stringify(data), /audience_assignment_keys/);
+      return (data.entries as DocumentData[]).filter(entry => entry.approval_id === approvalRecordId(approval));
+    };
+    const audienceFields = (snapshot: DocumentData) => [
+      snapshot.audience_mode, snapshot.audience_client_ids,
+      snapshot.audience_selection_count, snapshot.audience_obsolete_count,
+    ];
+    const created = (await setAudience(approval, 0, "selected_only", [client]).expect(200)).body.data.approval;
+    assert.deepEqual(audienceFields((await history())[0]!.after), ["selected_only", [client], 1, 0]);
+    const auditRef = approvalScope(db, owner.uid).history.doc((await approvalDocument(approval).get()).get("history_id"));
+    const stored = (await auditRef.get()).data()!;
+    assert.ok(stored.after.audience_assignment_keys[client]);
+
+    await assign(client, other);
+    try {
+      assert.deepEqual(audienceFields((await history())[0]!.after), ["selected_only", [], 1, 1]);
+      await setAudience(approval, created.revision, "selected_only", [client], [client]).expect(409);
+    } finally {
+      await assign(client, owner.uid);
+    }
+    const refreshed = await managed(approval);
+    assert.equal(refreshed.revision, created.revision);
+    assert.deepEqual(audienceFields(refreshed), ["selected_only", [], 1, 1]);
+    assert.deepEqual(audienceFields((await history())[0]!.after), ["selected_only", [], 1, 1]);
+    const selection = [...created.audience_client_ids, peerClient];
+    const conflict = await setAudience(approval, created.revision, "selected_only", selection).expect(409);
+    assert.equal(conflict.body.code, "approval-changed");
+    assert.equal((await history()).length, 1);
+    assert.equal((await managed(approval)).revision, created.revision);
+    for (const id of [client, peerClient]) {
+      assert.deepEqual(await decision(original, alternative, id), { approved: false, reason: "audience_restricted" });
+    }
+
+    const selectAgain = () => setAudience(approval, refreshed.revision, "selected_only", selection, [client]);
+    const updated = (await selectAgain().expect(200)).body.data.approval;
+    assert.deepEqual((await selectAgain().expect(200)).body.data.approval, updated);
+    assert.doesNotMatch(JSON.stringify(updated), /audience_assignment_keys|reselect_client_ids/);
+    assert.equal((await decision(original, alternative, client))?.approved, true);
+    assert.equal((await decision(original, alternative, peerClient))?.approved, true);
+    await assign(peerClient, other);
+    try {
+      const entries = await history();
+      assert.equal(entries.length, 2);
+      assert.equal(entries[0]!.action, "food_approval_updated");
+      assert.deepEqual(audienceFields(entries[0]!.before), ["selected_only", [], 1, 1]);
+      assert.deepEqual(audienceFields(entries[0]!.after), ["selected_only", [client], 2, 1]);
+      assert.deepEqual(audienceFields(entries[1]!.after), ["selected_only", [], 1, 1]);
+      assert.ok(!JSON.stringify(entries).includes(peerClient));
+      assert.deepEqual((await auditRef.get()).data(), stored);
+    } finally {
+      await assign(peerClient, owner.uid);
+    }
+  });
+
+  it("binds positive selections to an assignment lifecycle and safely manages obsolete selections", async () => {
+    const original = "red-bell-pepper-raw", alternative = "cucumber-raw-with-peel";
+    const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
+    const created = (await setAudience(approval, 0, "selected_only", [client, peerClient]).expect(200)).body.data.approval;
+    const denied = { approved: false, reason: "audience_restricted" };
+    assert.equal((await decision(original, alternative, client))?.approved, true);
+    await assign(client, other);
+    try {
+      assert.deepEqual(await decision(original, alternative, client), { approved: false, reason: "no_approval" });
+      const row = await managed(approval);
+      assert.deepEqual(row.audience_client_ids, [peerClient]);
+      assert.equal(row.audience_obsolete_count, 1);
+      assert.equal(row.audience_selection_count, 2);
+      assert.equal(row.audience_assignment_keys, undefined);
+      await change(approval, 1, "revoked").expect(200);
+      const restored = (await change(approval, 2).expect(200)).body.data.approval;
+      assert.equal(restored.audience_mode, "selected_only");
+      assert.equal(restored.created_at, created.created_at);
+    } finally {
+      await assign(client, null);
+      await assign(client, owner.uid);
+    }
+    assert.deepEqual(await decision(original, alternative, client), denied);
+    assert.equal((await managed(approval)).audience_obsolete_count, 1);
+    await setAudience(approval, 3, "selected_only", [peerClient]).expect(200);
+    assert.equal((await managed(approval)).audience_selection_count, 1);
+    await setAudience(approval, 4, "selected_only", [client, peerClient]).expect(200);
+    assert.equal((await decision(original, alternative, client))?.approved, true);
+    assert.equal((await managed(approval)).audience_obsolete_count, 0);
+    const changed = (await setAudience(approval, 5, "all_except_selected", [peerClient]).expect(200)).body.data.approval;
+    assert.equal(changed.revision, 6);
+    assert.deepEqual(await decision(original, alternative, peerClient), denied);
+    await change(approval, 6, "revoked").expect(200);
+    const reactivated = (await setAudience(approval, 7, "selected_only", [peerClient]).expect(200)).body.data.approval;
+    assert.equal(reactivated.id, created.id);
+    assert.equal(reactivated.revision, 8);
+    assert.equal((await decision(original, alternative, peerClient))?.approved, true);
+    assert.deepEqual(await decision(original, alternative, client), denied);
+  });
+
+  it("normalizes audience updates, preserves history, and fails closed on malformed stored audiences", async t => {
+    const original = "black-beans-boiled", alternative = "chickpeas-boiled";
+    const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
+    const legacy = (await change(approval, 0).expect(200)).body.data.approval;
+    assert.equal(legacy.audience_mode, undefined);
+    const updated = (await setAudience(approval, 1, "selected_only", [peerClient, client, peerClient]).expect(200)).body.data.approval;
+    assert.equal(updated.revision, 2);
+    assert.equal(updated.id, legacy.id);
+    assert.deepEqual(updated.audience_client_ids, [client, peerClient]);
+    assert.deepEqual((await setAudience(approval, 1, "selected_only", [client, peerClient]).expect(200)).body.data.approval, updated);
+    assert.deepEqual((await setAudience(approval, 2, "selected_only", [peerClient, client]).expect(200)).body.data.approval, updated);
+    assert.deepEqual((await change(approval, 2).expect(200)).body.data.approval, updated);
+    assert.equal((await setAudience(approval, 1, "all_clients", []).expect(409)).body.code, "approval-changed");
+
+    const results = await Promise.all([
+      setAudience(approval, 2, "all_except_selected", [client]),
+      setAudience(approval, 2, "selected_only", [client]),
+    ]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    const row = await managed(approval);
+    assert.equal(row.revision, 3);
+    assert.deepEqual(row.audience_client_ids, [client]);
+
+    const scope = approvalScope(db, owner.uid);
+    const events = await scope.history.where("approval_id", "==", approvalRecordId(approval)).get();
+    const occupied = events.docs[0]!.ref;
+    const originalTransaction = db.runTransaction.bind(db);
+    await setAudience(approval, 3, "all_clients", []).expect(200);
+    const list = await createList("malformed-audience-bypass", [original, alternative]);
+    await change({ kind: "exchange_list_approval", exchange_list_id: list }, 0).expect(200);
+    const reference = approvalDocument(approval);
+    const currentlySaved = (await reference.get()).data()!;
+    await reference.update({ audience_mode: "selected_only", audience_client_ids: FieldValue.delete() });
+    try {
+      assert.deepEqual(await decision(original, alternative), { approved: false, reason: "audience_restricted" });
+    } finally {
+      await reference.set(currentlySaved);
+    }
+
+    const inject = t.mock.method(db, "runTransaction", (handler: (tx: Transaction) => Promise<unknown>) =>
+      originalTransaction(tx => {
+        const create = tx.create.bind(tx);
+        t.mock.method(tx, "create", (ref: DocumentReference, data: DocumentData) =>
+          create(ref.parent.id === "history" ? occupied : ref, data));
+        return handler(tx);
+      }));
+    try {
+      await setAudience(approval, 4, "selected_only", [peerClient]).expect(500);
+    } finally {
+      inject.mock.restore();
+    }
+    assert.deepEqual((await reference.get()).data(), currentlySaved);
+    const history = (await get(historyEndpoint, owner.uid, {
+      food_id: original, action: "food_approval_updated",
+    }).expect(200)).body.data.entries.filter((entry: DocumentData) => entry.approval_id === legacy.id);
+    assert.deepEqual(history.map((entry: DocumentData) => entry.after.revision), [4, 3, 2]);
+    assert.equal(history[2].before.audience_mode, undefined);
+    assert.deepEqual(history[2].after.audience_client_ids, [client, peerClient]);
+    assert.equal(history[2].after.audience_assignment_keys, undefined);
+    const old = (await get(historyEndpoint, owner.uid, { food_id: original, action: "food_approval_added" }).expect(200))
+      .body.data.entries.find((entry: DocumentData) => entry.approval_id === legacy.id);
+    assert.equal(old.after.audience_mode, undefined);
+  });
+
+  it("accepts 100 selections and deduplicates overlapping clients across bounded management and history reads", async t => {
+    const source = foodCatalogueSeed.at(-1)!.id;
+    const alternatives = foodCatalogueSeed.slice(-9, -1).map(food => food.id);
+    const groups: string[][] = [];
+    for (let group = 0; group < 7; group++) {
+      const ids = Array.from({ length: 100 }, (_, index) => `approval-batch-${group}-${String(index).padStart(3, "0")}`);
+      const batch = db.batch();
+      for (const id of ids) {
+        batch.set(db.doc("users/" + id), { role: "client", account_status: "active", created_at: time, updated_at: time });
+        batch.set(db.doc("client_assignments/" + id), {
+          client_id: id, dietitian_id: owner.uid, active: true, version: 1, assigned_at: time.toDate().toISOString(),
+        });
+      }
+      await batch.commit();
+      groups.push(ids);
+    }
+    for (const [index, alternative] of alternatives.entries()) {
+      const relation = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
+      const ids = groups[index] ?? groups[1]!;
+      const result = (await setAudience(relation, 0, "selected_only", ids).expect(200)).body.data.approval;
+      assert.deepEqual(result.audience_client_ids, ids);
+      assert.equal(result.audience_selection_count, 100);
+      assert.equal(result.audience_obsolete_count, 0);
+    }
+    const relation = { kind: "food_approval", original_food_id: source, alternative_food_id: alternatives[0]! } as const;
+    await setAudience(relation, 1, "selected_only", groups[1]!).expect(200);
+
+    const reads: Record<"assignments" | "accounts", string[][]> = { assignments: [], accounts: [] };
+    const runTransaction = db.runTransaction.bind(db);
+    const observe = t.mock.method(db, "runTransaction", (handler: (tx: Transaction) => Promise<unknown>,
+      options?: FirebaseFirestore.ReadOnlyTransactionOptions) => runTransaction(tx => {
+      const getAll = tx.getAll.bind(tx);
+      t.mock.method(tx, "getAll", (...args: Parameters<Transaction["getAll"]>) => {
+        const refs = args.filter((arg): arg is DocumentReference => "parent" in arg);
+        const path = refs[0]?.parent.id;
+        if (path === "client_assignments") reads.assignments.push(refs.map(ref => ref.id));
+        if (path === "users") reads.accounts.push(refs.map(ref => ref.id));
+        return getAll(...args);
+      });
+      return handler(tx);
+    }, options));
+    try {
+      for (const [path, field, expectedCount] of [[endpoint, "approvals", 8], [historyEndpoint, "entries", 9]] as const) {
+        reads.assignments.length = 0;
+        reads.accounts.length = 0;
+        const result = (await get(path, owner.uid, { food_id: source }).expect(200)).body.data;
+        assert.equal(result[field].length, expectedCount);
+        assert.doesNotMatch(JSON.stringify(result), /audience_assignment_keys/);
+        const expectedIds = field === "approvals" ? groups.slice(1).flat() : groups.flat();
+        for (const calls of Object.values(reads)) {
+          assert.deepEqual(calls.map(call => call.length), [500, expectedIds.length - 500]);
+          assert.deepEqual(calls.flat().sort(), expectedIds.sort());
+        }
+        if (field === "entries") {
+          const update = result.entries.find((entry: DocumentData) => entry.action === "food_approval_updated");
+          assert.deepEqual(update.before.audience_client_ids, groups[0]);
+          assert.deepEqual(update.after.audience_client_ids, groups[1]);
+        }
+      }
+    } finally {
+      observe.mock.restore();
+    }
   });
 
 });
