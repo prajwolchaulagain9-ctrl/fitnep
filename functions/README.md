@@ -350,8 +350,24 @@ The declared Node 22 runtime uses Firebase Admin 14 and pins its database-compat
 dependency to the previously tested Node-compatible release. Keep the lockfile
 when installing shared dependencies.
 
-Run the combined recovery, notification and workflow security tests from the
-repository root. These tests use only `demo-fitnep`, never the live project:
+### Tests
+
+Every test file runs in at least one of these commands (exact lists:
+`package.json`):
+
+| Command | What it runs | Emulators |
+|---|---|---|
+| `npm test` | Type check, test build, then every test that needs no emulator, including the notification, sign-in, hosted API, health privacy, client intake and package API tests | None |
+| `npm run test:emulator` | 21 emulator test files: security, roles and permissions, sessions, client care, diet plans, meal library, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
+| `npm run test:packages:emulator` | `package_emulator.test.ts` only: packages and payments | Auth, Firestore |
+
+`npm test` also loads most of the emulator test files, but their emulator suites
+are skipped there. `test:emulator` does not repeat the tests that need no
+emulator (except a few kept in the same files), so run `npm test` as well. CI
+runs all three.
+
+Run the emulator tests from the repository root. They use only `demo-fitnep`,
+never the live project:
 
 ```powershell
 $env:JAVA_HOME = 'D:\studio\jbr'
@@ -361,7 +377,17 @@ npm --prefix functions run build
 firebase emulators:exec --only auth,functions,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:emulator"
 ```
 
-Run all four workflow-trigger integration tests with the Functions emulator:
+Without `FITNEP_RUN_TRIGGER_TESTS`, the workflow trigger tests are skipped. With
+it, two diet plan review tests in `rbac_emulator.test.ts` are skipped
+instead; run `test:rbac:emulator` without the variable for those.
+
+Run the package and payment tests:
+
+```powershell
+firebase emulators:exec --only auth,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:packages:emulator"
+```
+
+Run only the notification workflow-trigger tests with the Functions emulator:
 
 ```powershell
 $env:FITNEP_RUN_TRIGGER_TESTS = 'true'
