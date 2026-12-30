@@ -16,10 +16,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var mealPermissionResult: MethodChannel.Result? = null
+    private var healthConnect: HealthConnectPlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        HealthConnectPlugin.registerWith(this, flutterEngine)
+        healthConnect = HealthConnectPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitnep/launcher_icon")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setMode") {
@@ -80,6 +81,25 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        healthConnect?.dispose()
+        healthConnect = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    /** Android's "how is my data used" link in Health Connect opens the privacy policy. */
+    override fun getInitialRoute(): String? =
+        if (asksForHealthPrivacy(intent)) PRIVACY_POLICY_ROUTE else super.getInitialRoute()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (asksForHealthPrivacy(intent)) flutterEngine?.navigationChannel?.pushRouteInformation(PRIVACY_POLICY_ROUTE)
+    }
+
+    private fun asksForHealthPrivacy(intent: Intent?) =
+        intent?.action == Intent.ACTION_VIEW_PERMISSION_USAGE ||
+            intent?.action == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"
+
     private fun reminderAccess(weight: Boolean): String {
         val access = MealReminderAlarms.access(this, weight)
         if (access != "notifications") return access
@@ -124,6 +144,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        healthConnect?.onRequestPermissionsResult(requestCode)
         if (requestCode == MEAL_PERMISSION_REQUEST) {
             mealPermissionResult?.success(null)
             mealPermissionResult = null
@@ -132,7 +153,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        HealthConnectPlugin.onActivityResult(requestCode, resultCode, data)
+        healthConnect?.onActivityResult(requestCode)
     }
 
     private fun setLauncher(selected: String) {
@@ -168,6 +189,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val MEAL_PERMISSION_REQUEST = 6105
+        const val PRIVACY_POLICY_ROUTE = "/privacy-policy"
         const val NOTIFICATION_PERMISSION_REQUESTED = "asked_meal_notification_permission"
     }
 }

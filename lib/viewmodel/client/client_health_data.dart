@@ -1,116 +1,172 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../model/authorization/role_permissions.dart';
 import '../../model/client/health_data_record.dart';
 import '../../model/shared/app_config.dart';
+import '../../repo/client/health_connection_store.dart';
 import '../../repo/client/health_data_repository.dart';
-import 'health_connect_service.dart'
-    show HealthConnectService, HealthConnectStatus;
-export 'health_connect_service.dart' show HealthConnectStatus;
-import 'health_connect_repository.dart'
-    show healthConnectHealthDataRepositoryProvider;
-import 'health_data_sync_controller.dart' show healthDataSyncControllerProvider;
+import '../authentication/authentication_controller.dart';
+import '../authorization/account_session.dart';
+import 'health_connect_repository.dart';
+import 'health_connect_service.dart';
+import 'health_data_sync_controller.dart';
 
-const _hcConnTag = 'HealthConnectConn';
+export 'health_connect_service.dart' show HealthConnectStatus, HealthPermission;
 
-/// Whether the client's phone health data is connected to FitNep.
+/// The signed-in, active client whose phone data this may be. Null for every
+/// other role and while the account is unknown.
+final healthDataOwnerProvider = Provider<String?>((ref) {
+  final uid = ref.watch(
+    authenticationStateProvider.select((state) => state.value?.uid),
+  );
+  return uid == null
+      ? null
+      : ref.watch(
+          accountSessionProvider.select((state) {
+            final account = state.hasError ? null : state.value;
+            return account?.id == uid &&
+                    account!.isActive &&
+                    account.role == FitNepRole.client
+                ? uid
+                : null;
+          }),
+        );
+});
+
+/// Whether the signed-in client has connected Health Connect on this phone.
 ///
-/// Part 3 of "Connect My Phone's Health Data": real Health Connect permission
-/// handling replaces the Part 1 toggle. This provider now delegates to
-/// [HealthConnectService] which talks to the Android system through a method
-/// channel. No fabricated readings are ever shown.
-///
-/// The connection state reflects whether the client has granted Health Connect
-/// permissions for steps and activity data. If the client denies permission,
-/// other FitNep features continue to work normally.
+/// Connected needs both Android's permission and this client's own choice,
+/// which is remembered per account. So a disconnection survives a restart, and
+/// another client on the same phone starts without a connection.
 final clientHealthDataConnectedProvider =
-    NotifierProvider<_HealthDataConnection, HealthConnectStatus>(
-      _HealthDataConnection.new,
+    NotifierProvider<HealthDataConnection, HealthConnectStatus>(
+      HealthDataConnection.new,
     );
 
-class _HealthDataConnection extends Notifier<HealthConnectStatus> {
-  final _service = HealthConnectService();
+/// Exactly what FitNep may read now. Empty without a connection.
+final healthPermissionsProvider = Provider<Set<HealthPermission>>((ref) {
+  final status = ref.watch(clientHealthDataConnectedProvider);
+  return status.isConnected
+      ? ref.read(clientHealthDataConnectedProvider.notifier)._allowed
+      : const {};
+});
+
+class HealthDataConnection extends Notifier<HealthConnectStatus> {
+  /// Raised by every change, so an older check can never overwrite a newer one.
+  int _turn = 0;
+
+  Set<HealthPermission> _allowed = const {};
+  bool _allowedChanged = false;
+
+  /// The permission request that is open now. Android shows only one.
+  Future<HealthConnectStatus>? _request;
+
+  HealthConnectStatus _apply(HealthConnectAccess access) {
+    _allowedChanged = !setEquals(_allowed, access.allowed);
+    _allowed = access.allowed;
+    return state = access.status;
+  }
+
+  /// Another permission is news too: one partial status can follow another.
+  @override
+  bool updateShouldNotify(
+    HealthConnectStatus previous,
+    HealthConnectStatus next,
+  ) => previous != next || _allowedChanged;
 
   @override
-  HealthConnectStatus build() => HealthConnectStatus.notRequested;
-
-  /// Whether the client has granted Health Connect permissions.
-  bool get connected => state == HealthConnectStatus.granted;
-
-  /// Check whether Health Connect is available on this device.
-  Future<bool> isAvailable() async {
-    final available = await _service.isAvailable();
-    debugPrint('$_hcConnTag · isAvailable → $available');
-    return available;
+  HealthConnectStatus build() {
+    final uid = ref.watch(healthDataOwnerProvider);
+    ref.onDispose(() => _turn++);
+    if (uid == null) return HealthConnectStatus.notRequested;
+    // The permission can change in Health Connect while the app is away.
+    final lifecycle = AppLifecycleListener(
+      onResume: () => unawaited(refreshStatus()),
+    );
+    ref.onDispose(lifecycle.dispose);
+    unawaited(Future(refreshStatus));
+    return HealthConnectStatus.notRequested;
   }
 
-  /// Query the system for the current permission status and update state.
-  Future<HealthConnectStatus> refreshStatus() async {
-    final status = await _service.getStatus();
-    debugPrint('$_hcConnTag · refreshStatus → state=$status');
-    state = status;
-    return status;
-  }
+  HealthConnectService get _service => ref.read(healthConnectServiceProvider);
+  HealthConnectionStore get _store => ref.read(healthConnectionStoreProvider);
 
-  /// Request Health Connect permissions from the system.
-  ///
-  /// Only called after the client presses Continue on the explanation screen.
-  Future<HealthConnectStatus> connect() async {
-    debugPrint('$_hcConnTag · connect → starting');
-    final available = await _service.isAvailable();
-    if (!available) {
-      debugPrint('$_hcConnTag · connect → Health Connect unavailable');
-      state = HealthConnectStatus.unavailable;
-      return HealthConnectStatus.unavailable;
+  /// Looks up the choice and the permission again. Asks the client nothing.
+  Future<void> refreshStatus() async {
+    if (!ref.mounted) return;
+    final uid = ref.read(healthDataOwnerProvider);
+    if (uid == null) return;
+    final turn = _turn;
+    HealthConnectAccess access;
+    var refused = false;
+    try {
+      access = await _service.getAccess();
+      refused = access.status == HealthConnectStatus.notRequested;
+      if (access.status.isConnected ||
+          access.status == HealthConnectStatus.error) {
+        final choice = await _store.read(uid);
+        // Also when a disconnection could not be saved.
+        if (choice?.connected != true || ref.read(healthDataPausedProvider)) {
+          access = (
+            status: HealthConnectStatus.notRequested,
+            allowed: const {},
+          );
+        }
+      }
+    } catch (_) {
+      access = (status: HealthConnectStatus.error, allowed: const {});
     }
-
-    final syncController = ref.read(healthDataSyncControllerProvider.notifier);
-    syncController.resume();
-
-    final status = await _service.requestPermissions();
-    debugPrint('$_hcConnTag · connect → requestPermissions result=$status');
-    state = status;
-    debugPrint('$_hcConnTag · connect → state set to $status');
-
-    // Invalidate cached data providers so the UI refreshes with real data
-    // after a successful connection.
-    ref.invalidate(healthDataRecordsProvider);
-    ref.invalidate(healthDataTodayProvider);
-    debugPrint('$_hcConnTag · connect → invalidated health data providers');
-
-    return status;
+    if (!ref.mounted || turn != _turn) return;
+    // Keep saying that the permission was refused until something is allowed.
+    if (refused && state == HealthConnectStatus.denied) return;
+    _apply(access);
   }
 
-  /// Disconnects health data: stops all future reads, cancels pending
-  /// synchronization, revokes permissions, and clears cached state.
-  ///
-  /// Note: this does not revoke the operating system's Health Connect
-  /// permission. The client may need to revoke it through Android Health
-  /// Connect settings. FitNep stops its own reads regardless.
+  /// Asks for the permissions, or for the missing ones when already connected.
+  /// Only after the client chose to. A second call while Android is asking gets
+  /// the same answer. A failed request does not end a working connection.
+  Future<HealthConnectStatus> connect() =>
+      _request ??= _connect().whenComplete(() => _request = null);
+
+  Future<HealthConnectStatus> _connect() async {
+    final uid = ref.read(healthDataOwnerProvider);
+    if (uid == null) return state;
+    final turn = ++_turn;
+    var access = await _service.requestPermissions();
+    if (!ref.mounted || turn != _turn) return access.status;
+    if (access.status.isConnected) {
+      try {
+        await _store.setConnected(uid, connected: true);
+      } catch (_) {
+        // An earlier choice to connect is still saved.
+        if (!state.isConnected) {
+          access = (status: HealthConnectStatus.error, allowed: const {});
+        }
+      }
+      if (!ref.mounted || turn != _turn) return access.status;
+    }
+    _turn++;
+    if (access.status == HealthConnectStatus.error && state.isConnected) {
+      return access.status;
+    }
+    ref.read(healthDataPausesProvider.notifier).resume(uid);
+    return _apply(access);
+  }
+
+  /// Stops reading and sending at once, for this account and after a restart
+  /// too. Deletes nothing on the server and leaves Android's permission as it
+  /// is; the client can remove that in Health Connect. Throws when the choice
+  /// could not be saved; reading has still stopped until the app restarts.
   Future<void> disconnect() async {
-    debugPrint('$_hcConnTag · disconnect → starting');
-    final syncController = ref.read(healthDataSyncControllerProvider.notifier);
-
-    // Cancel any pending synchronization tasks.
-    syncController.cancelAllPendingTasks();
-
-    // Pause all future reads.
-    syncController.pause();
-
-    // Attempt to revoke permissions through Health Connect. On Android there
-    // is no public API to programmatically revoke Health Connect permissions,
-    // so this may return false. FitNep stops its own reads regardless.
-    await _service.revokePermissions();
-
-    // Update connection state to disconnected.
-    debugPrint('$_hcConnTag · disconnect → state=notRequested');
-    state = HealthConnectStatus.notRequested;
-
-    // Clear cached health-data provider state so the dashboard updates
-    // immediately to show the disconnected state.
-    ref.invalidate(healthDataRecordsProvider);
-    ref.invalidate(healthDataTodayProvider);
-    debugPrint('$_hcConnTag · disconnect → invalidated health data providers');
+    _turn++;
+    final uid = ref.read(healthDataOwnerProvider);
+    if (uid != null) ref.read(healthDataPausesProvider.notifier).pause(uid);
+    _apply((status: HealthConnectStatus.notRequested, allowed: const {}));
+    if (uid != null) await _store.setConnected(uid, connected: false);
   }
 }
 
@@ -119,69 +175,63 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
 /// default so mock data never appears in production unless explicitly enabled.
 final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
   if (AppConfig.healthDataMockEnabled) {
-    debugPrint('$_hcConnTag · healthDataRepositoryProvider → MOCK repository selected');
     return const MockHealthDataRepository();
   }
-  debugPrint('$_hcConnTag · healthDataRepositoryProvider → Health Connect repository selected');
-  return ref.watch(healthConnectHealthDataRepositoryProvider);
+  return HealthConnectHealthDataRepository(
+    ref.watch(healthConnectServiceProvider),
+    ref.watch(clientHealthDataConnectedProvider),
+  );
 });
 
-/// Reads step count, distance, activity minutes and active calories from the
-/// selected repository.
-///
-/// When mock mode is enabled, returns fixture records explicitly labelled
-/// `source: MOCK_FIXTURE` and `isMock: true`. When mock mode is disabled,
-/// returns real Health Connect status (empty records until reads are
-/// implemented). Never mixes mock and real records.
-///
-/// Returns an empty error result when synchronization is paused (the client
-/// has disconnected health data), so no reads happen after disconnection.
+/// Steps, activity minutes, distance and active calories from the selected
+/// repository; never mock and real records together. Read again when the app is opened again. Nothing is read
+/// after the client disconnected.
 final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
   ref,
 ) async {
-  final syncStatus = ref.watch(healthDataSyncControllerProvider);
-  debugPrint('$_hcConnTag · healthDataRecordsProvider → paused=${syncStatus.paused}');
-  if (syncStatus.paused) {
-    debugPrint('$_hcConnTag · healthDataRecordsProvider → disconnected, returning early (no reads)');
+  if (ref.watch(healthDataPausedProvider)) {
     return const HealthDataResult(
       records: [],
       hasError: true,
       error: 'Health data is disconnected.',
     );
   }
-  final repository = ref.watch(healthDataRepositoryProvider);
-  debugPrint('$_hcConnTag · healthDataRecordsProvider → calling repository.getStepsAndActivity');
-  return repository.getStepsAndActivity();
+  final lifecycle = AppLifecycleListener(
+    onResume: () {
+      if (ref.mounted) ref.invalidateSelf();
+    },
+  );
+  // A page may refresh this while Flutter is still telling every listener that
+  // the app is back; a listener disposed at once would then fail.
+  ref.onDispose(() => scheduleMicrotask(lifecycle.dispose));
+  return ref.watch(healthDataRepositoryProvider).getStepsAndActivity();
 });
 
-/// Today's aggregated health data (steps, distance, active minutes and active
-/// calories) from the selected repository.
-///
-/// Depends on [healthDataRecordsProvider], so refreshing that provider also
-/// refreshes this one. Returns [HealthDataToday] with today's totals, latest
-/// recording date, and source label ("MOCK DATA" or "HEALTH CONNECT").
-///
-/// Returns empty data when synchronization is paused.
-final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
-  final syncStatus = ref.watch(healthDataSyncControllerProvider);
-  debugPrint('$_hcConnTag · healthDataTodayProvider → paused=${syncStatus.paused}');
-  if (syncStatus.paused) {
-    debugPrint('$_hcConnTag · healthDataTodayProvider → disconnected, returning empty');
-    return const HealthDataToday(
-      totalSteps: 0,
-      totalActiveMinutes: 0,
-      totalDistanceMeters: null,
-      totalActiveCaloriesKcal: null,
-      latestRecordedAt: null,
-      sourceDisplayLabel: '—',
-      isMock: false,
-      hasData: false,
-    );
-  }
-  debugPrint('$_hcConnTag · healthDataTodayProvider → awaiting healthDataRecordsProvider');
-  final result = await ref.watch(healthDataRecordsProvider.future);
-  debugPrint(
-      '$_hcConnTag · healthDataTodayProvider → records result: hasData=${result.hasData} '
-      'recordCount=${result.records.length} hasError=${result.hasError} error=${result.error}');
-  return HealthDataToday.fromRecords(result.records);
+/// Today's health data in Nepal, as it may be shown now.
+/// Follows [healthDataRecordsProvider], so refreshing that one refreshes this
+/// one. A failed reading is an error, never a day without steps. After the
+/// connection or a permission changed, the older reading is not shown again.
+final healthDataTodayProvider = Provider<AsyncValue<HealthDataToday>>((ref) {
+  final connected = ref.watch(
+    clientHealthDataConnectedProvider.select((status) => status.isConnected),
+  );
+  final reading = ref.watch(healthDataRecordsProvider);
+  return reading.when(
+    loading: () => const AsyncLoading(),
+    error: AsyncError.new,
+    data: (result) {
+      final today = HealthDataToday.fromRecords(result.records);
+      // Without a connection nothing was read, so nothing failed.
+      final failed = connected && result.hasError;
+      if (reading.isLoading && (failed || !today.hasData)) {
+        return const AsyncLoading();
+      }
+      return failed
+          ? AsyncError(
+              StateError(result.error ?? 'Could not read your health data.'),
+              StackTrace.empty,
+            )
+          : AsyncData(today);
+    },
+  );
 });

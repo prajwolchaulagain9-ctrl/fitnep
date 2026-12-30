@@ -69,11 +69,12 @@ kotlin {
     }
 }
 
-flutter {
-    source = "../.."
+dependencies {
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // connect-client uses coroutines but does not expose them.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
 
-dependencies {
-    implementation("androidx.health:health-connect-client:1.0.0-alpha03")
-    implementation("androidx.activity:activity:1.8.2")
+flutter {
+    source = "../.."
 }

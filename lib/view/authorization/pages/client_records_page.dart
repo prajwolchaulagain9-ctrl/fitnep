@@ -83,6 +83,12 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
   static bool _showsMealPhotos(FitNepRole? role) =>
       role == FitNepRole.client || role == FitNepRole.staff;
 
+  /// The server refuses admins every kind of activity, whatever is shared.
+  static bool _showsActivity(FitNepRole? role) =>
+      role == FitNepRole.client ||
+      role == FitNepRole.dietitian ||
+      role == FitNepRole.staff;
+
   static bool _showsProgress(FitNepRole? role) =>
       role == FitNepRole.client || role == FitNepRole.dietitian;
 
@@ -90,6 +96,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
     for (final entry in categories.entries)
       if ((entry.key != 'progress-summary' || role == FitNepRole.dietitian) &&
           (entry.key != 'meal-photos' || _showsMealPhotos(role)) &&
+          (entry.key != 'activity-data' || _showsActivity(role)) &&
           ((entry.key != 'progress-photos' && entry.key != 'weight-history') ||
               _showsProgress(role)))
         entry.key: entry.value,

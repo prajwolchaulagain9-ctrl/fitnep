@@ -20,6 +20,7 @@ import 'package:fitnep/viewmodel/onboarding/client_onboarding_providers.dart';
 import 'package:fitnep/viewmodel/packages/membership_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'empty_notifications.dart';
@@ -57,6 +58,7 @@ Future<ProviderContainer> openClientHome(
   ThemeMode mode = ThemeMode.light,
   double textScale = 1,
   Size size = const Size(400, 1600),
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -92,6 +94,7 @@ Future<ProviderContainer> openClientHome(
       ),
       weightRepositoryProvider.overrideWithValue(sources.recorded),
       weightQueueStoreProvider.overrideWithValue(sources.queue),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);

@@ -179,6 +179,7 @@ String? permissionForRoute(String path) {
   if (path == '/client/water-intake') return 'view_own_water_intake';
   if (path == '/client/record-weight') return 'view_own_client_records';
   if (path == '/client/health-data') return 'view_own_client_records';
+  if (path == '/client/activity') return 'view_own_client_records';
   if (path.startsWith('/client/health-data/')) {
     return 'view_own_client_records';
   }

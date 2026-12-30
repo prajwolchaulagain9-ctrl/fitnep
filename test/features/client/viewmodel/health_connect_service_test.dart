@@ -2,145 +2,94 @@ import 'package:fitnep/viewmodel/client/health_connect_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_health_connect.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  const channel = MethodChannel('fitnep/health_connect');
+  const service = HealthConnectService();
+  final now = DateTime.utc(2026, 12, 29, 10);
+  final start = now.subtract(const Duration(hours: 6));
 
-  HealthConnectService serviceWithHandler(
-    Future<dynamic> Function(MethodCall) handler,
-  ) {
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, handler);
-    return HealthConnectService();
-  }
+  for (final (name, permission, meters, kcal) in [
+    ('distance in meters', 'distance', 3250.5, null),
+    ('active calories in kcal', 'calories', null, 210.0),
+  ]) {
+    group('HealthConnectService.readDays: $name', () {
+      late FakeHealthConnect phone;
+      setUp(
+        () => phone = FakeHealthConnect()
+          ..now = now
+          ..steps[0] = 100
+          ..distance[0] = 3250.5
+          ..calories[0] = 210.0,
+      );
 
-  void resetHandler() {
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, null);
-  }
+      test(
+        'Given a total, when the days are read, then it is returned',
+        () async {
+          phone.granted = {permission};
 
-  group('HealthConnectService.readDistance', () {
-    test(
-      'Given native returns valid distance map, when readDistance is called, '
-      'then it returns the parsed map with meters',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readDistance');
-          return <String, dynamic>{
-            'totalDistanceMeters': 3250.5,
-            'recordCount': 3,
-            'source': 'HEALTH_CONNECT',
-          };
-        });
+          final day = (await service.readDays(start)).days.single;
 
-        final result = await service.readDistance();
+          expect((day.distanceMeters, day.activeCaloriesKcal), (meters, kcal));
+        },
+      );
 
-        resetHandler();
-        expect(result, isNotNull);
-        expect(result!['totalDistanceMeters'], 3250.5);
-        expect(result['recordCount'], 3);
-        expect(result['source'], 'HEALTH_CONNECT');
-      },
-    );
+      test(
+        'Given no permission, when the days are read, then it is null',
+        () async {
+          phone.granted = {'steps'};
 
-    test('Given native returns null, when readDistance is called, '
-        'then it returns null', () async {
-      final service = serviceWithHandler((call) async {
-        expect(call.method, 'readDistance');
-        return null;
-      });
+          final day = (await service.readDays(start)).days.single;
 
-      final result = await service.readDistance();
+          expect(day.steps, 100);
+          expect((day.distanceMeters, day.activeCaloriesKcal), (null, null));
+        },
+      );
 
-      resetHandler();
-      expect(result, isNull);
-    });
+      test('Given PlatformException, when the days are read, then nothing is '
+          'made up', () async {
+        phone
+          ..granted = {permission}
+          ..readFailure = PlatformException(code: 'permission');
 
-    test('Given PlatformException is thrown, when readDistance is called, '
-        'then it returns null', () async {
-      final service = serviceWithHandler((call) async {
-        expect(call.method, 'readDistance');
-        throw PlatformException(
-          code: 'UNAVAILABLE',
-          message: 'Health Connect not available',
+        await expectLater(
+          service.readDays(start),
+          throwsA(isA<PlatformException>()),
         );
       });
-
-      final result = await service.readDistance();
-
-      resetHandler();
-      expect(result, isNull);
     });
-  });
+  }
 
-  group('HealthConnectService.readCalories', () {
-    test(
-      'Given native returns valid calories map, when readCalories is called, '
-      'then it returns the parsed map with kcal',
-      () async {
-        final service = serviceWithHandler((call) async {
-          expect(call.method, 'readCalories');
-          return <String, dynamic>{
-            'totalActiveCaloriesKcal': 210.0,
-            'recordCount': 2,
-            'source': 'HEALTH_CONNECT',
-          };
-        });
-
-        final result = await service.readCalories();
-
-        resetHandler();
-        expect(result, isNotNull);
-        expect(result!['totalActiveCaloriesKcal'], 210.0);
-        expect(result['recordCount'], 2);
-        expect(result['source'], 'HEALTH_CONNECT');
-      },
-    );
-
-    test('Given native returns null, when readCalories is called, '
-        'then it returns null', () async {
-      final service = serviceWithHandler((call) async {
-        expect(call.method, 'readCalories');
-        return null;
-      });
-
-      final result = await service.readCalories();
-
-      resetHandler();
-      expect(result, isNull);
+  for (final (granted, status) in [
+    ({'steps', 'activity'}, HealthConnectStatus.granted),
+    (
+      {'steps', 'activity', 'distance', 'calories'},
+      HealthConnectStatus.granted,
+    ),
+    ({'distance', 'calories'}, HealthConnectStatus.partiallyGranted),
+    ({'steps', 'distance'}, HealthConnectStatus.partiallyGranted),
+  ]) {
+    test('Given $granted allowed, then the status is ${status.name}', () async {
+      FakeHealthConnect().granted = granted;
+      expect((await service.getAccess()).status, status);
     });
-
-    test('Given PlatformException is thrown, when readCalories is called, '
-        'then it returns null', () async {
-      final service = serviceWithHandler((call) async {
-        expect(call.method, 'readCalories');
-        throw PlatformException(
-          code: 'PERMISSION_DENIED',
-          message: 'Permission not granted',
-        );
-      });
-
-      final result = await service.readCalories();
-
-      resetHandler();
-      expect(result, isNull);
-    });
-  });
+  }
 
   test(
     'Health Connect reports unavailable when the native plugin is absent',
     () async {
-      final service = HealthConnectService();
-      expect(await service.isAvailable(), isFalse);
-      expect(await service.getStatus(), HealthConnectStatus.unavailable);
       expect(
-        await service.requestPermissions(),
+        (await service.getAccess()).status,
         HealthConnectStatus.unavailable,
       );
-      expect(await service.revokePermissions(), isFalse);
+      expect(
+        (await service.requestPermissions()).status,
+        HealthConnectStatus.unavailable,
+      );
+      expect(await service.openSettings(), isFalse);
+      expect(await service.install(), isFalse);
     },
   );
 }

@@ -194,8 +194,10 @@ const _sections = <LegalSection>[
     id: 'photos',
     title: 'Photos and device activity',
     points: [
-      'Meal photos, progress photos and device activity are optional.',
-      'FitNep does not collect them unless you enable the matching choice in Privacy preferences.',
+      'Meal photos and progress photos are optional. FitNep does not collect them unless you enable the matching choice in Privacy preferences.',
+      PrivacyPolicyText.activityStorage,
+      PrivacyPolicyText.activitySharing,
+      PrivacyPolicyText.activityDeletion,
     ],
   ),
   (

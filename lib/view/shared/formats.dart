@@ -1,5 +1,7 @@
 import 'package:intl/intl.dart';
 
+import '../../model/client/health_data_record.dart';
+
 /// How FitNep writes money and dates, so the same value looks the same on
 /// every screen.
 
@@ -46,6 +48,22 @@ String formatMeasurement(double value) => value == value.roundToDouble()
     ? value.toStringAsFixed(0)
     : value.toStringAsFixed(1);
 
+/// "8,000": a whole number such as a step count. The unit is written after it.
+String formatCount(int count) => NumberFormat.decimalPattern().format(count);
+
 /// "750 ml", "2 L" or "2.25 L": an amount of water, never rounded.
 String formatWater(int ml) =>
     ml < 1000 ? '$ml ml' : '${NumberFormat('0.###').format(ml / 1000)} L';
+
+/// "2.5 km" from metres, with one decimal at most.
+String formatDistance(double metres) =>
+    '${formatMeasurement(metres / 1000)} km';
+
+/// "8150 steps · 30 min · 2.5 km · 210 kcal": what [record] holds. Missing
+/// measurements are left out.
+String formatHealthRecord(HealthDataRecord record) => [
+  if (record.steps case final steps?) '$steps steps',
+  if (record.activeMinutes case final minutes?) '$minutes min',
+  if (record.distance case final metres?) formatDistance(metres),
+  if (record.activeCalories case final kcal?) '${formatMeasurement(kcal)} kcal',
+].join(' · ');

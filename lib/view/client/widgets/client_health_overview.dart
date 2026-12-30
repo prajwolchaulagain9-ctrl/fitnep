@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../model/client/client_health_measurements.dart';
+import '../../../model/client/health_data_record.dart';
 import '../../../model/client/weight_progress.dart';
 import '../../../model/health_assessment/client_intake_form.dart';
 import '../../../viewmodel/client/client_dashboard_providers.dart';
+import '../../../viewmodel/client/client_health_data.dart';
 import '../../../viewmodel/client/water_intake.dart';
 import '../../../viewmodel/client/weight_history.dart';
 import '../../../viewmodel/onboarding/client_onboarding_providers.dart';
@@ -23,8 +25,8 @@ const _failed = 'Could not load. Tap to try again.';
 /// whatever their package status: six cards in a [FitSmartStack].
 ///
 /// Each card watches only its own data, so one that fails leaves the others
-/// alone. Sleep and steps have no data source yet: they only say "Not
-/// connected" and never show readings.
+/// alone. Sleep has no data source yet: it only says "Not connected" and never
+/// shows readings.
 class ClientHealthOverview extends ConsumerStatefulWidget {
   const ClientHealthOverview({required this.clientId, super.key});
 
@@ -63,9 +65,12 @@ class _ClientHealthOverviewState extends ConsumerState<ClientHealthOverview>
           const SectionHeader(title: ClientHealthOverview.title),
           const SizedBox(height: AppSpacing.md),
           NepalDayRefresher(
-            onRefresh: () => unawaited(
-              ref.read(waterTrackerProvider(clientId).notifier).refresh(),
-            ),
+            onRefresh: () {
+              unawaited(
+                ref.read(waterTrackerProvider(clientId).notifier).refresh(),
+              );
+              ref.invalidate(healthDataRecordsProvider);
+            },
             child: FitSmartStack(
               label: ClientHealthOverview.title,
               equalCardHeights: true,
@@ -100,14 +105,7 @@ class _ClientHealthOverviewState extends ConsumerState<ClientHealthOverview>
                 const FitSmartStackCard(
                   id: 'steps',
                   label: 'Steps Counter',
-                  child: _NotConnectedCard(
-                    key: ClientHealthOverview.stepsKey,
-                    icon: Icons.directions_walk_rounded,
-                    label: 'Steps Counter',
-                    explanation:
-                        'FitNep cannot count steps with your phone or watch '
-                        'yet, so no steps are shown here.',
-                  ),
+                  child: _StepsCard(),
                 ),
                 FitSmartStackCard(
                   id: 'weekly_weight',
@@ -280,6 +278,86 @@ class _WaterCard extends ConsumerWidget {
           ? () => unawaited(ref.read(provider.notifier).refresh())
           : () => unawaited(context.push(AppRoutes.clientWaterIntake)),
     );
+  }
+}
+
+/// Today's steps as Health Data already read them from Health Connect. Missing
+/// steps are never shown as 0. Without a connection a tap explains what is
+/// needed; otherwise it opens Health Data.
+class _StepsCard extends ConsumerWidget {
+  const _StepsCard();
+
+  static const _label = 'Steps Counter';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(clientHealthDataConnectedProvider);
+    final reading = ref.watch(healthDataRecordsProvider);
+    final today = HealthDataToday.fromRecords(
+      reading.value?.records ?? const [],
+    );
+    final failed = reading.hasError || reading.value?.hasError == true;
+    final allowed = ref
+        .watch(healthPermissionsProvider)
+        .contains(HealthPermission.steps);
+    // While it reads again, the older reading is still there. It is not shown
+    // after an error or once FitNep may no longer read steps.
+    final steps = !failed && (allowed || today.isMock)
+        ? today.totalSteps
+        : null;
+    return StatTile(
+      compact: true,
+      key: ClientHealthOverview.stepsKey,
+      icon: Icons.directions_walk_rounded,
+      label: _label,
+      value: steps == null ? '—' : formatCount(steps),
+      caption: steps != null
+          ? today.isMock
+                ? today.sourceDisplayLabel
+                : 'Today, from Health Connect'
+          : switch (status) {
+              HealthConnectStatus.granted ||
+              HealthConnectStatus.partiallyGranted =>
+                !allowed
+                    ? 'Steps are not allowed in Health Connect'
+                    : reading.isLoading
+                    ? 'Loading'
+                    : failed
+                    ? 'Could not read your steps'
+                    : 'No steps recorded yet today',
+              HealthConnectStatus.unavailable => 'Not available on this phone',
+              HealthConnectStatus.needsInstall => 'Health Connect needed',
+              HealthConnectStatus.denied => 'Permission not given',
+              HealthConnectStatus.error => 'Could not check Health Connect',
+              HealthConnectStatus.notRequested => 'Not connected',
+            },
+      captionMaxLines: 5,
+      tone: steps == null ? FitTone.neutral : FitTone.info,
+      onTap: steps != null || status.isConnected
+          ? () => unawaited(context.push(AppRoutes.clientHealthData))
+          : () => unawaited(_explain(context)),
+    );
+  }
+
+  Future<void> _explain(BuildContext context) async {
+    final open = await confirmAction(
+      context,
+      title: _label,
+      message:
+          'FitNep can show your daily steps from Health Connect on Android. '
+          'You need:\n\n'
+          '• a phone with Android 9 or newer\n'
+          '• Health Connect on that phone, with an app or the phone itself '
+          'recording your steps there\n'
+          '• your permission, and Connect pressed on the Health Data page\n\n'
+          'Steps are read only while you use FitNep. iPhones are not '
+          'supported.',
+      confirmLabel: 'Open Health Data',
+      cancelLabel: 'Close',
+    );
+    if (open && context.mounted) {
+      unawaited(context.push(AppRoutes.clientHealthData));
+    }
   }
 }
 

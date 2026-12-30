@@ -1,5 +1,6 @@
 import 'package:fitnep/model/client/health_data_record.dart';
 import 'package:fitnep/view/client/pages/client_activity_page.dart';
+import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/viewmodel/client/client_health_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,13 +37,15 @@ void main() {
           ),
         );
 
-        expect(find.text('Daily Activity'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        // The app bar and the section title.
+        expect(find.text('Daily Activity'), findsNWidgets(2));
         expect(find.text('Synced from Health Connect'), findsOneWidget);
         expect(find.text('5000'), findsOneWidget);
         expect(find.text('2.5 km'), findsOneWidget);
         expect(find.text('30'), findsOneWidget);
         expect(find.text('200 kcal'), findsOneWidget);
-        expect(find.text('HEALTH CONNECT'), findsOneWidget);
+        expect(find.text('HEALTH CONNECT'), findsNWidgets(4));
       },
     );
   });
@@ -77,7 +80,7 @@ void main() {
         );
 
         expect(find.text('DEMO DATA — NOT FROM YOUR DEVICE'), findsOneWidget);
-        expect(find.text('MOCK DATA'), findsOneWidget);
+        expect(find.text('MOCK DATA'), findsNWidgets(4));
         expect(find.text('Synced from Health Connect'), findsNothing);
       },
     );
@@ -113,8 +116,8 @@ void main() {
       'shows dashes instead of fabricated values',
       (tester) async {
         final todayData = const HealthDataToday(
-          totalSteps: 0,
-          totalActiveMinutes: 0,
+          totalSteps: null,
+          totalActiveMinutes: null,
           totalDistanceMeters: null,
           totalActiveCaloriesKcal: null,
           latestRecordedAt: null,
@@ -161,8 +164,60 @@ void main() {
         );
 
         expect(find.text('Could not load activity data'), findsOneWidget);
-        expect(find.text('Try again'), findsOneWidget);
+        // The data source and the figures each have one.
+        expect(find.text('Try again'), findsNWidgets(2));
       },
     );
   });
+  for (final (width, scale) in [(360.0, 1.0), (320.0, 2.0)]) {
+    testWidgets(
+      'Given a connected phone with only steps and distance, when the page '
+      'shows at $width px and ${scale}x text, then missing figures are dashes, '
+      'never null or 0, and nothing overflows',
+      (tester) async {
+        tester.view
+          ..physicalSize = Size(width, 5000)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final record = HealthDataRecord(
+          steps: 8150,
+          activeMinutes: null,
+          distance: 2500,
+          recordedAt: DateTime.now().toUtc(),
+          source: 'HEALTH_CONNECT',
+          isMock: false,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              clientHealthDataConnectedProvider.overrideWithBuild(
+                (ref, _) => HealthConnectStatus.partiallyGranted,
+              ),
+              healthDataRecordsProvider.overrideWith(
+                (ref) async => HealthDataResult(records: [record]),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: const ClientActivityPage(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('8150'), findsOneWidget);
+        expect(find.text('2.5 km'), findsOneWidget);
+        expect(find.text('8150 steps · 2.5 km'), findsOneWidget);
+        expect(find.text('—'), findsNWidgets(2));
+        expect(find.text('Not allowed in Health Connect'), findsNWidgets(2));
+        expect(find.textContaining('null'), findsNothing);
+      },
+    );
+  }
 }

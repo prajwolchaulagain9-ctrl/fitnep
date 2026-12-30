@@ -5,42 +5,47 @@ import 'package:go_router/go_router.dart';
 import '../../../model/client/health_data_record.dart';
 import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_health_data.dart';
+import '../../../viewmodel/client/health_connect_service.dart';
+import '../../../viewmodel/client/step_goal.dart';
+import '../../../viewmodel/client/step_upload.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import '../../shared/formats.dart';
+import '../widgets/health_permissions.dart';
+import '../widgets/step_goal_card.dart';
 
-const _hcUiTag = 'HealthConnectUI';
-
-/// Connect the client's phone to FitNep so steps and activity minutes are
-/// tracked automatically. Part 3 of "Connect My Phone's Health Data": real
-/// Health Connect permission handling replaces the Part 1 toggle. Part 4 adds
-/// mock fixture data for development and demonstration. Part 5 integrates the
-/// health-data repository with the client dashboard: today's steps and
-/// activity minutes are shown with a source indicator, and pull-to-refresh
-/// updates the data. No fabricated readings are ever shown.
+/// Connects the client's phone to FitNep through Health Connect and shows
+/// today's steps and activity minutes with their source. Daily steps are saved
+/// to the client's step history; everything else stays on the phone. No
+/// fabricated readings are ever shown.
 class ClientHealthDataPage extends ConsumerWidget {
-  const ClientHealthDataPage({super.key});
+  const ClientHealthDataPage({required this.clientId, super.key});
+
+  final String clientId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(clientHealthDataConnectedProvider);
-    final connected = status == HealthConnectStatus.granted;
+    final connected = status.isConnected;
+    final allowed = ref.watch(healthPermissionsProvider);
+    final upload = ref.watch(stepUploadProvider);
     final today = ref.watch(healthDataTodayProvider);
-    final todayDesc = today.when(
-      data: (d) =>
-          'steps=${d.totalSteps} minutes=${d.totalActiveMinutes} hasData=${d.hasData} source=${d.sourceDisplayLabel}',
-      loading: () => 'loading',
-      error: (Object e, StackTrace s) => 'error',
-    );
-    debugPrint(
-        '$_hcUiTag · build → status=$status connected=$connected today=$todayDesc');
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: FitAppBar(title: 'Health Data'),
       body: FitPageList(
         onRefresh: () async {
+          await ref
+              .read(clientHealthDataConnectedProvider.notifier)
+              .refreshStatus();
           ref.invalidate(healthDataRecordsProvider);
-          await ref.read(healthDataRecordsProvider.future);
+          ref.invalidate(stepGoalProvider(clientId));
+          // Each section shows its own failure.
+          await Future.wait<Object?>([
+            ref.read(healthDataRecordsProvider.future),
+            ref.read(stepGoalProvider(clientId).future),
+          ]).then<void>((_) {}, onError: (Object _) {});
         },
         children: [
           const SizedBox(height: AppSpacing.lg),
@@ -51,8 +56,9 @@ class ClientHealthDataPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'FitNep can read your steps and activity minutes from your phone '
-            'and show them alongside your meals, water and weight. Nothing is '
-            'shared with your care team unless you choose to.',
+            'and show them alongside your meals, water and weight. Your daily '
+            'steps are saved to your step history. Nothing is shared with your '
+            'care team unless you choose to.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.5,
@@ -61,11 +67,27 @@ class ClientHealthDataPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Steps today'),
           const SizedBox(height: AppSpacing.md),
-          _StepsTodayCard(today: today),
+          _StepsTodayCard(today: today, status: status, allowed: allowed),
+          const SizedBox(height: AppSpacing.md),
+          StepGoalCard(clientId: clientId, today: today),
+          const SizedBox(height: AppSpacing.md),
+          FitActionCard(
+            key: const Key('client_health_data_step_history'),
+            icon: Icons.calendar_month_outlined,
+            title: 'Step history',
+            subtitle:
+                'Your saved daily steps, who can see them and how to '
+                'delete them',
+            onTap: () => context.push(AppRoutes.clientStepHistory),
+          ),
           const SizedBox(height: AppSpacing.md),
           const SectionHeader(title: 'Activity minutes'),
           const SizedBox(height: AppSpacing.md),
-          _ActivityMinutesTodayCard(today: today),
+          _ActivityMinutesTodayCard(
+            today: today,
+            status: status,
+            allowed: allowed,
+          ),
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(title: 'Connection status'),
           const SizedBox(height: AppSpacing.md),
@@ -93,7 +115,7 @@ class ClientHealthDataPage extends ConsumerWidget {
                           ),
                           const SizedBox(height: AppSpacing.xxs),
                           Text(
-                            _statusMessage(status),
+                            _statusMessage(status, allowed),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
@@ -104,30 +126,75 @@ class ClientHealthDataPage extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.lg),
+                if (connected &&
+                    allowed.length < HealthPermission.values.length) ...[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: OutlinedButton.icon(
+                      key: const Key('client_health_data_review_permissions'),
+                      onPressed: () => reviewHealthPermissions(context),
+                      icon: const Icon(Icons.tune_rounded),
+                      label: const Text('Review permissions'),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: status == HealthConnectStatus.unavailable
                       ? _unavailableButton()
                       : connected
                       ? _disconnectButton(ref, context)
-                      : _connectButton(ref, context, status),
+                      : status == HealthConnectStatus.needsInstall
+                      ? _installButton(ref, context)
+                      : status == HealthConnectStatus.error
+                      ? _retryButton(ref)
+                      : _connectButton(ref, context),
                 ),
+                if (connected || status == HealthConnectStatus.denied) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      key: const Key('client_health_data_settings'),
+                      onPressed: () => openHealthConnect(
+                        context,
+                        ref.read(healthConnectServiceProvider).openSettings,
+                      ),
+                      child: const Text('Health Connect settings'),
+                    ),
+                  ),
+                ],
+                if (connected && upload is StepUploadFailed) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  FitInlineError(
+                    title: 'Steps not saved yet',
+                    message: friendlyErrorMessage(
+                      upload.error,
+                      action: 'save your steps',
+                    ),
+                    onRetry: () => ref.invalidate(healthDataRecordsProvider),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.section),
-          _RecordsSection(),
+          _RecordsSection(status: status, allowed: allowed),
           const SizedBox(height: AppSpacing.section),
           if (!connected)
             FitNotice(
               tone: FitTone.info,
               icon: Icons.info_outline_rounded,
               message:
-                  'Real Health Connect permission handling is available on '
-                  'Android. Tap Connect to review and grant the step count and '
-                  'activity permissions FitNep needs. No readings are shown '
-                  'until your phone shares them.',
-              action: status == HealthConnectStatus.unavailable
+                  'FitNep reads steps and activity through Health Connect on '
+                  'Android 9 and newer. Another app or your phone must record '
+                  'them there. No readings are shown until your phone shares '
+                  'them.',
+              action:
+                  status == HealthConnectStatus.unavailable ||
+                      status == HealthConnectStatus.needsInstall ||
+                      status == HealthConnectStatus.error
                   ? null
                   : TextButton(
                       onPressed: () => _connect(ref, context),
@@ -160,35 +227,54 @@ class ClientHealthDataPage extends ConsumerWidget {
   String _statusTitle(HealthConnectStatus status) => switch (status) {
     HealthConnectStatus.granted => 'Connected',
     HealthConnectStatus.unavailable => 'Health Connect Unavailable',
+    HealthConnectStatus.needsInstall => 'Health Connect Needed',
     HealthConnectStatus.partiallyGranted => 'Partially Connected',
     HealthConnectStatus.denied => 'Permission Denied',
     HealthConnectStatus.error => 'Connection Error',
     _ => 'Not Connected',
   };
 
-  String _statusMessage(HealthConnectStatus status) => switch (status) {
+  String _statusMessage(
+    HealthConnectStatus status,
+    Set<HealthPermission> allowed,
+  ) => switch (status) {
     HealthConnectStatus.granted =>
-      'Your phone is sharing activity data with FitNep.',
+      'Your phone is sharing activity data with FitNep.'
+          '${switch ((allowed.contains(HealthPermission.distance), allowed.contains(HealthPermission.calories))) {
+            (true, true) => '',
+            (false, true) => ' Distance is optional and not allowed.',
+            (true, false) => ' Active calories are optional and not allowed.',
+            (false, false) => ' Distance and active calories are optional and not allowed.',
+          }}',
     HealthConnectStatus.unavailable =>
       'Health Connect is not available on this device.',
-    HealthConnectStatus.partiallyGranted => 'Some permissions were granted. Steps and activity data may be incomplete.',
+    HealthConnectStatus.needsInstall =>
+      'Install or update the Health Connect app, then connect.',
+    HealthConnectStatus.partiallyGranted =>
+      '${missingHealthDataText(allowed) ?? 'Some permissions are missing.'} '
+          'FitNep still shows what you allowed.',
     HealthConnectStatus.denied =>
       'Permission was denied. FitNep will not read your activity data. '
-          'You can try again or revoke through Android Health Connect settings.',
+          'You can allow it in Health Connect settings, then connect again.',
     HealthConnectStatus.error =>
       'Could not check Health Connect status. Try again.',
     _ => 'Connect your phone to track steps and activity.',
   };
 
-  Widget _connectButton(
-    WidgetRef ref,
-    BuildContext context,
-    HealthConnectStatus status,
-  ) {
-    final canConnect = status != HealthConnectStatus.granted;
+  Widget _retryButton(WidgetRef ref) {
+    return FilledButton.icon(
+      key: const Key('client_health_data_retry'),
+      onPressed: () =>
+          ref.read(clientHealthDataConnectedProvider.notifier).refreshStatus(),
+      icon: const Icon(Icons.refresh_rounded),
+      label: const Text('Try again'),
+    );
+  }
+
+  Widget _connectButton(WidgetRef ref, BuildContext context) {
     return FilledButton.icon(
       key: const Key('client_health_data_connect'),
-      onPressed: canConnect ? () => _connect(ref, context) : null,
+      onPressed: () => _connect(ref, context),
       icon: const Icon(Icons.phone_android_rounded),
       label: const Text('Connect Health Data'),
     );
@@ -201,6 +287,18 @@ class ClientHealthDataPage extends ConsumerWidget {
       onPressed: () => _confirmDisconnect(ref, context),
       icon: const Icon(Icons.block_rounded),
       label: const Text('Disconnect Health Data'),
+    );
+  }
+
+  Widget _installButton(WidgetRef ref, BuildContext context) {
+    return FilledButton.icon(
+      key: const Key('client_health_data_install'),
+      onPressed: () => openHealthConnect(
+        context,
+        ref.read(healthConnectServiceProvider).install,
+      ),
+      icon: const Icon(Icons.download_rounded),
+      label: const Text('Get Health Connect'),
     );
   }
 
@@ -223,8 +321,9 @@ class ClientHealthDataPage extends ConsumerWidget {
       message:
           'FitNep will stop accessing your step count and activity data. '
           'Your previously recorded health data will not be deleted, but '
-          'FitNep will not read any new data until you reconnect. You can '
-          'reconnect at any time from this screen.',
+          'FitNep will not read or save any new data until you reconnect. You '
+          'can reconnect at any time from this screen. Android keeps the '
+          'permission until you remove it in Health Connect settings.',
     );
     if (!context.mounted || confirmed != true) return;
     await _disconnect(ref, context);
@@ -232,7 +331,17 @@ class ClientHealthDataPage extends ConsumerWidget {
 
   Future<void> _disconnect(WidgetRef ref, BuildContext context) async {
     final notifier = ref.read(clientHealthDataConnectedProvider.notifier);
-    await notifier.disconnect();
+    try {
+      await notifier.disconnect();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showMessage(
+        'FitNep stopped reading, but could not save your choice on this '
+        'phone. Remove the permission in Health Connect settings to be sure.',
+        tone: FitTone.warning,
+      );
+      return;
+    }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showMessage(
       'Health data disconnected. FitNep will stop reading your activity data.',
@@ -251,9 +360,15 @@ class ClientHealthDataPage extends ConsumerWidget {
 /// Shows today's total steps from the health-data repository, with source
 /// indicator and recording date.
 class _StepsTodayCard extends ConsumerWidget {
-  const _StepsTodayCard({required this.today});
+  const _StepsTodayCard({
+    required this.today,
+    required this.status,
+    required this.allowed,
+  });
 
   final AsyncValue<HealthDataToday> today;
+  final HealthConnectStatus status;
+  final Set<HealthPermission> allowed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -261,11 +376,16 @@ class _StepsTodayCard extends ConsumerWidget {
       data: (todayData) => _MetricCard(
         icon: Icons.directions_walk_rounded,
         label: 'Steps today',
-        value: todayData.hasData ? todayData.totalSteps.toString() : '—',
-        caption: todayData.hasData
-            ? '${todayData.latestRecordedAtDisplay ?? ''} · ${todayData.sourceDisplayLabel}'
-            : 'Not connected',
-        tone: todayData.hasData ? FitTone.info : FitTone.neutral,
+        value: todayData.totalSteps?.toString() ?? '—',
+        caption: _caption(
+          todayData,
+          todayData.totalSteps,
+          status,
+          allowed.contains(HealthPermission.steps)
+              ? null
+              : 'Steps are not allowed in Health Connect.',
+        ),
+        tone: todayData.totalSteps != null ? FitTone.info : FitTone.neutral,
         isMock: todayData.isMock,
       ),
       loading: () => _MetricCard(
@@ -283,7 +403,7 @@ class _StepsTodayCard extends ConsumerWidget {
         caption: 'Could not load',
         tone: FitTone.danger,
         isMock: false,
-        error: friendlyErrorMessage(error, action: 'load your steps'),
+        error: _loadFailure(error),
       ),
     );
   }
@@ -292,9 +412,15 @@ class _StepsTodayCard extends ConsumerWidget {
 /// Shows today's total active minutes from the health-data repository, with
 /// source indicator and recording date.
 class _ActivityMinutesTodayCard extends ConsumerWidget {
-  const _ActivityMinutesTodayCard({required this.today});
+  const _ActivityMinutesTodayCard({
+    required this.today,
+    required this.status,
+    required this.allowed,
+  });
 
   final AsyncValue<HealthDataToday> today;
+  final HealthConnectStatus status;
+  final Set<HealthPermission> allowed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -302,13 +428,18 @@ class _ActivityMinutesTodayCard extends ConsumerWidget {
       data: (todayData) => _MetricCard(
         icon: Icons.fitness_center_rounded,
         label: 'Activity minutes',
-        value: todayData.hasData
-            ? todayData.totalActiveMinutes.toString()
-            : '—',
-        caption: todayData.hasData
-            ? '${todayData.latestRecordedAtDisplay ?? ''} · ${todayData.sourceDisplayLabel}'
-            : 'Not connected',
-        tone: todayData.hasData ? FitTone.info : FitTone.neutral,
+        value: todayData.totalActiveMinutes?.toString() ?? '—',
+        caption: _caption(
+          todayData,
+          todayData.totalActiveMinutes,
+          status,
+          allowed.contains(HealthPermission.activity)
+              ? null
+              : 'Activity is not allowed in Health Connect.',
+        ),
+        tone: todayData.totalActiveMinutes != null
+            ? FitTone.info
+            : FitTone.neutral,
         isMock: todayData.isMock,
       ),
       loading: () => _MetricCard(
@@ -326,11 +457,30 @@ class _ActivityMinutesTodayCard extends ConsumerWidget {
         caption: 'Could not load',
         tone: FitTone.danger,
         isMock: false,
-        error: friendlyErrorMessage(error, action: 'load your active minutes'),
+        error: _loadFailure(error),
       ),
     );
   }
 }
+
+/// [notAllowed] says that this figure lacks its permission. Null when it does
+/// not.
+String _caption(
+  HealthDataToday today,
+  int? value,
+  HealthConnectStatus status,
+  String? notAllowed,
+) => value != null
+    ? '${today.latestRecordedAtDisplay ?? ''} · ${today.sourceDisplayLabel}'
+    : switch (status) {
+        HealthConnectStatus.granted || HealthConnectStatus.partiallyGranted =>
+          notAllowed ?? 'Nothing recorded yet today',
+        HealthConnectStatus.error => 'Could not check Health Connect',
+        _ => 'Not connected',
+      };
+
+String _loadFailure(Object error) =>
+    friendlyErrorMessage(error, action: 'load your health data');
 
 /// A metric card that shows today's value, source indicator, and recording date.
 class _MetricCard extends StatelessWidget {
@@ -377,7 +527,10 @@ class _MetricCard extends StatelessWidget {
                         ),
                       )
                     else
-                      Row(
+                      // Wraps on narrow phones and with large text.
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             value,
@@ -386,7 +539,6 @@ class _MetricCard extends StatelessWidget {
                             ),
                           ),
                           if (isMock) ...[
-                            const SizedBox(width: AppSpacing.xs),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.xs,
@@ -405,7 +557,6 @@ class _MetricCard extends StatelessWidget {
                               ),
                             ),
                           ] else ...[
-                            const SizedBox(width: AppSpacing.xs),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.xs,
@@ -446,7 +597,10 @@ class _MetricCard extends StatelessWidget {
 
 /// Shows the list of health data records with source labels.
 class _RecordsSection extends ConsumerWidget {
-  const _RecordsSection();
+  const _RecordsSection({required this.status, required this.allowed});
+
+  final HealthConnectStatus status;
+  final Set<HealthPermission> allowed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -456,18 +610,38 @@ class _RecordsSection extends ConsumerWidget {
         if (result.isLoading) {
           return const FitLoadingState(label: 'Loading health data…');
         }
-        if (result.hasError) {
+        // Without a connection there is nothing to load, so nothing failed.
+        final notConnected = switch (status) {
+          HealthConnectStatus.notRequested ||
+          HealthConnectStatus.denied ||
+          HealthConnectStatus.unavailable ||
+          HealthConnectStatus.needsInstall => true,
+          _ => false,
+        };
+        if (result.hasError && !notConnected) {
           return FitInlineError(
             title: 'Could not load health data',
             message: result.error ?? 'An unexpected error occurred.',
-            onRetry: () => ref.invalidate(healthDataRecordsProvider),
+            onRetry: () async {
+              // The connection itself may be what failed.
+              await ref
+                  .read(clientHealthDataConnectedProvider.notifier)
+                  .refreshStatus();
+              if (context.mounted) ref.invalidate(healthDataRecordsProvider);
+            },
           );
         }
         if (!result.hasData) {
           return FitEmptyState(
             icon: Icons.info_outline_rounded,
             title: 'No health data yet',
-            message: 'Connect your phone to see steps and activity minutes.',
+            message: status == HealthConnectStatus.partiallyGranted
+                ? 'Health Connect has nothing for the last 30 days in the data '
+                      'you allowed.'
+                : status.isConnected
+                ? 'Health Connect has no steps or activity for the last 30 '
+                      'days. An app or your phone must record them there.'
+                : 'Connect your phone to see steps and activity minutes.',
           );
         }
         return FitCard(
@@ -490,7 +664,7 @@ class _RecordsSection extends ConsumerWidget {
       loading: () => const FitLoadingState(label: 'Loading health data…'),
       error: (error, _) => FitInlineError(
         title: 'Could not load health data',
-        message: friendlyErrorMessage(error, action: 'load your health data'),
+        message: _loadFailure(error),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
       ),
     );
@@ -516,7 +690,7 @@ class _RecordTile extends StatelessWidget {
         size: AppSizes.badgeSmall,
       ),
       title: Text(
-        '${record.steps} steps · ${record.activeMinutes} min',
+        formatHealthRecord(record),
         style: theme.textTheme.bodyMedium,
       ),
       subtitle: Column(
@@ -529,37 +703,26 @@ class _RecordTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.xxs),
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxs,
-                ),
-                decoration: BoxDecoration(
-                  color: record.isMock
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.secondaryContainer,
-                  borderRadius: AppRadius.medium,
-                ),
-                child: Text(
-                  record.sourceDisplayLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: record.isMock
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.xxs,
+            ),
+            decoration: BoxDecoration(
+              color: record.isMock
+                  ? theme.colorScheme.primaryContainer
+                  : theme.colorScheme.secondaryContainer,
+              borderRadius: AppRadius.medium,
+            ),
+            child: Text(
+              record.sourceDisplayLabel,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: record.isMock
+                    ? theme.colorScheme.onPrimaryContainer
+                    : theme.colorScheme.onSecondaryContainer,
+                fontWeight: FontWeight.w600,
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                'isMock: ${record.isMock}',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),

@@ -83,6 +83,7 @@ import '../client/pages/client_record_weight_page.dart';
 import '../client/pages/client_water_intake_page.dart';
 import '../client/pages/client_health_data_page.dart';
 import '../client/pages/client_activity_page.dart';
+import '../client/pages/client_step_history_page.dart';
 import '../client/pages/client_health_permission_explanation_page.dart';
 import '../client/pages/client_health_permission_request_page.dart';
 import '../client/widgets/client_bottom_navigation.dart';
@@ -1035,7 +1036,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         name: AppRoutes.clientHealthDataName,
         builder: (context, state) => RouteAccessGate(
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const ClientHealthDataPage(),
+          builder: (_) => ClientHealthDataPage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.clientStepHistory,
+        name: AppRoutes.clientStepHistoryName,
+        builder: (context, state) => RouteAccessGate(
+          requiredPermission: permissionForRoute(state.uri.path)!,
+          builder: (_) => ClientStepHistoryPage(
+            clientId: ref.read(routeSessionProvider).requireValue!.uid,
+          ),
         ),
       ),
       GoRoute(

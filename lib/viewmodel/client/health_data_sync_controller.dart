@@ -1,79 +1,26 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const _hcSyncTag = 'HealthConnectSync';
+import 'client_health_data.dart';
 
-/// The status of health-data synchronization.
-///
-/// [paused] is true when the client has disconnected health data. When paused,
-/// the repository returns an empty result without contacting Health Connect or
-/// mock fixtures, so no further reads happen.
-///
-/// [pendingTasks] tracks the IDs of in-flight synchronization operations so
-/// they can be cancelled when the client disconnects.
-class HealthDataSyncStatus {
-  const HealthDataSyncStatus({
-    required this.paused,
-    required this.pendingTasks,
-  });
+/// True while the signed-in client has disconnected health data since the app
+/// started. Nothing is read then, not even mock data. Whether Health Connect is
+/// connected at all is kept per account (`clientHealthDataConnectedProvider`).
+final healthDataPausedProvider = Provider<bool>(
+  (ref) => ref
+      .watch(healthDataPausesProvider)
+      .contains(ref.watch(healthDataOwnerProvider)),
+);
 
-  final bool paused;
-  final Set<String> pendingTasks;
-}
+/// The accounts that disconnected since the app started. One client's choice
+/// never stops the readings of another client on the same phone.
+final healthDataPausesProvider =
+    NotifierProvider<HealthDataPauses, Set<String>>(HealthDataPauses.new);
 
-/// Controls whether health-data reads are allowed.
-///
-/// When paused, the repository returns an empty result without contacting
-/// Health Connect or mock fixtures. This is used when the client disconnects
-/// health data to immediately stop all read operations.
-class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
+class HealthDataPauses extends Notifier<Set<String>> {
   @override
-  HealthDataSyncStatus build() =>
-      const HealthDataSyncStatus(paused: false, pendingTasks: {});
+  Set<String> build() => const {};
 
-  /// Pauses all health-data reads.
-  void pause() {
-    debugPrint('$_hcSyncTag · pause → health-data reads paused');
-    state = HealthDataSyncStatus(
-      paused: true,
-      pendingTasks: state.pendingTasks,
-    );
-  }
+  void pause(String uid) => state = {...state, uid};
 
-  /// Resumes health-data reads (called when the client reconnects).
-  void resume() {
-    debugPrint('$_hcSyncTag · resume → health-data reads resumed');
-    state = HealthDataSyncStatus(
-      paused: false,
-      pendingTasks: state.pendingTasks,
-    );
-  }
-
-  /// Registers a pending synchronization task by ID.
-  void addPendingTask(String taskId) {
-    state = HealthDataSyncStatus(
-      paused: state.paused,
-      pendingTasks: {...state.pendingTasks, taskId},
-    );
-  }
-
-  /// Removes a completed or cancelled synchronization task by ID.
-  void removePendingTask(String taskId) {
-    final updated = Set<String>.from(state.pendingTasks)..remove(taskId);
-    state = HealthDataSyncStatus(paused: state.paused, pendingTasks: updated);
-  }
-
-  /// Cancels all pending synchronization tasks.
-  void cancelAllPendingTasks() {
-    state = HealthDataSyncStatus(paused: state.paused, pendingTasks: {});
-  }
+  void resume(String uid) => state = {...state}..remove(uid);
 }
-
-/// Controls whether health-data synchronization is active.
-///
-/// When paused, the repository returns an empty result without contacting
-/// Health Connect or mock fixtures, so no further reads happen.
-final healthDataSyncControllerProvider =
-    NotifierProvider<_HealthDataSyncController, HealthDataSyncStatus>(
-      _HealthDataSyncController.new,
-    );

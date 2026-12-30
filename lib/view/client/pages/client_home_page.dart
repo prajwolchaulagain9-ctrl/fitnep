@@ -94,6 +94,7 @@ class ClientHomePage extends ConsumerWidget {
           ref.read(ownConsultationsProvider(clientId).future),
           ref.read(clientEngagementProvider(clientId).future),
           ref.read(waterTrackerProvider(clientId).notifier).refresh(),
+          ref.read(clientHealthDataConnectedProvider.notifier).refreshStatus(),
           ref.read(healthDataRecordsProvider.future),
         ]).then<void>((_) {}, onError: (Object _) {});
       },

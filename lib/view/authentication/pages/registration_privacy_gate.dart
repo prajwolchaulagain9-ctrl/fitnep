@@ -9,11 +9,14 @@ import '../../routes/app_routes.dart';
 import '../../routes/public_navigation.dart';
 import '../../../repo/authentication/registration_privacy.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart';
+import '../../client/pages/step_history_deletion_page.dart';
 import '../sign_out_to_welcome.dart';
 import '../../../widgets/legal_links.dart';
 import '../../../widgets/wellness_illustration.dart';
 import '../../../viewmodel/theme/theme_mode_controller.dart';
 import '../widgets/auth_submit_button.dart';
+
+const deleteStepHistoryKey = Key('privacy_delete_step_history');
 
 class RegistrationPrivacyGate extends ConsumerWidget {
   const RegistrationPrivacyGate({required this.child, this.uid, super.key});
@@ -222,6 +225,30 @@ class _ConsentFormState extends ConsumerState<_ConsentForm> {
           loading: _busy,
         ),
         _SwitchAccount(enabled: !_busy),
+        const SizedBox(height: AppSpacing.section),
+        FitSection(
+          title: 'If you do not agree',
+          children: [
+            const Text(
+              'You can still permanently delete the daily steps FitNep has '
+              'saved for you, without accepting the Privacy Policy.',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            OutlinedButton(
+              key: deleteStepHistoryKey,
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(
+                      StepHistoryDeletionPage.open(
+                        context,
+                        clientId: widget.uid,
+                        withoutPolicy: true,
+                      ),
+                    ),
+              child: const Text('Delete my stored step history'),
+            ),
+          ],
+        ),
       ],
     ),
   );

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/client/health_data_record.dart';
+import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import '../../shared/formats.dart';
 
 /// A dedicated screen that shows the client's daily activity: steps, distance,
 /// active minutes and estimated calories read from the device.
@@ -32,7 +34,8 @@ class ClientActivityPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.lg),
           SectionHeader(
             title: 'Daily Activity',
-            subtitle: 'Steps, distance, active minutes and estimated calories '
+            subtitle:
+                'Steps, distance, active minutes and estimated calories '
                 'from your device.',
           ),
           const SizedBox(height: AppSpacing.md),
@@ -63,9 +66,9 @@ class _DataSourceBanner extends ConsumerWidget {
             : 'Synced from Health Connect',
         message: todayData.isMock
             ? 'These figures are demo/sample data used for testing and '
-                'development. They are not synchronised from your device.'
+                  'development. They are not synchronised from your device.'
             : 'Steps, distance, active minutes and estimated calories are '
-                'read from your phone through Health Connect.',
+                  'read from your phone through Health Connect.',
         tone: todayData.isMock ? FitTone.warning : FitTone.info,
         icon: todayData.isMock
             ? Icons.flash_on_rounded
@@ -74,7 +77,7 @@ class _DataSourceBanner extends ConsumerWidget {
       loading: () => const FitLoadingState(label: 'Loading…'),
       error: (error, _) => FitInlineError(
         title: 'Could not load data source',
-        message: error.toString(),
+        message: friendlyErrorMessage(error, action: 'load your activity'),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
       ),
     );
@@ -89,78 +92,68 @@ class _MetricGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final connected = ref.watch(clientHealthDataConnectedProvider).isConnected;
+    final allowed = ref.watch(healthPermissionsProvider);
+    String? missing(num? value, HealthPermission permission) => value != null
+        ? null
+        : !connected
+        ? 'Not connected'
+        : allowed.contains(permission)
+        ? 'Nothing recorded yet today'
+        : 'Not allowed in Health Connect';
     return today.when(
-      data: (todayData) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      data: (todayData) => FitTileGrid(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _ActivityCard(
-                  icon: Icons.directions_walk_rounded,
-                  label: 'Steps',
-                  value: todayData.hasData
-                      ? todayData.totalSteps.toString()
-                      : '—',
-                  unit: 'steps',
-                  sourceLabel: todayData.sourceDisplayLabel,
-                  isMock: todayData.isMock,
-                  hasData: todayData.hasData,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _ActivityCard(
-                  icon: Icons.route_rounded,
-                  label: 'Distance',
-                  value: todayData.hasData &&
-                          todayData.totalDistanceMeters != null
-                      ? '${_formatDistanceKm(todayData.totalDistanceMeters!)} km'
-                      : '—',
-                  unit: 'distance',
-                  sourceLabel: todayData.sourceDisplayLabel,
-                  isMock: todayData.isMock,
-                  hasData: todayData.hasData &&
-                      todayData.totalDistanceMeters != null,
-                ),
-              ),
-            ],
+          _ActivityCard(
+            icon: Icons.directions_walk_rounded,
+            label: 'Steps',
+            value: todayData.totalSteps?.toString() ?? '—',
+            unit: 'steps',
+            sourceLabel: todayData.sourceDisplayLabel,
+            isMock: todayData.isMock,
+            missing: missing(todayData.totalSteps, HealthPermission.steps),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _ActivityCard(
-                  icon: Icons.fitness_center_rounded,
-                  label: 'Active Minutes',
-                  value: todayData.hasData
-                      ? todayData.totalActiveMinutes.toString()
-                      : '—',
-                  unit: 'minutes',
-                  sourceLabel: todayData.sourceDisplayLabel,
-                  isMock: todayData.isMock,
-                  hasData: todayData.hasData,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _ActivityCard(
-                  icon: Icons.local_fire_department_rounded,
-                  label: 'Estimated Calories',
-                  value: todayData.hasData &&
-                          todayData.totalActiveCaloriesKcal != null
-                      ? '${_formatCalories(todayData.totalActiveCaloriesKcal!)} kcal'
-                      : '—',
-                  unit: 'calories',
-                  sourceLabel: todayData.sourceDisplayLabel,
-                  isMock: todayData.isMock,
-                  hasData: todayData.hasData &&
-                      todayData.totalActiveCaloriesKcal != null,
-                ),
-              ),
-            ],
+          _ActivityCard(
+            icon: Icons.route_rounded,
+            label: 'Distance',
+            value: switch (todayData.totalDistanceMeters) {
+              final metres? => formatDistance(metres),
+              null => '—',
+            },
+            unit: 'distance',
+            sourceLabel: todayData.sourceDisplayLabel,
+            isMock: todayData.isMock,
+            missing: missing(
+              todayData.totalDistanceMeters,
+              HealthPermission.distance,
+            ),
+          ),
+          _ActivityCard(
+            icon: Icons.fitness_center_rounded,
+            label: 'Active Minutes',
+            value: todayData.totalActiveMinutes?.toString() ?? '—',
+            unit: 'minutes',
+            sourceLabel: todayData.sourceDisplayLabel,
+            isMock: todayData.isMock,
+            missing: missing(
+              todayData.totalActiveMinutes,
+              HealthPermission.activity,
+            ),
+          ),
+          _ActivityCard(
+            icon: Icons.local_fire_department_rounded,
+            label: 'Estimated Calories',
+            value: switch (todayData.totalActiveCaloriesKcal) {
+              final kcal? => '${formatMeasurement(kcal)} kcal',
+              null => '—',
+            },
+            unit: 'calories',
+            sourceLabel: todayData.sourceDisplayLabel,
+            isMock: todayData.isMock,
+            missing: missing(
+              todayData.totalActiveCaloriesKcal,
+              HealthPermission.calories,
+            ),
           ),
         ],
       ),
@@ -178,19 +171,10 @@ class _MetricGrid extends ConsumerWidget {
       ),
       error: (error, _) => FitInlineError(
         title: 'Could not load activity data',
-        message: error.toString(),
+        message: friendlyErrorMessage(error, action: 'load your activity'),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
       ),
     );
-  }
-
-  static String _formatDistanceKm(double meters) {
-    final km = meters / 1000.0;
-    return km == km.roundToDouble() ? km.toStringAsFixed(0) : km.toStringAsFixed(1);
-  }
-
-  static String _formatCalories(double kcal) {
-    return kcal == kcal.roundToDouble() ? kcal.toStringAsFixed(0) : kcal.toStringAsFixed(1);
   }
 }
 
@@ -203,17 +187,17 @@ class _ActivityCard extends StatelessWidget {
     required this.unit,
     required this.sourceLabel,
     required this.isMock,
-    required this.hasData,
+    this.missing,
   });
 
   /// A shimmering placeholder shown while data loads.
   const _ActivityCard.skeleton({required this.label})
-      : icon = Icons.directions_walk_rounded,
-        value = '—',
-        unit = '',
-        sourceLabel = '—',
-        isMock = false,
-        hasData = false;
+    : icon = Icons.directions_walk_rounded,
+      value = '—',
+      unit = '',
+      sourceLabel = '—',
+      isMock = false,
+      missing = null;
 
   final IconData icon;
   final String label;
@@ -221,7 +205,9 @@ class _ActivityCard extends StatelessWidget {
   final String unit;
   final String sourceLabel;
   final bool isMock;
-  final bool hasData;
+
+  /// Why there is no value. Null when there is one.
+  final String? missing;
 
   @override
   Widget build(BuildContext context) {
@@ -272,7 +258,9 @@ class _ActivityCard extends StatelessWidget {
               ),
             )
           else
-            Row(
+            Wrap(
+              spacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   value,
@@ -280,8 +268,7 @@ class _ActivityCard extends StatelessWidget {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (unit.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.xs),
+                if (unit.isNotEmpty)
                   Text(
                     unit,
                     style: theme.textTheme.bodyLarge?.copyWith(
@@ -289,7 +276,6 @@ class _ActivityCard extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ],
               ],
             ),
           const SizedBox(height: AppSpacing.xs),
@@ -314,11 +300,11 @@ class _ActivityCard extends StatelessWidget {
               ),
             ),
           ),
-          if (!hasData)
+          if (missing case final missing?)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
-                'Not connected',
+                missing,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -362,7 +348,8 @@ class _RecordsSection extends ConsumerWidget {
                     ),
                   ),
                   const Divider(height: 1),
-                  for (final record in result.records) _RecordTile(record: record),
+                  for (final record in result.records)
+                    _RecordTile(record: record),
                 ],
               ),
             ),
@@ -394,7 +381,7 @@ class _RecordTile extends StatelessWidget {
         size: AppSizes.badgeSmall,
       ),
       title: Text(
-        '${record.steps} steps · ${record.activeMinutes} min',
+        formatHealthRecord(record),
         style: theme.textTheme.bodyMedium,
       ),
       subtitle: Column(
@@ -407,7 +394,10 @@ class _RecordTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.xxs),
-          Row(
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xxs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -430,7 +420,6 @@ class _RecordTile extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
               Text(
                 'isMock: ${record.isMock}',
                 style: theme.textTheme.labelSmall?.copyWith(

@@ -217,6 +217,8 @@ Future<void> _pumpPage(
   ThemeData? theme,
   String? reviewPlanId,
   ClientIntake? assignedIntake,
+  bool plansOnly = true,
+  String? initialCategory,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -242,7 +244,8 @@ Future<void> _pumpPage(
         theme: theme,
         home: ClientRecordsPage(
           clientId: 'client',
-          plansOnly: true,
+          plansOnly: plansOnly,
+          initialCategory: initialCategory,
           reviewPlanId: reviewPlanId,
         ),
       ),
@@ -252,6 +255,42 @@ Future<void> _pumpPage(
 }
 
 void main() {
+  for (final (role, offered) in [
+    (FitNepRole.admin, false),
+    (FitNepRole.staff, true),
+    (FitNepRole.dietitian, true),
+    (FitNepRole.client, true),
+  ]) {
+    testWidgets(
+      "Given a ${role.name}, when they choose a record category, then Device activity is offered: $offered",
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await _pumpPage(
+          tester,
+          const [],
+          role: role,
+          plansOnly: false,
+          // A link to the category does not bring it back either.
+          initialCategory: 'activity-data',
+        );
+        final show = find.byTooltip('Show records');
+        if (show.evaluate().isNotEmpty) {
+          await tester.tap(show);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        expect(find.text('Nutrition records'), findsWidgets);
+        expect(
+          find.text('Device activity'),
+          offered ? findsWidgets : findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets(
     "Given a submitted plan, when staff approve and publish it, then both actions complete in one step",
     (tester) async {

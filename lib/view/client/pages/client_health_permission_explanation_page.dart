@@ -61,6 +61,18 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
                       'Activity information your phone or watch records, such '
                       'as active minutes and movement.',
                 ),
+                const Divider(
+                  height: 1,
+                  indent: AppSizes.badge + AppSpacing.md,
+                ),
+                _PermissionDataItem(
+                  icon: Icons.route_rounded,
+                  title: 'Distance and active calories',
+                  description:
+                      'Optional. Only you can see them, on your Daily Activity '
+                      'and Health Data screens. They are not uploaded to FitNep '
+                      'or shared with your care team.',
+                ),
               ],
             ),
           ),
@@ -78,6 +90,13 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
                     'Your activity data will be shown on your Health Data '
                     'screen alongside your meals, water, and weight. It helps '
                     'you and your care team see your full picture.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  Text(
+                    'FitNep saves your daily step totals to your account so '
+                    'that you can see your step history. Activity minutes, '
+                    'distance and calories stay on this phone. FitNep reads the last 30 days, and only '
+                    'while you use the app.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   Text(
@@ -108,7 +127,8 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
                   ),
                   Text(
                     'You can disconnect at any time from the Health Data '
-                    'screen. FitNep will stop reading your activity data.',
+                    'screen. FitNep will stop reading your activity data. Steps '
+                    'already saved stay until you delete them.',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ],
@@ -126,8 +146,13 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
               ),
               FilledButton(
                 key: const Key('client_health_permission_continue'),
-                onPressed: () =>
-                    context.push(AppRoutes.clientHealthPermissionRequest),
+                onPressed: () async {
+                  final answered = await context.push<bool>(
+                    AppRoutes.clientHealthPermissionRequest,
+                  );
+                  // Android was asked: back to where the client started.
+                  if (answered == true && context.mounted) context.pop();
+                },
                 child: const Text('Continue'),
               ),
             ],

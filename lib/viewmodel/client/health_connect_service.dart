@@ -1,237 +1,175 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const _hcTag = 'HealthConnect';
+final healthConnectServiceProvider = Provider<HealthConnectService>(
+  (ref) => const HealthConnectService(),
+);
 
-/// The result of checking Health Connect availability and permissions.
+/// What FitNep may ask to read, by the names of `HealthConnectReader.kt`.
+enum HealthPermission { steps, activity, distance, calories }
+
+/// The status with exactly what the client allows. [allowed] is empty unless
+/// the status is connected.
+typedef HealthConnectAccess = ({
+  HealthConnectStatus status,
+  Set<HealthPermission> allowed,
+});
+
+/// Whether FitNep can read the client's activity from Health Connect.
 enum HealthConnectStatus {
-  /// Health Connect is not available on this device (app not installed or
-  /// unsupported Android version).
+  /// This phone cannot run Health Connect.
   unavailable,
 
-  /// Health Connect is available but no permissions have been granted yet.
+  /// The Health Connect app must be installed or updated first (Android 13 and
+  /// older).
+  needsInstall,
+
+  /// The client has not connected FitNep, has disconnected it, or took the
+  /// permission away again.
   notRequested,
 
-  /// Some but not all requested permissions were granted.
+  /// Something may be read, but not both steps and activity.
   partiallyGranted,
 
-  /// All requested permissions (steps and activity) were granted.
+  /// Steps and activity may be read. Distance and active calories are extras
+  /// that the client may leave out.
   granted,
 
-  /// The permission request failed for an unexpected reason.
+  /// Health Connect did not answer.
   error,
 
-  /// The client denied all requested permissions.
-  denied,
+  /// The client was asked and allowed nothing.
+  denied;
+
+  /// Whether FitNep reads anything in this state.
+  bool get isConnected => this == granted || this == partiallyGranted;
 }
 
-/// Dedicated service for Android Health Connect integration.
-///
-/// All Health Connect logic lives here so UI widgets never contain platform
-/// permission code. The service talks to the native Android plugin through a
-/// Flutter method channel.
-///
-/// Real Health Connect integration: this contacts the Android system. It does
-/// not fabricate readings. If Health Connect is unavailable or permissions are
-/// denied, the service reports that state truthfully.
+/// What one 24-hour day holds in Health Connect. Null means that nothing was
+/// recorded or that FitNep may not read it, never 0.
+typedef HealthConnectDay = ({
+  DateTime start,
+  int? steps,
+  int? activeMinutes,
+  double? distanceMeters,
+  double? activeCaloriesKcal,
+});
+
+/// The days read at [observedAt], by the phone's clock.
+typedef HealthConnectReading = ({
+  DateTime observedAt,
+  List<HealthConnectDay> days,
+});
+
+/// The method channel to Android Health Connect
+/// (`health_connect/HealthConnectPlugin.kt`). It only reads, and reports what
+/// Health Connect answers. Other platforms have no such channel.
 class HealthConnectService {
-  HealthConnectService();
+  const HealthConnectService();
 
-  static const _channel = MethodChannel('fitnep/health_connect');
-  static bool get _supported => !kIsWeb && Platform.isAndroid;
+  static const channel = MethodChannel('fitnep/health_connect');
 
-  /// Whether Health Connect is available on this device.
-  Future<bool> isAvailable() async {
-    if (!_supported) return false;
-    debugPrint('$_hcTag · isAvailable → calling native');
+  /// Whether Health Connect can be used, whatever the permissions.
+  Future<HealthConnectStatus?> _obstacle() async =>
+      switch (await channel.invokeMethod<String>('availability')) {
+        'available' => null,
+        'install' => HealthConnectStatus.needsInstall,
+        _ => HealthConnectStatus.unavailable,
+      };
+
+  /// The current permissions. Never asks the client anything.
+  Future<HealthConnectAccess> getAccess() => _access('granted');
+
+  /// Shows Android's permission screen and returns once the client answered.
+  /// After repeated refusals Android may stop showing it, depending on its
+  /// version and permission behaviour. The client may then need to open Health
+  /// Connect settings.
+  Future<HealthConnectAccess> requestPermissions() async {
+    final access = await _access('requestPermissions');
+    return access.status == HealthConnectStatus.notRequested
+        ? _nothing(HealthConnectStatus.denied)
+        : access;
+  }
+
+  static HealthConnectAccess _nothing(HealthConnectStatus status) =>
+      (status: status, allowed: const {});
+
+  Future<HealthConnectAccess> _access(String method) async {
     try {
-      final available =
-          await _channel.invokeMethod<bool>('isAvailable') == true;
-      debugPrint('$_hcTag · isAvailable → native response: $available');
-      return available;
+      if (await _obstacle() case final obstacle?) return _nothing(obstacle);
+      final names = await channel.invokeListMethod<String>(method) ?? [];
+      final allowed = {
+        for (final permission in HealthPermission.values)
+          if (names.contains(permission.name)) permission,
+      };
+      if (allowed.isEmpty) return _nothing(HealthConnectStatus.notRequested);
+      return (
+        status:
+            allowed.contains(HealthPermission.steps) &&
+                allowed.contains(HealthPermission.activity)
+            ? HealthConnectStatus.granted
+            : HealthConnectStatus.partiallyGranted,
+        allowed: allowed,
+      );
+    } on MissingPluginException {
+      return _nothing(HealthConnectStatus.unavailable);
+    } on PlatformException {
+      return _nothing(HealthConnectStatus.error);
+    }
+  }
+
+  /// Totals of 24-hour days from [start] until now. Health Connect counts a
+  /// walk once when several apps recorded it; never add its records up here.
+  Future<HealthConnectReading> readDays(DateTime start) async {
+    final answer = await channel.invokeMapMethod<String, Object?>('readDays', {
+      'start': start.millisecondsSinceEpoch,
+    });
+    if (answer case {
+      'observed': final int observed,
+      'days': final List<Object?> days,
+    }) {
+      return (
+        observedAt: _instant(observed),
+        days: [
+          for (final day in days)
+            if (day case {
+              'start': final int start,
+              'steps': final int? steps,
+              'active_minutes': final int? activeMinutes,
+              'distance_meters': final double? distanceMeters,
+              'active_calories_kcal': final double? activeCaloriesKcal,
+            })
+              (
+                start: _instant(start),
+                steps: steps,
+                activeMinutes: activeMinutes,
+                distanceMeters: distanceMeters,
+                activeCaloriesKcal: activeCaloriesKcal,
+              )
+            else
+              throw const FormatException('Invalid Health Connect day.'),
+        ],
+      );
+    }
+    throw const FormatException('Invalid Health Connect answer.');
+  }
+
+  static DateTime _instant(int millis) =>
+      DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+
+  /// Opens FitNep's permissions in Health Connect. False when it cannot.
+  Future<bool> openSettings() => _open('openSettings');
+
+  /// Opens Health Connect in the Play Store. False when it cannot.
+  Future<bool> install() => _open('install');
+
+  Future<bool> _open(String method) async {
+    try {
+      return await channel.invokeMethod<bool>(method) == true;
     } on MissingPluginException {
       return false;
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · isAvailable → PlatformException: ${e.message}');
+    } on PlatformException {
       return false;
-    }
-  }
-
-  /// The current permission status for steps and activity data.
-  Future<HealthConnectStatus> getStatus() async {
-    if (!_supported) return HealthConnectStatus.unavailable;
-    debugPrint('$_hcTag · getStatus → calling native getPermissionStatus');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'getPermissionStatus',
-      );
-      if (result == null) {
-        debugPrint('$_hcTag · getStatus → native response: null');
-        return HealthConnectStatus.notRequested;
-      }
-
-      final granted =
-          (result['granted'] as List<dynamic>?)?.cast<String>().toList() ??
-          <String>[];
-      final denied =
-          (result['denied'] as List<dynamic>?)?.cast<String>().toList() ??
-          <String>[];
-      debugPrint(
-        '$_hcTag · getStatus → native response: granted=$granted denied=$denied',
-      );
-
-      if (granted.isNotEmpty && denied.isEmpty) {
-        debugPrint('$_hcTag · getStatus → parsed: granted');
-        return HealthConnectStatus.granted;
-      }
-      if (granted.isNotEmpty && denied.isNotEmpty) {
-        debugPrint('$_hcTag · getStatus → parsed: partiallyGranted');
-        return HealthConnectStatus.partiallyGranted;
-      }
-      if (denied.isNotEmpty) {
-        debugPrint(
-          '$_hcTag · getStatus → parsed: notRequested (denied non-empty)',
-        );
-        return HealthConnectStatus.notRequested;
-      }
-      debugPrint('$_hcTag · getStatus → parsed: notRequested');
-      return HealthConnectStatus.notRequested;
-    } on MissingPluginException {
-      return HealthConnectStatus.unavailable;
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · getStatus → PlatformException: ${e.message}');
-      return HealthConnectStatus.error;
-    }
-  }
-
-  /// Requests Health Connect permissions for steps and activity data.
-  ///
-  /// Returns the outcome of the request. The system permission dialog is shown
-  /// to the user; this method only returns after the user responds.
-  Future<HealthConnectStatus> requestPermissions() async {
-    if (!_supported) return HealthConnectStatus.unavailable;
-    debugPrint('$_hcTag · requestPermissions → calling native');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'requestPermissions',
-      );
-      final outcome = result?['outcome'] as String?;
-      final granted =
-          (result?['granted'] as List<dynamic>?)?.cast<String>().toList() ??
-          <String>[];
-      final denied =
-          (result?['denied'] as List<dynamic>?)?.cast<String>().toList() ??
-          <String>[];
-      debugPrint(
-        '$_hcTag · requestPermissions → native response: outcome=$outcome granted=$granted denied=$denied',
-      );
-      switch (outcome) {
-        case 'granted':
-          debugPrint('$_hcTag · requestPermissions → parsed: granted');
-          return HealthConnectStatus.granted;
-        case 'denied':
-          debugPrint('$_hcTag · requestPermissions → parsed: denied');
-          return HealthConnectStatus.denied;
-        default:
-          debugPrint('$_hcTag · requestPermissions → parsed: notRequested');
-          return HealthConnectStatus.notRequested;
-      }
-    } on MissingPluginException {
-      return HealthConnectStatus.unavailable;
-    } on PlatformException catch (e) {
-      debugPrint(
-        '$_hcTag · requestPermissions → PlatformException: ${e.message}',
-      );
-      return HealthConnectStatus.error;
-    }
-  }
-
-  /// Revokes Health Connect permissions.
-  ///
-  /// Returns true if the revocation request was sent to the system. On Android
-  /// there is no public API to programmatically revoke Health Connect
-  /// permissions, so this returns false and the client must revoke permission
-  /// through the Android Health Connect settings. FitNep stops its own reads
-  /// regardless of the return value.
-  Future<bool> revokePermissions() async {
-    if (!_supported) return false;
-    try {
-      final result = await _channel.invokeMethod<bool>('revokePermissions');
-      return result == true;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException catch (_) {
-      return false;
-    }
-  }
-
-  /// Reads today's step count from Health Connect.
-  Future<Map<String, dynamic>?> readSteps() async {
-    debugPrint('$_hcTag · readSteps → calling native');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'readSteps',
-      );
-      debugPrint('$_hcTag · readSteps → native response: $result');
-      return result?.cast<String, dynamic>();
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · readSteps → PlatformException: ${e.message}');
-      return null;
-    }
-  }
-
-  /// Reads today's active minutes from Health Connect exercise sessions.
-  Future<Map<String, dynamic>?> readActivity() async {
-    debugPrint('$_hcTag · readActivity → calling native');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'readActivity',
-      );
-      debugPrint('$_hcTag · readActivity → native response: $result');
-      return result?.cast<String, dynamic>();
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · readActivity → PlatformException: ${e.message}');
-      return null;
-    }
-  }
-
-  /// Reads today's total distance from Health Connect distance records.
-  ///
-  /// Returns the total distance in **meters** under the key
-  /// `"totalDistanceMeters"`, along with `"recordCount"` and `"source"`.
-  /// Returns null when the platform call fails.
-  Future<Map<String, dynamic>?> readDistance() async {
-    debugPrint('$_hcTag · readDistance → calling native');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'readDistance',
-      );
-      debugPrint('$_hcTag · readDistance → native response: $result');
-      return result?.cast<String, dynamic>();
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · readDistance → PlatformException: ${e.message}');
-      return null;
-    }
-  }
-
-  /// Reads today's total active calories burned from Health Connect.
-  ///
-  /// Returns the total active calories in **kcal** under the key
-  /// `"totalActiveCaloriesKcal"`, along with `"recordCount"` and `"source"`.
-  /// Returns null when the platform call fails.
-  Future<Map<String, dynamic>?> readCalories() async {
-    debugPrint('$_hcTag · readCalories → calling native');
-    try {
-      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-        'readCalories',
-      );
-      debugPrint('$_hcTag · readCalories → native response: $result');
-      return result?.cast<String, dynamic>();
-    } on PlatformException catch (e) {
-      debugPrint('$_hcTag · readCalories → PlatformException: ${e.message}');
-      return null;
     }
   }
 }

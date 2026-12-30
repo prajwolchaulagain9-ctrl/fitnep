@@ -4,21 +4,27 @@ import 'dart:io';
 import 'package:fitnep/model/client/client_health_measurements.dart';
 import 'package:fitnep/model/client/weight_record.dart';
 import 'package:fitnep/model/onboarding/client_onboarding_status.dart';
+import 'package:fitnep/repo/client/health_connection_store.dart';
+import 'package:fitnep/view/client/pages/client_health_data_page.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_record_weight_page.dart';
 import 'package:fitnep/view/client/pages/client_water_intake_page.dart';
 import 'package:fitnep/view/client/pages/client_wellness_page.dart';
 import 'package:fitnep/view/client/widgets/client_engagement_sections.dart';
 import 'package:fitnep/view/client/widgets/client_health_overview.dart';
+import 'package:fitnep/viewmodel/client/client_health_data.dart';
 import 'package:fitnep/viewmodel/client/water_intake.dart';
 import 'package:fitnep/viewmodel/client/weight_history.dart';
 import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/client_home_app.dart';
+import '../../../support/fake_health_connect.dart';
 import '../../../support/fake_water_server.dart';
 import '../../../support/weight_sources.dart';
 
@@ -240,24 +246,23 @@ void main() {
         // Home is where it was left.
         expect(find.byKey(tile).hitTestable(), findsOneWidget);
       }
-      for (final (page, tile, title, explanation) in [
-        (2, _sleep, 'Sleep Tracking', 'no sleep times are shown'),
-        (3, _steps, 'Steps Counter', 'no steps are shown'),
-      ]) {
-        expect(tileTexts(tester, tile), [title, '—', 'Not connected']);
-        await _toPage(tester, page);
-        await _tap(tester, tile);
-        final dialog = find.byType(AlertDialog);
-        for (final text in [title, explanation]) {
-          expect(
-            find.descendant(of: dialog, matching: find.textContaining(text)),
-            findsOneWidget,
-          );
-        }
-        await tester.tap(find.text('OK'));
-        await tester.pumpAndSettle();
-        expect(dialog, findsNothing);
+      expect(tileTexts(tester, _sleep), [
+        'Sleep Tracking',
+        '—',
+        'Not connected',
+      ]);
+      await _toPage(tester, 2);
+      await _tap(tester, _sleep);
+      final dialog = find.byType(AlertDialog);
+      for (final text in ['Sleep Tracking', 'no sleep times are shown']) {
+        expect(
+          find.descendant(of: dialog, matching: find.textContaining(text)),
+          findsOneWidget,
+        );
       }
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
     },
   );
 
@@ -286,6 +291,242 @@ void main() {
       expect(find.byType(ClientWellnessPage), findsOneWidget);
     },
   );
+
+  group('Steps Counter', () {
+    late FakeHealthConnect phone;
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues({});
+      phone = FakeHealthConnect()..granted = {'steps', 'activity'};
+    });
+
+    Future<ProviderContainer> openHome(
+      WidgetTester tester, {
+      bool connected = true,
+      ThemeMode mode = ThemeMode.light,
+      double textScale = 1,
+      Size size = const Size(400, 1600),
+    }) async {
+      if (connected) {
+        await HealthConnectionStore().setConnected(homeClient, connected: true);
+      }
+      return openClientHome(
+        tester,
+        HomeSources(),
+        mode: mode,
+        textScale: textScale,
+        size: size,
+        overrides: [healthDataOwnerProvider.overrideWithValue(homeClient)],
+      );
+    }
+
+    for (final (name, steps, value, caption) in [
+      ('8,150 steps', 8150, '8,150', 'Today, from Health Connect'),
+      ('a recorded zero', 0, '0', 'Today, from Health Connect'),
+      ('no steps', null, '—', 'No steps recorded yet today'),
+    ]) {
+      testWidgets(
+        'Given a connected phone with $name today, when Home shows, then the card says so, reads once and opens Health Data',
+        (tester) async {
+          // Yesterday's steps are never shown as today's.
+          phone.steps[1] = 4321;
+          if (steps != null) phone.steps[0] = steps;
+          await openHome(tester);
+          expect(tileTexts(tester, _steps), ['Steps Counter', value, caption]);
+          expect(phone.count('readDays'), 1);
+          await _toPage(tester, 3);
+          await _tap(tester, _steps);
+          expect(find.byType(ClientHealthDataPage), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      'Given only activity is allowed, when Home shows, then the card points to the permission instead of 0 steps',
+      (tester) async {
+        phone
+          ..granted = {'activity'}
+          ..steps[0] = 8150
+          ..minutes[0] = 30;
+        await openHome(tester);
+        expect(tileTexts(tester, _steps), [
+          'Steps Counter',
+          '—',
+          'Steps are not allowed in Health Connect',
+        ]);
+      },
+    );
+
+    testWidgets(
+      'Given steps on the card, when a later reading fails, then the old steps go and it says so',
+      (tester) async {
+        phone.steps[0] = 8150;
+        await openHome(tester);
+        phone.readFailure = PlatformException(code: 'failed');
+        await _pullDown(tester);
+        expect(tileTexts(tester, _steps), [
+          'Steps Counter',
+          '—',
+          'Could not read your steps',
+        ]);
+      },
+    );
+
+    for (final disconnect in [true, false]) {
+      testWidgets(
+        'Given steps on the card, when the client ${disconnect ? 'disconnects' : 'removes the permission'}, then no frame shows them without a connection',
+        (tester) async {
+          phone.steps[0] = 8150;
+          final app = await openHome(tester);
+          expect(tileTexts(tester, _steps)[1], '8,150');
+          final connection = app.read(
+            clientHealthDataConnectedProvider.notifier,
+          );
+          if (disconnect) {
+            unawaited(connection.disconnect());
+          } else {
+            phone.granted = {};
+            unawaited(connection.refreshStatus());
+          }
+          for (var frame = 0; frame < 20; frame++) {
+            // What the frame about to be drawn knows.
+            final known = app.read(clientHealthDataConnectedProvider);
+            await tester.pump();
+            if (known.isConnected) continue;
+            expect(tileTexts(tester, _steps), [
+              'Steps Counter',
+              '—',
+              'Not connected',
+            ], reason: 'frame $frame');
+          }
+          expect(
+            app.read(clientHealthDataConnectedProvider),
+            HealthConnectStatus.notRequested,
+          );
+          await _toPage(tester, 3);
+          await _tap(tester, _steps);
+          expect(find.byType(AlertDialog), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets(
+      'Given a slow first reading, when Home shows, then the card says Loading and not 0, and then the steps',
+      (tester) async {
+        phone
+          ..steps[0] = 8150
+          ..gate = Completer<void>();
+        await openHome(tester);
+        expect(tileTexts(tester, _steps), ['Steps Counter', '—', 'Loading']);
+        phone.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(tileTexts(tester, _steps)[1], '8,150');
+      },
+    );
+
+    testWidgets(
+      'Given the client refuses the permission, when Home shows, then the card says so and explains it',
+      (tester) async {
+        phone
+          ..granted = {}
+          ..willGrant = {};
+        final app = await openHome(tester, connected: false);
+        await app.read(clientHealthDataConnectedProvider.notifier).connect();
+        await tester.pumpAndSettle();
+        expect(tileTexts(tester, _steps), [
+          'Steps Counter',
+          '—',
+          'Permission not given',
+        ]);
+        await _toPage(tester, 3);
+        await _tap(tester, _steps);
+        expect(find.byType(AlertDialog), findsOneWidget);
+      },
+    );
+
+    for (final (name, prepare, caption) in <(String, VoidCallback, String)>[
+      ('no connection', () {}, 'Not connected'),
+      (
+        'no Health Connect app',
+        () => phone.availability = 'install',
+        'Health Connect needed',
+      ),
+      (
+        'an unsupported phone',
+        () => phone.availability = 'unavailable',
+        'Not available on this phone',
+      ),
+    ]) {
+      testWidgets(
+        'Given $name, when the card is tapped, then it explains what is needed, reads nothing and offers Health Data',
+        (tester) async {
+          prepare();
+          phone.steps[0] = 8150;
+          await openHome(tester, connected: false);
+          expect(tileTexts(tester, _steps), ['Steps Counter', '—', caption]);
+          await _toPage(tester, 3);
+          await _tap(tester, _steps);
+          final dialog = find.byType(AlertDialog);
+          for (final text in [
+            'Health Connect on Android',
+            'Android 9 or newer',
+            'your permission, and Connect pressed',
+            'only while you use FitNep',
+            'iPhones are not supported',
+          ]) {
+            expect(
+              find.descendant(of: dialog, matching: find.textContaining(text)),
+              findsOneWidget,
+              reason: text,
+            );
+          }
+          expect(find.textContaining('cannot count steps'), findsNothing);
+          expect(phone.calls, isNot(contains('readDays')));
+          expect(phone.calls, isNot(contains('requestPermissions')));
+          await tester.tap(find.text('Close'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ClientHomePage), findsOneWidget);
+          await _tap(tester, _steps);
+          await tester.tap(find.text('Open Health Data'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ClientHealthDataPage), findsOneWidget);
+        },
+      );
+    }
+
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      for (final (size, textScale) in [
+        (const Size(320, 1600), 1.0),
+        (const Size(400, 2600), 2.0),
+      ]) {
+        testWidgets(
+          'Given a ${size.width.round()} px phone with ${textScale}x text in $mode, when the longest caption shows, then it is not cut off',
+          (tester) async {
+            phone.granted = {'activity'};
+            await openHome(
+              tester,
+              mode: mode,
+              size: size,
+              textScale: textScale,
+            );
+            await _toPage(tester, 3);
+            expect(tester.takeException(), isNull);
+            for (final text in tester.renderObjectList<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(_steps),
+                matching: find.byType(RichText),
+              ),
+            )) {
+              expect(
+                text.didExceedMaxLines,
+                isFalse,
+                reason: text.text.toPlainText(),
+              );
+            }
+          },
+        );
+      }
+    }
+  });
 
   group('Water Intake', () {
     double? bar(WidgetTester tester) => tester

@@ -55,6 +55,41 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Given activity sharing, when it is shown and turned on, then it names who can see it, that earlier days are included and that turning it off deletes nothing',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repository = _RecordingRepository(PrivacyPreferences.defaults);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            privacyPreferencesRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(home: PrivacyPreferencesPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final option = find.widgetWithText(
+        SwitchListTile,
+        'Share device activity',
+      );
+      Finder says(String text) =>
+          find.descendant(of: option, matching: find.text(text));
+      expect(says(activityPrivateDescription), findsOneWidget);
+      expect(find.text(PrivacyPolicyText.activitySharing), findsOneWidget);
+      expect(find.text(PrivacyPolicyText.withdrawal), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: option, matching: find.byType(Switch)),
+      );
+      await tester.pumpAndSettle();
+      expect(says(activitySharedDescription), findsOneWidget);
+      expect(repository.calls, [(PrivacySharingCategory.activityData, true)]);
+      expect(repository.saved.shareNutritionRecords, isFalse);
+    },
+  );
+
   group('Support Chat consent (Phase C step 1)', () {
     Finder chatOption() =>
         find.widgetWithText(SwitchListTile, SupportChatConsentText.title);

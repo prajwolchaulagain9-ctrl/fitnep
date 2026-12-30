@@ -209,7 +209,11 @@ class _PrivacyPreferencesPageState
                   _PrivacyOption(
                     icon: icon,
                     title: title,
-                    description: !value.isShared(category)
+                    description: category == PrivacySharingCategory.activityData
+                        ? value.shareActivityData
+                              ? activitySharedDescription
+                              : activityPrivateDescription
+                        : !value.isShared(category)
                         ? PrivacyPolicyText.privateVisibility
                         : category == PrivacySharingCategory.progressPhotos
                         ? 'Visible to you and your assigned dietitian.'
@@ -223,6 +227,13 @@ class _PrivacyPreferencesPageState
             ),
           ),
           const SizedBox(height: 16),
+          Text(
+            PrivacyPolicyText.activitySharing,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
           Text(
             PrivacyPolicyText.withdrawal,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -239,6 +250,13 @@ class _PrivacyPreferencesPageState
         ],
       );
 }
+
+/// Who can see the step history. Admins never can, unlike other categories, so
+/// "your assigned FitNep team" would say too much.
+const activitySharedDescription =
+    'Visible to you, your assigned dietitian and your assigned support staff.';
+const activityPrivateDescription =
+    'Visible only to you. Your step history is still kept for you.';
 
 const _sharingOptions = [
   (

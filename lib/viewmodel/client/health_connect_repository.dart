@@ -1,142 +1,86 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../model/client/health_data_record.dart';
+import '../../model/client/step_history.dart' show nepalToday;
+import '../../model/shared/nepal_time.dart';
 import '../../repo/client/health_data_repository.dart';
 import 'health_connect_service.dart';
 
-const _hcRepoTag = 'HealthConnectRepo';
+/// The source label of a day read from Health Connect.
+const healthConnectSource = 'HEALTH_CONNECT';
 
-/// Provides the production health-data repository backed by Health Connect.
-///
-/// This wrapper translates the Android Health Connect method channel into the
-/// shared [HealthDataRepository] interface. It is only used when
-/// [AppConfig.healthDataMockEnabled] is false.
-final healthConnectHealthDataRepositoryProvider =
-    Provider<HealthDataRepository>((ref) {
-      return HealthConnectHealthDataRepository(
-        ref.watch(healthConnectServiceProvider),
-      );
-    });
+/// How many Nepal days are read, today included. An app may read back to 30
+/// days before its permission was granted, so a 31st day could be cut off and
+/// look like a real, lower total.
+const healthConnectDays = 30;
 
-/// Production implementation of [HealthDataRepository] over Health Connect.
-///
-/// Reads real step count, distance, active minutes and active calories from
-/// the Android Health Connect SDK. Returns empty results (not mocked data)
-/// when permissions are not granted or Health Connect is unavailable.
+/// Reads the client's Nepal days from Health Connect: one record per day, the
+/// newest first. A day without data has no record. Contacts Health Connect only
+/// while [status] says that the client is connected.
 class HealthConnectHealthDataRepository implements HealthDataRepository {
-  const HealthConnectHealthDataRepository(this._service);
+  const HealthConnectHealthDataRepository(
+    this._service,
+    this.status, {
+    this.now = DateTime.now,
+  });
 
   final HealthConnectService _service;
+  final HealthConnectStatus status;
+  final DateTime Function() now;
 
   @override
-  Future<bool> isAvailable() async => _service.isAvailable();
+  Future<bool> isAvailable() async =>
+      status != HealthConnectStatus.unavailable &&
+      status != HealthConnectStatus.needsInstall;
 
   @override
   Future<HealthDataResult> getStepsAndActivity() async {
-    debugPrint('$_hcRepoTag · getStepsAndActivity → checking permission status');
-    final status = await _service.getStatus();
-    debugPrint('$_hcRepoTag · getStepsAndActivity → status=$status');
-
-    if (status != HealthConnectStatus.granted) {
-      debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → not granted, returning error (no reads)');
-      return _errorResult(status);
-    }
-
-    try {
-      debugPrint('$_hcRepoTag · getStepsAndActivity → reading steps');
-      final stepsData = await _service.readSteps();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → steps response: $stepsData');
-
-      debugPrint('$_hcRepoTag · getStepsAndActivity → reading activity');
-      final activityData = await _service.readActivity();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → activity response: $activityData');
-
-      debugPrint('$_hcRepoTag · getStepsAndActivity → reading distance');
-      final distanceData = await _service.readDistance();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → distance response: $distanceData');
-
-      debugPrint('$_hcRepoTag · getStepsAndActivity → reading calories');
-      final caloriesData = await _service.readCalories();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → calories response: $caloriesData');
-
-      final steps = stepsData?['totalSteps'] as int? ?? 0;
-      final activeMinutes = activityData?['totalActiveMinutes'] as int? ?? 0;
-      final distanceMeters =
-          distanceData?['totalDistanceMeters'] as double?;
-      final activeCaloriesKcal =
-          caloriesData?['totalActiveCaloriesKcal'] as double?;
-
-      debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → parsed: steps=$steps activeMinutes=$activeMinutes '
-          'distance=$distanceMeters activeCalories=$activeCaloriesKcal');
-
-      final now = DateTime.now().toUtc();
-      final record = HealthDataRecord(
-        steps: steps,
-        activeMinutes: activeMinutes,
-        distance: distanceMeters,
-        activeCalories: activeCaloriesKcal,
-        recordedAt: now,
-        source: 'HEALTH_CONNECT',
-        isMock: false,
-      );
-
-      debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → created real record: source=${record.source} '
-          'isMock=${record.isMock} recordedAt=${record.recordedAt}');
-
-      return HealthDataResult(records: [record]);
-    } on Exception catch (e) {
-      debugPrint('$_hcRepoTag · getStepsAndActivity → read threw: $e');
+    if (!status.isConnected) {
       return HealthDataResult(
+        records: const [],
+        hasError: true,
+        error: switch (status) {
+          HealthConnectStatus.unavailable =>
+            'Health Connect is not available on this phone.',
+          HealthConnectStatus.needsInstall =>
+            'Health Connect must be installed or updated first.',
+          HealthConnectStatus.error => 'Could not check Health Connect.',
+          HealthConnectStatus.denied => 'Permission was not given.',
+          _ => 'Health Connect is not connected.',
+        },
+      );
+    }
+    final today = nepalToday(now());
+    final HealthConnectReading reading;
+    try {
+      reading = await _service.readDays(
+        nepalWallClockToUtc(
+          today.subtract(const Duration(days: healthConnectDays - 1)),
+        ),
+      );
+    } on Exception {
+      return const HealthDataResult(
         records: [],
         hasError: true,
-        error: 'Could not read health data: $e',
+        error: 'Health Connect did not answer. Please try again.',
       );
     }
-  }
-
-  HealthDataResult _errorResult(HealthConnectStatus status) {
-    switch (status) {
-      case HealthConnectStatus.unavailable:
-        return const HealthDataResult(
-          records: [],
-          hasError: true,
-          error: 'Health Connect is not available on this device.',
-        );
-      case HealthConnectStatus.error:
-        return const HealthDataResult(
-          records: [],
-          hasError: true,
-          error: 'Could not check Health Connect status.',
-        );
-      case HealthConnectStatus.partiallyGranted:
-        return const HealthDataResult(
-          records: [],
-          hasError: true,
-          error: 'Some permissions were not granted.',
-        );
-      case HealthConnectStatus.denied:
-        return const HealthDataResult(
-          records: [],
-          hasError: true,
-          error: 'Health data permission was denied.',
-        );
-      case HealthConnectStatus.notRequested:
-        return const HealthDataResult(
-          records: [],
-          hasError: true,
-          error: 'Health data permission has not been granted.',
-        );
-      case HealthConnectStatus.granted:
-        return const HealthDataResult(records: []);
-    }
+    return HealthDataResult(
+      records: [
+        for (final day in reading.days.reversed)
+          if (day.steps != null ||
+              day.activeMinutes != null ||
+              day.distanceMeters != null ||
+              day.activeCaloriesKcal != null)
+            HealthDataRecord(
+              steps: day.steps,
+              activeMinutes: day.activeMinutes,
+              distance: day.distanceMeters,
+              activeCalories: day.activeCaloriesKcal,
+              recordedAt: reading.observedAt,
+              day: nepalToday(day.start),
+              source: healthConnectSource,
+              isMock: false,
+            ),
+      ],
+    );
   }
 }
-
-/// The Health Connect service provider, exposed so the repository can use it.
-final healthConnectServiceProvider = Provider<HealthConnectService>((ref) {
-  return HealthConnectService();
-});

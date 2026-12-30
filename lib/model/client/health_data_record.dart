@@ -1,14 +1,12 @@
 import 'package:intl/intl.dart';
 
-/// A single health data record: step count, activity minutes, distance, and
-/// active calories.
+import '../shared/nepal_time.dart';
+
+/// A single health data record: steps, activity minutes, distance and active
+/// calories. A missing value is null; 0 is a value that was really recorded.
 ///
 /// Every record carries [source] and [isMock] so the UI can never present
 /// mock fixture data as if it were synchronized from a real device.
-///
-/// [distance] and [activeCalories] are nullable: `null` means the measurement
-/// is missing or unavailable (not read from the source), while `0.0` means a
-/// genuine zero value was recorded.
 class HealthDataRecord {
   const HealthDataRecord({
     required this.steps,
@@ -18,6 +16,7 @@ class HealthDataRecord {
     required this.isMock,
     this.distance,
     this.activeCalories,
+    this.day,
   });
 
   /// Creates a record from JSON. Returns null when the payload is malformed.
@@ -40,37 +39,38 @@ class HealthDataRecord {
     final source = sourceValue is String ? sourceValue : 'unknown';
     final isMockValue = json['is_mock'];
     final distanceValue = json['distance_meters'];
-    final distance = distanceValue is num ? distanceValue.toDouble() : null;
     final activeCaloriesValue = json['active_calories_kcal'];
-    final activeCalories =
-        activeCaloriesValue is num ? activeCaloriesValue.toDouble() : null;
     return HealthDataRecord(
       steps: steps,
       activeMinutes: activeMinutes,
       recordedAt: recordedAt.toUtc(),
       source: source,
       isMock: isMockValue == true,
-      distance: distance,
-      activeCalories: activeCalories,
+      distance: distanceValue is num ? distanceValue.toDouble() : null,
+      activeCalories: activeCaloriesValue is num
+          ? activeCaloriesValue.toDouble()
+          : null,
     );
   }
 
   /// The number of steps recorded.
-  final int steps;
+  final int? steps;
 
   /// The number of active minutes recorded.
-  final int activeMinutes;
+  final int? activeMinutes;
 
-  /// The total distance travelled in metres. Null when distance data is
-  /// missing or unavailable; 0.0 when a genuine zero distance was recorded.
+  /// The distance travelled in metres.
   final double? distance;
 
-  /// The total active calories burned in kilocalories. Null when calorie data
-  /// is missing or unavailable; 0.0 when a genuine zero value was recorded.
+  /// The active calories burned in kilocalories.
   final double? activeCalories;
 
   /// When the record was captured (UTC).
   final DateTime recordedAt;
+
+  /// The Nepal calendar date (flagged UTC) when this is the total of a whole
+  /// day. Such a total may be read on a later day than the one it describes.
+  final DateTime? day;
 
   /// Where the data came from. Mock fixtures always use `MOCK_FIXTURE`.
   final String source;
@@ -79,8 +79,16 @@ class HealthDataRecord {
   final bool isMock;
 
   /// The Nepal date of this record, formatted for display.
-  String get recordedAtDisplay =>
-      DateFormat.yMd().add_jm().format(recordedAt.toLocal());
+  String get recordedAtDisplay => day != null
+      ? DateFormat.yMMMEd().format(day!)
+      : DateFormat.yMd().add_jm().format(nepalWallClock(recordedAt));
+
+  bool _isOn(DateTime instant) {
+    final day = this.day;
+    if (day == null) return isSameNepalDay(recordedAt, instant);
+    final wall = nepalWallClock(instant);
+    return day == DateTime.utc(wall.year, wall.month, wall.day);
+  }
 
   /// Human-readable source label for display: "MOCK DATA" for mock fixtures,
   /// "HEALTH CONNECT" for real device data.
@@ -99,44 +107,39 @@ class HealthDataRecord {
 
 /// Today's aggregated health data computed from a list of records.
 ///
-/// Only records whose local date matches today are included. Steps and active
-/// minutes are summed across all today's records; distance and active calories
-/// are summed across today's records that provide those values. If none of
-/// today's records provide distance, [totalDistanceMeters] is null (missing)
-/// rather than 0.0 (genuine zero). The same applies to
-/// [totalActiveCaloriesKcal]. The latest recording date and source label come
-/// from the newest today's record.
+/// Only records from today's Nepal date are included, whatever the phone's
+/// time zone. Each measurement is the sum of today's records that have it, or
+/// null when none does. The latest recording date and source label come from
+/// the newest of today's records.
 class HealthDataToday {
   const HealthDataToday({
     required this.totalSteps,
     required this.totalActiveMinutes,
-    required this.totalDistanceMeters,
-    required this.totalActiveCaloriesKcal,
     required this.latestRecordedAt,
     required this.sourceDisplayLabel,
     required this.isMock,
     required this.hasData,
+    this.totalDistanceMeters,
+    this.totalActiveCaloriesKcal,
   });
 
-  /// Computes today's aggregates from [records].
-  factory HealthDataToday.fromRecords(List<HealthDataRecord> records) {
-    final now = DateTime.now();
+  /// Computes today's aggregates from [records]. [now] is for tests.
+  factory HealthDataToday.fromRecords(
+    List<HealthDataRecord> records, {
+    DateTime? now,
+  }) {
+    final today = now ?? DateTime.now();
     final todayRecords = <HealthDataRecord>[];
     for (final record in records) {
-      final local = record.recordedAt.toLocal();
-      if (local.year == now.year &&
-          local.month == now.month &&
-          local.day == now.day) {
+      if (record._isOn(today)) {
         todayRecords.add(record);
       }
     }
 
     if (todayRecords.isEmpty) {
       return const HealthDataToday(
-        totalSteps: 0,
-        totalActiveMinutes: 0,
-        totalDistanceMeters: null,
-        totalActiveCaloriesKcal: null,
+        totalSteps: null,
+        totalActiveMinutes: null,
         latestRecordedAt: null,
         sourceDisplayLabel: '—',
         isMock: false,
@@ -144,31 +147,8 @@ class HealthDataToday {
       );
     }
 
-    final totalSteps = todayRecords.fold<int>(0, (sum, r) => sum + r.steps);
-    final totalActiveMinutes = todayRecords.fold<int>(
-      0,
-      (sum, r) => sum + r.activeMinutes,
-    );
-
-    // Distance: sum only records that provide a value. Null means missing,
-    // not zero — if every record is missing distance, the total is null.
-    final distanceValues = todayRecords
-        .where((r) => r.distance != null)
-        .map((r) => r.distance!)
-        .toList();
-    final totalDistanceMeters = distanceValues.isEmpty
-        ? null
-        : distanceValues.fold<double>(0, (sum, d) => sum + d);
-
-    // Active calories: same null-vs-zero handling as distance.
-    final calorieValues = todayRecords
-        .where((r) => r.activeCalories != null)
-        .map((r) => r.activeCalories!)
-        .toList();
-    final totalActiveCaloriesKcal = calorieValues.isEmpty
-        ? null
-        : calorieValues.fold<double>(0, (sum, c) => sum + c);
-
+    final totalSteps = _sum(todayRecords.map((r) => r.steps));
+    final totalActiveMinutes = _sum(todayRecords.map((r) => r.activeMinutes));
     final latest = todayRecords.reduce(
       (a, b) => a.recordedAt.isAfter(b.recordedAt) ? a : b,
     );
@@ -176,28 +156,31 @@ class HealthDataToday {
     return HealthDataToday(
       totalSteps: totalSteps,
       totalActiveMinutes: totalActiveMinutes,
-      totalDistanceMeters: totalDistanceMeters,
-      totalActiveCaloriesKcal: totalActiveCaloriesKcal,
       latestRecordedAt: latest.recordedAt,
       sourceDisplayLabel: latest.sourceDisplayLabel,
       isMock: latest.isMock,
       hasData: true,
+      totalDistanceMeters: _sum(todayRecords.map((r) => r.distance)),
+      totalActiveCaloriesKcal: _sum(todayRecords.map((r) => r.activeCalories)),
     );
   }
 
-  /// Total steps recorded today.
-  final int totalSteps;
+  /// Null when none of [values] was recorded.
+  static T? _sum<T extends num>(Iterable<T?> values) {
+    final recorded = values.nonNulls;
+    return recorded.isEmpty ? null : recorded.reduce((a, b) => (a + b) as T);
+  }
 
-  /// Total active minutes recorded today.
-  final int totalActiveMinutes;
+  /// Total steps recorded today, or null without any.
+  final int? totalSteps;
 
-  /// Total distance travelled today in metres. Null when no today's record
-  /// provides distance data; 0.0 when records exist but all report zero.
+  /// Total active minutes recorded today, or null without any.
+  final int? totalActiveMinutes;
+
+  /// The distance travelled today in metres, or null without any.
   final double? totalDistanceMeters;
 
-  /// Total active calories burned today in kilocalories. Null when no
-  /// today's record provides calorie data; 0.0 when records exist but all
-  /// report zero.
+  /// The active calories burned today in kilocalories, or null without any.
   final double? totalActiveCaloriesKcal;
 
   /// The most recent recording date/time today, or null if no data.
@@ -215,7 +198,7 @@ class HealthDataToday {
   /// The Nepal date of the latest recording, formatted for display.
   String? get latestRecordedAtDisplay {
     if (latestRecordedAt == null) return null;
-    return DateFormat.yMd().add_jm().format(latestRecordedAt!.toLocal());
+    return DateFormat.yMd().add_jm().format(nepalWallClock(latestRecordedAt!));
   }
 }
 

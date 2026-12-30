@@ -1,433 +1,146 @@
 package com.fitnep.app.health_connect
 
 import android.app.Activity
-import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.util.Log
-import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultLauncher
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
-import androidx.health.connect.client.permission.Permission
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.response.ReadRecordsResponse
-import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
-import androidx.health.connect.client.records.DistanceRecord
-import androidx.health.connect.client.records.ExerciseSessionRecord
-import androidx.health.connect.client.records.StepsRecord
-import androidx.health.connect.client.time.TimeRangeFilter
-import androidx.health.connect.client.units.Energy
-import androidx.health.connect.client.units.Length
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZonedDateTime
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodCall
-import io.flutter.plugin.common.MethodChannel
 
-private const val TAG = "HealthConnectPlugin"
-
-/// Health Connect plugin that integrates with the real Android Health Connect SDK
-/// (androidx.health:health-connect-client:1.0.0-alpha03).
-///
-/// All Health Connect reads are performed asynchronously through [scope] so the
-/// Flutter platform (main) thread is never blocked. Blocking the main thread
-/// with [kotlinx.coroutines.runBlocking] while Health Connect delivers its
-/// asynchronous result back to the main-thread Looper prevents the read from
-/// completing and the MethodChannel response from being sent back to Flutter,
-/// which leaves the UI without real records even when permissions are granted.
-class HealthConnectPlugin private constructor(
+/**
+ * Connects the Flutter app to Android Health Connect. It reports what Health
+ * Connect answers and never makes up a reading. Belongs to one activity.
+ */
+class HealthConnectPlugin(
     private val activity: Activity,
-    private val context: Context,
-    channel: MethodChannel
+    messenger: BinaryMessenger,
 ) : MethodChannel.MethodCallHandler {
-
-    private var pendingResult: MethodChannel.Result? = null
-    /// Coroutine scope used to run Health Connect suspend functions without
-    /// blocking the platform thread.
+    private val reader = HealthConnectReader(activity.applicationContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client: HealthConnectClient? = try {
-        Log.d(TAG, "Initializing Health Connect client")
-        HealthConnectClient.getOrCreate(context)
-    } catch (e: Exception) {
-        Log.e(TAG, "Failed to initialize Health Connect client", e)
-        null
-    }
-    private val permissionController: PermissionController? = client?.permissionController
-
-    /// Mapping from permission to a human-readable description.
-    private val readPermissionDescriptions = mapOf(
-        Permission.createReadPermission(StepsRecord::class) to "StepsRecord",
-        Permission.createReadPermission(ExerciseSessionRecord::class) to
-            "ExerciseSessionRecord",
-        Permission.createReadPermission(DistanceRecord::class) to "DistanceRecord",
-        Permission.createReadPermission(ActiveCaloriesBurnedRecord::class) to
-            "ActiveCaloriesBurnedRecord"
-    )
-
-    /// Permission types to request: read steps and read exercise sessions.
-    private val readPermissions: Set<Permission> = readPermissionDescriptions.keys
-
-    /// Activity result launcher for the system permission request.
-    private val permissionLauncher: ActivityResultLauncher<Set<Permission>>? =
-        if (permissionController != null && activity is ComponentActivity) {
-            activity.registerForActivityResult(
-                permissionController.createRequestPermissionActivityContract()
-            ) { result: Set<Permission> ->
-                val pending = pendingResult
-                pendingResult = null
-                if (pending != null) {
-                    scope.launch {
-                        val granted = try {
-                            permissionController?.getGrantedPermissions(readPermissions) ?: emptySet()
-                        } catch (e: Exception) {
-                            Log.e(TAG, "getGrantedPermissions failed", e)
-                            emptySet()
-                        }
-                        val grantedDescriptions = granted.filter { p ->
-                            readPermissionDescriptions.containsKey(p)
-                        }.map { p -> readPermissionDescriptions[p]!! }
-                        Log.d(
-                            TAG,
-                            "Permission result: outcome=${if (grantedDescriptions.isNotEmpty()) "granted" else "denied"} " +
-                                "granted=$grantedDescriptions denied=${readPermissionDescriptions.values.minus(grantedDescriptions)}"
-                        )
-                        val outcome = if (grantedDescriptions.isNotEmpty()) "granted" else "denied"
-                        pending.success(mapOf(
-                            "outcome" to outcome,
-                            "granted" to grantedDescriptions,
-                            "denied" to readPermissionDescriptions.values.minus(grantedDescriptions)
-                        ))
-                    }
-                }
-            }
-        } else {
-            null
-        }
-
-    init {
-        channel.setMethodCallHandler(this)
-    }
+    private val channel = MethodChannel(messenger, CHANNEL).also { it.setMethodCallHandler(this) }
+    private var permissionResult: MethodChannel.Result? = null
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (client == null || permissionController == null) {
-            Log.w(TAG, "Health Connect client unavailable; stubbing ${call.method}")
-            when (call.method) {
-                "isAvailable" -> result.success(false)
-                "getPermissionStatus" -> result.success(mapOf(
-                    "granted" to emptyList<String>(),
-                    "denied" to readPermissionDescriptions.values.toList()
-                ))
-                "requestPermissions" -> result.success(mapOf(
-                    "outcome" to "denied",
-                    "granted" to emptyList<String>(),
-                    "denied" to readPermissionDescriptions.values.toList()
-                ))
-                "readSteps" -> result.success(hashMapOf("totalSteps" to 0, "error" to "Health Connect not available"))
-                "readActivity" -> result.success(hashMapOf("totalActiveMinutes" to 0, "error" to "Health Connect not available"))
-                "readDistance" -> result.success(hashMapOf("totalDistanceMeters" to 0.0, "error" to "Health Connect not available"))
-                "readCalories" -> result.success(hashMapOf("totalActiveCaloriesKcal" to 0.0, "error" to "Health Connect not available"))
-                else -> result.success(false)
-            }
+        if (call.method == "availability") {
+            result.success(reader.availability())
             return
         }
-
+        if (call.method == "install") {
+            result.success(open(Intent(Intent.ACTION_VIEW, Uri.parse(STORE_URL)).setPackage("com.android.vending")))
+            return
+        }
+        if (reader.availability() != "available") {
+            result.error("unavailable", "Health Connect is not available.", null)
+            return
+        }
         when (call.method) {
-            "isAvailable" -> {
-                result.success(true)
+            "granted" -> reply(call.method, result) { reader.granted() }
+            "readDays" -> reply(call.method, result) {
+                reader.readDays(requireNotNull(call.argument<Number>("start")).toLong())
             }
-            "getPermissionStatus" -> {
-                scope.launch {
-                    try {
-                        result.success(getPermissionStatus())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "getPermissionStatus failed", e)
-                        result.success(mapOf(
-                            "granted" to emptyList<String>(),
-                            "denied" to readPermissionDescriptions.values.toList()
-                        ))
-                    }
-                }
-            }
-            "requestPermissions" -> {
-                pendingResult = result
-                permissionLauncher?.launch(readPermissions) ?: result.success(mapOf(
-                    "outcome" to "denied",
-                    "granted" to emptyList<String>(),
-                    "denied" to readPermissionDescriptions.values.toList()
-                ))
-            }
-            "readSteps" -> {
-                scope.launch {
-                    try {
-                        result.success(readStepsData())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "readSteps failed", e)
-                        result.success(hashMapOf<String, Any>().apply {
-                            put("totalSteps", 0)
-                            put("error", e.message ?: "Unknown error")
-                        })
-                    }
-                }
-            }
-            "readActivity" -> {
-                scope.launch {
-                    try {
-                        result.success(readActivityData())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "readActivity failed", e)
-                        result.success(hashMapOf<String, Any>().apply {
-                            put("totalActiveMinutes", 0)
-                            put("error", e.message ?: "Unknown error")
-                        })
-                    }
-                }
-            }
-            "readDistance" -> {
-                scope.launch {
-                    try {
-                        result.success(readDistanceData())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "readDistance failed", e)
-                        result.success(hashMapOf<String, Any>().apply {
-                            put("totalDistanceMeters", 0.0)
-                            put("error", e.message ?: "Unknown error")
-                        })
-                    }
-                }
-            }
-            "readCalories" -> {
-                scope.launch {
-                    try {
-                        result.success(readCaloriesData())
-                    } catch (e: Exception) {
-                        Log.e(TAG, "readCalories failed", e)
-                        result.success(hashMapOf<String, Any>().apply {
-                            put("totalActiveCaloriesKcal", 0.0)
-                            put("error", e.message ?: "Unknown error")
-                        })
-                    }
-                }
-            }
-            "revokePermissions" -> {
-                result.success(false)
-            }
-            else -> {
-                result.notImplemented()
+            "requestPermissions" -> requestPermissions(result)
+            "openSettings" -> result.success(openSettings())
+            else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * Never blocks the main thread: Health Connect answers on it. The log names
+     * the call and a failure, never a reading.
+     */
+    private fun reply(method: String, result: MethodChannel.Result, read: suspend () -> Any) {
+        scope.launch {
+            try {
+                val answer = read()
+                Log.d(TAG, "$method: answered")
+                result.success(answer)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: SecurityException) {
+                Log.w(TAG, "$method: permission refused")
+                result.error("permission", "Health Connect refused the read.", null)
+            } catch (error: Exception) {
+                Log.w(TAG, "$method: ${error.javaClass.simpleName}")
+                result.error("failed", error.javaClass.simpleName, null)
             }
         }
     }
 
-    /// Queries the current permission status for steps and activity data types.
-    private suspend fun getPermissionStatus(): Map<String, Any> {
-        val ctrl = permissionController ?: return mapOf(
-            "granted" to emptyList<String>(),
-            "denied" to readPermissionDescriptions.values.toList()
-        )
-        Log.d(TAG, "getPermissionStatus: querying granted permissions")
-        val granted = try {
-            ctrl.getGrantedPermissions(readPermissions)
-        } catch (e: Exception) {
-            Log.e(TAG, "getGrantedPermissions failed", e)
-            emptySet()
+    private fun requestPermissions(result: MethodChannel.Result) {
+        if (permissionResult != null) {
+            result.error("in-progress", "A permission request is already open.", null)
+            return
         }
-        val grantedDescriptions = granted.filter { p ->
-            readPermissionDescriptions.containsKey(p)
-        }.map { p -> readPermissionDescriptions[p]!! }
-        val deniedDescriptions =
-            readPermissionDescriptions.values.minus(grantedDescriptions)
-        Log.d(
-            TAG,
-            "getPermissionStatus: granted=$grantedDescriptions denied=$deniedDescriptions"
-        )
-        return mapOf(
-            "granted" to grantedDescriptions,
-            "denied" to deniedDescriptions
-        )
-    }
-
-    /// Returns the start and end of today as Instants.
-    private fun todayTimeRange(): Pair<Instant, Instant> {
-        val now = ZonedDateTime.now(ZoneId.systemDefault())
-        val startOfDay = now.toLocalDate().atStartOfDay(now.zone)
-        val endOfDay = startOfDay.plusDays(1).minusNanos(1)
-        return Pair(
-            startOfDay.toInstant(),
-            endOfDay.toInstant()
-        )
-    }
-
-    /// Reads today's step count from Health Connect.
-    private suspend fun readStepsData(): Map<String, Any> {
-        val cl = client ?: return hashMapOf("totalSteps" to 0, "error" to "Health Connect not available")
-        return try {
-            val (startTime, endTime) = todayTimeRange()
-            Log.d(TAG, "readSteps: querying Health Connect steps $startTime to $endTime")
-            val request: ReadRecordsRequest<StepsRecord> = ReadRecordsRequest(
-                StepsRecord::class,
-                TimeRangeFilter.between(startTime, endTime),
-                emptySet(),
-                true,
-                100,
-                null
-            )
-            val response = cl.readRecords(request)
-            Log.d(TAG, "readSteps: native returned ${response.records.size} records")
-            var totalSteps = 0
-            for (record in response.records) {
-                if (record is StepsRecord) {
-                    totalSteps += record.count.toInt()
-                }
+        val permissions = HealthConnectReader.PERMISSIONS.values.toSet()
+        permissionResult = result
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Part of Android: ordinary runtime permissions.
+                activity.requestPermissions(permissions.toTypedArray(), PERMISSION_REQUEST)
+            } else {
+                // The Health Connect app shows its own screen.
+                val intent = PermissionController.createRequestPermissionResultContract()
+                    .createIntent(activity, permissions)
+                activity.startActivityForResult(intent, PERMISSION_REQUEST)
             }
-            Log.d(TAG, "readSteps: totalSteps=$totalSteps recordCount=${response.records.size}")
-            hashMapOf<String, Any>().apply {
-                put("totalSteps", totalSteps)
-                put("recordCount", response.records.size)
-                put("source", "HEALTH_CONNECT")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "readSteps failed", e)
-            hashMapOf<String, Any>().apply {
-                put("totalSteps", 0)
-                put("error", e.message ?: "Unknown error")
-            }
+        } catch (error: RuntimeException) {
+            permissionResult = null
+            result.error("failed", error.javaClass.simpleName, null)
         }
     }
 
-    /// Reads today's active minutes from Health Connect exercise sessions.
-    private suspend fun readActivityData(): Map<String, Any> {
-        val cl = client ?: return hashMapOf("totalActiveMinutes" to 0, "error" to "Health Connect not available")
-        return try {
-            val (startTime, endTime) = todayTimeRange()
-            Log.d(TAG, "readActivity: querying Health Connect exercise sessions $startTime to $endTime")
-            val request: ReadRecordsRequest<ExerciseSessionRecord> = ReadRecordsRequest(
-                ExerciseSessionRecord::class,
-                TimeRangeFilter.between(startTime, endTime),
-                emptySet(),
-                true,
-                100,
-                null
-            )
-            val response = cl.readRecords(request)
-            Log.d(TAG, "readActivity: native returned ${response.records.size} records")
-            var totalActiveMinutes = 0
-            for (record in response.records) {
-                if (record is ExerciseSessionRecord) {
-                    val duration =
-                        record.endTime.toEpochMilli() - record.startTime.toEpochMilli()
-                    totalActiveMinutes += (duration / 60000).toInt()
-                }
-            }
-            Log.d(TAG, "readActivity: totalActiveMinutes=$totalActiveMinutes recordCount=${response.records.size}")
-            hashMapOf<String, Any>().apply {
-                put("totalActiveMinutes", totalActiveMinutes)
-                put("recordCount", response.records.size)
-                put("source", "HEALTH_CONNECT")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "readActivity failed", e)
-            hashMapOf<String, Any>().apply {
-                put("totalActiveMinutes", 0)
-                put("error", e.message ?: "Unknown error")
-            }
-        }
+    /** Asks Health Connect what is granted now, whichever way the request ended. */
+    private fun finishPermissionRequest(requestCode: Int) {
+        if (requestCode != PERMISSION_REQUEST) return
+        val result = permissionResult ?: return
+        permissionResult = null
+        reply("requestPermissions", result) { reader.granted() }
     }
 
-    /// Reads today's total distance from Health Connect distance records.
-    private suspend fun readDistanceData(): Map<String, Any> {
-        val cl = client ?: return hashMapOf("totalDistanceMeters" to 0.0, "error" to "Health Connect not available")
-        return try {
-            val (startTime, endTime) = todayTimeRange()
-            Log.d(TAG, "readDistance: querying Health Connect distance $startTime to $endTime")
-            val request: ReadRecordsRequest<DistanceRecord> = ReadRecordsRequest(
-                DistanceRecord::class,
-                TimeRangeFilter.between(startTime, endTime),
-                emptySet(),
-                true,
-                100,
-                null
-            )
-            val response = cl.readRecords(request)
-            Log.d(TAG, "readDistance: native returned ${response.records.size} records")
-            var totalDistanceMeters = 0.0
-            for (record in response.records) {
-                if (record is DistanceRecord) {
-                    totalDistanceMeters += record.distance.inMeters
-                }
-            }
-            Log.d(TAG, "readDistance: totalDistanceMeters=$totalDistanceMeters recordCount=${response.records.size}")
-            hashMapOf<String, Any>().apply {
-                put("totalDistanceMeters", totalDistanceMeters)
-                put("recordCount", response.records.size)
-                put("source", "HEALTH_CONNECT")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "readDistance failed", e)
-            hashMapOf<String, Any>().apply {
-                put("totalDistanceMeters", 0.0)
-                put("error", e.message ?: "Unknown error")
-            }
-        }
+    fun onRequestPermissionsResult(requestCode: Int) = finishPermissionRequest(requestCode)
+
+    fun onActivityResult(requestCode: Int) = finishPermissionRequest(requestCode)
+
+    /** FitNep's own page in Health Connect, where the client can remove access. */
+    private fun openSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            open(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName))
+        ) return true
+        return open(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
     }
 
-    /// Reads today's total active calories burned from Health Connect.
-    private suspend fun readCaloriesData(): Map<String, Any> {
-        val cl = client ?: return hashMapOf("totalActiveCaloriesKcal" to 0.0, "error" to "Health Connect not available")
-        return try {
-            val (startTime, endTime) = todayTimeRange()
-            Log.d(TAG, "readCalories: querying Health Connect active calories $startTime to $endTime")
-            val request: ReadRecordsRequest<ActiveCaloriesBurnedRecord> = ReadRecordsRequest(
-                ActiveCaloriesBurnedRecord::class,
-                TimeRangeFilter.between(startTime, endTime),
-                emptySet(),
-                true,
-                100,
-                null
-            )
-            val response = cl.readRecords(request)
-            Log.d(TAG, "readCalories: native returned ${response.records.size} records")
-            var totalActiveCaloriesKcal = 0.0
-            for (record in response.records) {
-                if (record is ActiveCaloriesBurnedRecord) {
-                    totalActiveCaloriesKcal += record.energy.inCalories / 1000.0
-                }
-            }
-            Log.d(TAG, "readCalories: totalActiveCaloriesKcal=$totalActiveCaloriesKcal recordCount=${response.records.size}")
-            hashMapOf<String, Any>().apply {
-                put("totalActiveCaloriesKcal", totalActiveCaloriesKcal)
-                put("recordCount", response.records.size)
-                put("source", "HEALTH_CONNECT")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "readCalories failed", e)
-            hashMapOf<String, Any>().apply {
-                put("totalActiveCaloriesKcal", 0.0)
-                put("error", e.message ?: "Unknown error")
-            }
-        }
+    private fun open(intent: Intent): Boolean = try {
+        activity.startActivity(intent)
+        true
+    } catch (error: ActivityNotFoundException) {
+        false
+    } catch (error: SecurityException) {
+        false
     }
 
-    companion object {
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        scope.cancel()
+        permissionResult = null
+    }
+
+    private companion object {
+        const val TAG = "HealthConnectPlugin"
         const val CHANNEL = "fitnep/health_connect"
-
-        private var instance: HealthConnectPlugin? = null
-
-        fun registerWith(activity: Activity, flutterEngine: FlutterEngine) {
-            instance = HealthConnectPlugin(
-                activity,
-                activity.applicationContext,
-                MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            )
-        }
-
-        fun getInstance(): HealthConnectPlugin? = instance
-
-        fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-            // Not used with ActivityResultLauncher; kept for compatibility.
-        }
+        const val PERMISSION_REQUEST = 6106
+        const val STORE_URL =
+            "market://details?id=com.google.android.apps.healthdata&url=healthconnect%3A%2F%2Fonboarding"
     }
 }
