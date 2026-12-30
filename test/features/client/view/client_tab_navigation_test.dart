@@ -45,6 +45,7 @@ import '../../../support/fake_water_server.dart';
 import '../../../support/offline_hosted_session.dart';
 import '../../../support/support_chat_server.dart';
 import '../../../support/weight_sources.dart';
+import '../../../support/each_case.dart';
 
 void main() {
   testWidgets(
@@ -461,87 +462,11 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final route in [AppRoutes.clientHome]) {
-      testWidgets(
-        "Given Quick Access in $mode at 320px and 2x text ($route), when it opens, then it fits the screen",
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 720);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          final container = _container(_ClientApi());
-          addTearDown(container.dispose);
-          final router = container.read(appRouterProvider);
-          router.go(route);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: MaterialApp.router(
-                theme: AppTheme.light,
-                darkTheme: AppTheme.dark,
-                themeMode: mode,
-                routerConfig: router,
-                builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(context)
-                      .copyWith(textScaler: const TextScaler.linear(2)),
-                  child: child!,
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
-          await tester.scrollUntilVisible(
-            carousel,
-            200,
-            scrollable: find.byType(Scrollable).first,
-          );
-          expect(
-            Theme.of(tester.element(carousel)).brightness,
-            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-          );
-          // Wider cards with large text: about one card at a time.
-          final first = tester.getRect(
-            find.byKey(
-              const ValueKey('client_quick_access_wellnessEssentials'),
-            ),
-          );
-          expect(first.width, greaterThan(200));
-          for (final item in ClientQuickAccess.values) {
-            final card = find.byKey(
-              ValueKey('client_quick_access_${item.name}'),
-            );
-            await tester.dragUntilVisible(
-              card,
-              carousel,
-              const Offset(-150, 0),
-            );
-            await tester.pumpAndSettle();
-            expect(
-              find.descendant(of: card, matching: find.text(item.title)),
-              findsOneWidget,
-              reason: item.title,
-            );
-            expect(tester.takeException(), isNull, reason: item.title);
-          }
-          for (final page in [
-            AppRoutes.clientWellnessEssentials,
-            AppRoutes.clientWorkoutRoutine,
-          ]) {
-            router.go(page);
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull, reason: page);
-          }
-        },
-      );
-    }
-  }
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the Explore empty state in $mode at 320px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
+  for (final route in [AppRoutes.clientHome]) {
+    testWidgetsForEach(
+      "Given Quick Access in both modes at 320px and 2x text ($route), when it opens, then it fits the screen",
+      bothModes,
+      (tester, mode) async {
         tester.view.physicalSize = const Size(320, 720);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -549,7 +474,7 @@ void main() {
         final container = _container(_ClientApi());
         addTearDown(container.dispose);
         final router = container.read(appRouterProvider);
-        router.go(AppRoutes.clientExplore);
+        router.go(route);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -567,89 +492,154 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final empty = find.byKey(const Key('explore_stories_empty'));
-        expect(empty, findsOneWidget);
+        final carousel = find.byKey(ClientQuickAccessCarousel.carouselKey);
+        await tester.scrollUntilVisible(
+          carousel,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(
-          Theme.of(tester.element(empty)).brightness,
+          Theme.of(tester.element(carousel)).brightness,
           mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
         );
-        expect(tester.takeException(), isNull);
+        // Wider cards with large text: about one card at a time.
+        final first = tester.getRect(
+          find.byKey(const ValueKey('client_quick_access_wellnessEssentials')),
+        );
+        expect(first.width, greaterThan(200));
+        for (final item in ClientQuickAccess.values) {
+          final card = find.byKey(ValueKey('client_quick_access_${item.name}'));
+          await tester.dragUntilVisible(card, carousel, const Offset(-150, 0));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: card, matching: find.text(item.title)),
+            findsOneWidget,
+            reason: item.title,
+          );
+          expect(tester.takeException(), isNull, reason: item.title);
+        }
+        for (final page in [
+          AppRoutes.clientWellnessEssentials,
+          AppRoutes.clientWorkoutRoutine,
+        ]) {
+          router.go(page);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: page);
+        }
       },
     );
   }
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the client dashboard in $mode at 320px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 720);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final container = _container(_ClientApi());
-        addTearDown(container.dispose);
-        final router = container.read(appRouterProvider);
-        router.goNamed(AppRoutes.clientHomeName);
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp.router(
-              theme: AppTheme.light,
-              darkTheme: AppTheme.dark,
-              themeMode: mode,
-              routerConfig: router,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: const TextScaler.linear(2)),
-                child: child!,
-              ),
+  testWidgetsForEach(
+    "Given the Explore empty state in both modes at 320px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.clientExplore);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
             ),
           ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final empty = find.byKey(const Key('explore_stories_empty'));
+      expect(empty, findsOneWidget);
+      expect(
+        Theme.of(tester.element(empty)).brightness,
+        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgetsForEach(
+    "Given the client dashboard in both modes at 320px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = _container(_ClientApi());
+      addTearDown(container.dispose);
+      final router = container.read(appRouterProvider);
+      router.goNamed(AppRoutes.clientHomeName);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final list = find.byType(Scrollable).first;
+      // The three account controls fit beside the title.
+      expect(
+        find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ClientHomePage.signOutButtonKey).hitTestable(),
+        findsOneWidget,
+      );
+      for (final key in [
+        'client_home_bmi_tile',
+        'client_home_weight_tile',
+        'client_home_sleep_tile',
+        'client_home_steps_tile',
+        'client_quick_access_progress',
+        'client_home_dietitians_link',
+      ]) {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(key)),
+          200,
+          scrollable: list,
         );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        final list = find.byType(Scrollable).first;
-        // The three account controls fit beside the title.
-        expect(
-          find.byKey(ClientHomePage.notificationButtonKey).hitTestable(),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(ClientHomePage.profileButtonKey).hitTestable(),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(ClientHomePage.signOutButtonKey).hitTestable(),
-          findsOneWidget,
-        );
-        for (final key in [
-          'client_home_bmi_tile',
-          'client_home_weight_tile',
-          'client_home_sleep_tile',
-          'client_home_steps_tile',
-          'client_quick_access_progress',
-          'client_home_dietitians_link',
-        ]) {
-          await tester.scrollUntilVisible(
-            find.byKey(Key(key)),
-            200,
-            scrollable: list,
-          );
-          expect(tester.takeException(), isNull, reason: key);
-        }
-        // The dietitians are the end of the page. No Training card without a
-        // working workout feature.
-        for (final hidden in [
-          'Training',
-          'Messages',
-          'Tasks',
-          'Strength, mobility and movement',
-        ]) {
-          expect(find.text(hidden), findsNothing, reason: hidden);
-        }
-      },
-    );
-  }
+        expect(tester.takeException(), isNull, reason: key);
+      }
+      // The dietitians are the end of the page. No Training card without a
+      // working workout feature.
+      for (final hidden in [
+        'Training',
+        'Messages',
+        'Tasks',
+        'Strength, mobility and movement',
+      ]) {
+        expect(find.text(hidden), findsNothing, reason: hidden);
+      }
+    },
+  );
 
   testWidgets(
     "Given the consultations tab, when it opens, then it lists upcoming and past consultations without booking",
@@ -898,44 +888,43 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given chat and the navigation bar in ${mode.name} mode at 320px and 2x text, when they open, then they fit the screen",
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 720);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          await pumpAt(
-            tester,
-            AppRoutes.clientSupportChat,
-            mode: mode,
-            textScale: 2,
+    testWidgetsForEach(
+      "Given chat and the navigation bar in both modes at 320px and 2x text, when they open, then they fit the screen",
+      bothModes,
+      (tester, mode) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await pumpAt(
+          tester,
+          AppRoutes.clientSupportChat,
+          mode: mode,
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ClientSupportChatPage), findsOneWidget);
+        expect(
+          Theme.of(tester.element(find.byKey(const Key('client_chat_input'))))
+              .brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
+        for (final tab in ClientTab.values) {
+          final rect = tester.getRect(
+            find.byKey(ValueKey('client_tab_${tab.name}')),
           );
-          expect(tester.takeException(), isNull);
-          expect(find.byType(ClientSupportChatPage), findsOneWidget);
-          expect(
-            Theme.of(tester.element(find.byKey(const Key('client_chat_input'))))
-                .brightness,
-            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-          );
-          for (final tab in ClientTab.values) {
-            final rect = tester.getRect(
-              find.byKey(ValueKey('client_tab_${tab.name}')),
-            );
-            expect(rect.left, greaterThanOrEqualTo(0), reason: tab.label);
-            expect(rect.right, lessThanOrEqualTo(320), reason: tab.label);
-            expect(rect.height, greaterThanOrEqualTo(48), reason: tab.label);
-          }
-          final scrollable = find.byType(Scrollable);
-          if (scrollable.evaluate().isNotEmpty) {
-            await tester.fling(scrollable.first, const Offset(0, -800), 2000);
-            await tester.pumpAndSettle();
-          }
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+          expect(rect.left, greaterThanOrEqualTo(0), reason: tab.label);
+          expect(rect.right, lessThanOrEqualTo(320), reason: tab.label);
+          expect(rect.height, greaterThanOrEqualTo(48), reason: tab.label);
+        }
+        final scrollable = find.byType(Scrollable);
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.fling(scrollable.first, const Offset(0, -800), 2000);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Home health overview and My Plan (client Home task)', () {
@@ -950,8 +939,6 @@ void main() {
       WidgetTester tester, {
       _ClientApi? api,
       bool measured = true,
-      ThemeMode mode = ThemeMode.light,
-      double textScale = 1,
     }) async {
       final container = _container(api ?? _ClientApi(), measured: measured);
       addTearDown(container.dispose);
@@ -963,13 +950,8 @@ void main() {
           child: MaterialApp.router(
             theme: AppTheme.light,
             darkTheme: AppTheme.dark,
-            themeMode: mode,
+            themeMode: ThemeMode.light,
             routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(textScale)),
-              child: child!,
-            ),
           ),
         ),
       );
@@ -1204,56 +1186,6 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
-
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given health overview in ${mode.name} mode at 360px, when it opens, then two cards are side by side",
-        (tester) async {
-          tester.view.physicalSize = const Size(360, 900);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          await pumpHome(tester, mode: mode);
-          expect(tester.takeException(), isNull);
-          Rect rect(Key key) => tester.getRect(find.byKey(key));
-          expect(rect(tileKeys[0]).top, rect(tileKeys[1]).top);
-          for (final key in tileKeys.take(2)) {
-            expect(rect(key).right, lessThanOrEqualTo(360), reason: '$key');
-          }
-          expect(
-            Theme.of(tester.element(find.byKey(tileKeys[2]))).brightness,
-            mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-          );
-        },
-      );
-
-      testWidgets(
-        "Given health overview in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen",
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 900);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          Rect rect(Key key) => tester.getRect(find.byKey(key));
-          // 2x text: one column, nothing cut off or overflowing.
-          await pumpHome(tester, mode: mode, textScale: 2);
-          expect(tester.takeException(), isNull);
-          final list = find.byType(Scrollable).first;
-          for (final key in tileKeys) {
-            await tester.scrollUntilVisible(
-              find.byKey(key),
-              150,
-              scrollable: list,
-            );
-            expect(tester.takeException(), isNull, reason: '$key');
-            expect(rect(key).left, greaterThanOrEqualTo(0));
-            expect(rect(key).right, lessThanOrEqualTo(320));
-          }
-          expect(rect(tileKeys[1]).top, greaterThan(rect(tileKeys[0]).top));
-          expectNotConnected(tester);
-        },
-      );
-    }
   });
 }
 

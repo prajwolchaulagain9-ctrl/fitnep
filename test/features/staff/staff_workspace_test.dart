@@ -51,6 +51,7 @@ import '../../support/staff_attendance.dart';
 import '../../support/team_schedule.dart';
 import '../../support/support_chat_server.dart';
 import '../admin/admin_fakes.dart' show pendingPayment;
+import '../../support/each_case.dart';
 
 const _denied = 'You do not have permission to access this feature.';
 
@@ -454,207 +455,200 @@ void main() {
       );
     });
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        'chat inbox shows recent previews and swipe actions in ${mode.name}',
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 640);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
+    testWidgetsForEach(
+      'chat inbox shows recent previews and swipe actions in both modes',
+      bothModes,
+      (tester, mode) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
 
-          final now = DateTime.now();
-          final server = FakeSupportChatServer()
-            ..inboxSummaries = [
-              {
-                'client_id': 'asha',
-                'unread_count': 0,
-                'latest': {
-                  'preview': 'Thanks for checking in',
-                  'sender_role': 'staff',
-                  'created_at': DateTime(
-                    now.year,
-                    now.month,
-                    now.day - 1,
-                    12,
-                  ).toIso8601String(),
-                },
+        final now = DateTime.now();
+        final server = FakeSupportChatServer()
+          ..inboxSummaries = [
+            {
+              'client_id': 'asha',
+              'unread_count': 0,
+              'latest': {
+                'preview': 'Thanks for checking in',
+                'sender_role': 'staff',
+                'created_at': DateTime(
+                  now.year,
+                  now.month,
+                  now.day - 1,
+                  12,
+                ).toIso8601String(),
               },
-              {
-                'client_id': 'bina',
-                'unread_count': 3,
-                'latest': {
-                  'preview': 'I have a meal question',
-                  'sender_role': 'client',
-                  'created_at': now.toIso8601String(),
-                },
+            },
+            {
+              'client_id': 'bina',
+              'unread_count': 3,
+              'latest': {
+                'preview': 'I have a meal question',
+                'sender_role': 'client',
+                'created_at': now.toIso8601String(),
               },
-            ];
-          final harness = await _StaffHarness.open(
-            tester,
-            mode: mode,
-            textScale: 2,
-            inbox: server,
-          );
-          harness.api.clientPages = const [
-            ['Asha', 'Bina'],
+            },
           ];
-          harness.router.go(AppRoutes.staffChat);
-          await tester.pumpAndSettle();
+        final harness = await _StaffHarness.open(
+          tester,
+          mode: mode,
+          textScale: 2,
+          inbox: server,
+        );
+        harness.api.clientPages = const [
+          ['Asha', 'Bina'],
+        ];
+        harness.router.go(AppRoutes.staffChat);
+        await tester.pumpAndSettle();
 
-          final bina = find.byKey(StaffClientDirectoryPage.clientKey('bina'));
-          final asha = find.byKey(StaffClientDirectoryPage.clientKey('asha'));
-          expect(
-            tester.getTopLeft(bina).dy,
-            lessThan(tester.getTopLeft(asha).dy),
-          );
-          expect(find.text('I have a meal question'), findsOneWidget);
-          expect(find.text('Staff: Thanks for checking in'), findsOneWidget);
-          expect(find.text('Yesterday'), findsOneWidget);
-          expect(find.text('3'), findsOneWidget);
-          expect(find.text('bina@example.test'), findsNothing);
-          expect(server.historyReads, 0);
-          expect(server.requests.single.path, 'support-chat/unread');
+        final bina = find.byKey(StaffClientDirectoryPage.clientKey('bina'));
+        final asha = find.byKey(StaffClientDirectoryPage.clientKey('asha'));
+        expect(
+          tester.getTopLeft(bina).dy,
+          lessThan(tester.getTopLeft(asha).dy),
+        );
+        expect(find.text('I have a meal question'), findsOneWidget);
+        expect(find.text('Staff: Thanks for checking in'), findsOneWidget);
+        expect(find.text('Yesterday'), findsOneWidget);
+        expect(find.text('3'), findsOneWidget);
+        expect(find.text('bina@example.test'), findsNothing);
+        expect(server.historyReads, 0);
+        expect(server.requests.single.path, 'support-chat/unread');
 
-          await tester.drag(bina, const Offset(-200, 0));
-          await tester.pumpAndSettle();
-          expect(find.text('Follow-up').hitTestable(), findsOneWidget);
-          await tester.drag(bina, const Offset(200, 0));
-          await tester.pumpAndSettle();
-          await tester.longPress(find.text('Bina'));
-          await tester.pumpAndSettle();
-          expect(find.text('Open conversation').hitTestable(), findsOneWidget);
-          expect(find.text('Latest from client').hitTestable(), findsOneWidget);
-          expect(server.historyReads, 0);
-          expect(find.text('Archive'), findsOneWidget);
-          expect(find.text('Mute'), findsOneWidget);
-          expect(find.text('Clear chat'), findsOneWidget);
-          expect(find.text('Block'), findsNothing);
-          final records = find.text('Client records');
-          await tester.ensureVisible(records);
-          await tester.pumpAndSettle();
-          expect(records.hitTestable(), findsOneWidget);
-          final followUp = find.text('Create follow-up');
-          await tester.ensureVisible(followUp);
-          await tester.pumpAndSettle();
-          expect(followUp.hitTestable(), findsOneWidget);
+        await tester.drag(bina, const Offset(-200, 0));
+        await tester.pumpAndSettle();
+        expect(find.text('Follow-up').hitTestable(), findsOneWidget);
+        await tester.drag(bina, const Offset(200, 0));
+        await tester.pumpAndSettle();
+        await tester.longPress(find.text('Bina'));
+        await tester.pumpAndSettle();
+        expect(find.text('Open conversation').hitTestable(), findsOneWidget);
+        expect(find.text('Latest from client').hitTestable(), findsOneWidget);
+        expect(server.historyReads, 0);
+        expect(find.text('Archive'), findsOneWidget);
+        expect(find.text('Mute'), findsOneWidget);
+        expect(find.text('Clear chat'), findsOneWidget);
+        expect(find.text('Block'), findsNothing);
+        final records = find.text('Client records');
+        await tester.ensureVisible(records);
+        await tester.pumpAndSettle();
+        expect(records.hitTestable(), findsOneWidget);
+        final followUp = find.text('Create follow-up');
+        await tester.ensureVisible(followUp);
+        await tester.pumpAndSettle();
+        expect(followUp.hitTestable(), findsOneWidget);
 
-          final openConversation = find.text('Open conversation');
-          await tester.ensureVisible(openConversation);
-          await tester.pumpAndSettle();
-          await tester.tap(openConversation);
-          await tester.pumpAndSettle();
-          expect(find.byType(StaffChatThreadPage), findsOneWidget);
-          expect(server.historyReads, 1);
+        final openConversation = find.text('Open conversation');
+        await tester.ensureVisible(openConversation);
+        await tester.pumpAndSettle();
+        await tester.tap(openConversation);
+        await tester.pumpAndSettle();
+        expect(find.byType(StaffChatThreadPage), findsOneWidget);
+        expect(server.historyReads, 1);
 
-          server.inboxSummaries!.last['unread_count'] = 0;
-          harness.router.pop();
-          await tester.pumpAndSettle();
-          expect(find.byType(StaffChatPage), findsOneWidget);
-          expect(find.text('I have a meal question'), findsOneWidget);
-          expect(find.text('3'), findsNothing);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+        server.inboxSummaries!.last['unread_count'] = 0;
+        harness.router.pop();
+        await tester.pumpAndSettle();
+        expect(find.byType(StaffChatPage), findsOneWidget);
+        expect(find.text('I have a meal question'), findsOneWidget);
+        expect(find.text('3'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        'manages quick replies from the Chat toolbar in ${mode.name}',
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 640);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          final api = _QuickRepliesApi();
-          final harness = await _StaffHarness.open(
-            tester,
-            mode: mode,
-            textScale: 2,
-            quickReplies: api.repository,
-          );
-          harness.router.go(AppRoutes.staffChat);
-          await tester.pumpAndSettle();
+    testWidgetsForEach(
+      'manages quick replies from the Chat toolbar in both modes',
+      bothModes,
+      (tester, mode) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final api = _QuickRepliesApi();
+        final harness = await _StaffHarness.open(
+          tester,
+          mode: mode,
+          textScale: 2,
+          quickReplies: api.repository,
+        );
+        harness.router.go(AppRoutes.staffChat);
+        await tester.pumpAndSettle();
 
-          Future<void> tap(Finder target) async {
-            await tester.ensureVisible(target);
-            await tester.tap(target);
-            await tester.pumpAndSettle();
-          }
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
 
-          await tap(find.byTooltip('Quick replies'));
-          expect(find.text('No quick replies yet'), findsOneWidget);
-          await tap(find.text('New reply'));
-          final title = find.byType(TextFormField).first;
-          final text = find.byType(TextFormField).last;
-          await tester.enterText(title, 'Weekly check-in');
-          await tester.enterText(text, 'How did meals go this week? 👋');
-          tester.view.viewInsets = const FakeViewPadding(bottom: 260);
-          await tester.pumpAndSettle();
-          await tap(find.text('Save reply'));
-          expect(
-            find.textContaining('temporarily unavailable'),
-            findsOneWidget,
-          );
-          expect(
-            tester.widget<TextFormField>(text).controller!.text,
-            contains('👋'),
-          );
-          tester.view.resetViewInsets();
-          await tester.pumpAndSettle();
-          await tap(find.text('Save reply'));
-          expect(api.createIds, hasLength(2));
-          expect(api.createIds.first, api.createIds.last);
-          expect(find.text('Weekly check-in'), findsOneWidget);
+        await tap(find.byTooltip('Quick replies'));
+        expect(find.text('No quick replies yet'), findsOneWidget);
+        await tap(find.text('New reply'));
+        final title = find.byType(TextFormField).first;
+        final text = find.byType(TextFormField).last;
+        await tester.enterText(title, 'Weekly check-in');
+        await tester.enterText(text, 'How did meals go this week? 👋');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+        await tester.pumpAndSettle();
+        await tap(find.text('Save reply'));
+        expect(find.textContaining('temporarily unavailable'), findsOneWidget);
+        expect(
+          tester.widget<TextFormField>(text).controller!.text,
+          contains('👋'),
+        );
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await tap(find.text('Save reply'));
+        expect(api.createIds, hasLength(2));
+        expect(api.createIds.first, api.createIds.last);
+        expect(find.text('Weekly check-in'), findsOneWidget);
 
-          final search = find.widgetWithText(TextField, 'Search by title');
-          await tester.enterText(search, 'meals');
-          await tester.pumpAndSettle();
-          expect(find.text('No matching replies'), findsOneWidget);
-          await tester.enterText(search, '  WEEKLY ');
-          await tester.pumpAndSettle();
-          await tester.longPress(find.text('Weekly check-in'));
-          await tester.pumpAndSettle();
-          expect(find.text('Reply actions'), findsOneWidget);
-          expect(
-            find.widgetWithText(FitSettingsTile, 'Edit reply'),
-            findsOneWidget,
-          );
-          expect(
-            find.widgetWithText(FitSettingsTile, 'Delete reply'),
-            findsOneWidget,
-          );
-          await tap(find.text('Edit reply'));
-          await tester.enterText(title, 'Weekly update');
-          await tap(find.text('Save reply'));
-          expect(find.text('Weekly update'), findsOneWidget);
-          expect(api.writes.last, {
-            'title': 'Weekly update',
-            'text': 'How did meals go this week? 👋',
-            'revision': 1,
-          });
+        final search = find.widgetWithText(TextField, 'Search by title');
+        await tester.enterText(search, 'meals');
+        await tester.pumpAndSettle();
+        expect(find.text('No matching replies'), findsOneWidget);
+        await tester.enterText(search, '  WEEKLY ');
+        await tester.pumpAndSettle();
+        await tester.longPress(find.text('Weekly check-in'));
+        await tester.pumpAndSettle();
+        expect(find.text('Reply actions'), findsOneWidget);
+        expect(
+          find.widgetWithText(FitSettingsTile, 'Edit reply'),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(FitSettingsTile, 'Delete reply'),
+          findsOneWidget,
+        );
+        await tap(find.text('Edit reply'));
+        await tester.enterText(title, 'Weekly update');
+        await tap(find.text('Save reply'));
+        expect(find.text('Weekly update'), findsOneWidget);
+        expect(api.writes.last, {
+          'title': 'Weekly update',
+          'text': 'How did meals go this week? 👋',
+          'revision': 1,
+        });
 
-          await tap(find.byTooltip('Reply actions'));
-          await tap(find.text('Delete reply'));
-          await tap(find.text('Cancel'));
-          expect(api.writes, hasLength(3));
-          await tester.drag(find.text('Weekly update'), const Offset(-150, 0));
-          await tester.pumpAndSettle();
-          final swipeDelete = find
-              .byTooltip('Delete saved reply')
-              .hitTestable();
-          expect(
-            find.byTooltip('Edit saved reply').hitTestable(),
-            findsOneWidget,
-          );
-          await tap(swipeDelete);
-          await tap(find.widgetWithText(FilledButton, 'Delete'));
-          expect(api.writes.last, {'revision': 2});
-          expect(find.text('No quick replies yet'), findsOneWidget);
-          await tap(find.byTooltip('Close quick replies'));
-          expect(find.byType(StaffChatPage), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+        await tap(find.byTooltip('Reply actions'));
+        await tap(find.text('Delete reply'));
+        await tap(find.text('Cancel'));
+        expect(api.writes, hasLength(3));
+        await tester.drag(find.text('Weekly update'), const Offset(-150, 0));
+        await tester.pumpAndSettle();
+        final swipeDelete = find.byTooltip('Delete saved reply').hitTestable();
+        expect(
+          find.byTooltip('Edit saved reply').hitTestable(),
+          findsOneWidget,
+        );
+        await tap(swipeDelete);
+        await tap(find.widgetWithText(FilledButton, 'Delete'));
+        expect(api.writes.last, {'revision': 2});
+        expect(find.text('No quick replies yet'), findsOneWidget);
+        await tap(find.byTooltip('Close quick replies'));
+        expect(find.byType(StaffChatPage), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('refresh keeps loaded inbox pages and waits for previews', (
       tester,
@@ -888,56 +882,57 @@ void main() {
   });
 
   group('responsive layout', () {
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('320 px at 2x text, ${mode.name}', (tester) async {
-        tester.view.physicalSize = const Size(320, 640);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final harness = await _StaffHarness.open(
-          tester,
-          audit: true,
-          reviews: true,
-          unread: 120,
-          mode: mode,
-          textScale: 2,
-        );
-        harness.api.clientPages = const [
-          ['Asha', 'Bina'],
-          ['Chandra'],
-        ];
-        for (final path in [
-          for (final tab in StaffTab.values) tab.path,
-          AppRoutes.notifications,
-          AppRoutes.ownProfile,
-          AppRoutes.staffAttendance,
-          AppRoutes.staffMealPhotos,
-        ]) {
-          harness.router.go(path);
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull, reason: path);
-          if (path == AppRoutes.staffMealPhotos) {
-            expect(find.byType(StaffMealPhotosPage), findsOneWidget);
-          } else {
-            // Every tab label stays on screen inside the bar.
-            final bar = tester.getRect(find.byType(StaffBottomNavigation));
-            for (final key in _visibleTabs(tester)) {
-              final tab = tester.getRect(find.byKey(key));
-              expect(tab.left, greaterThanOrEqualTo(bar.left), reason: path);
-              expect(tab.right, lessThanOrEqualTo(bar.right), reason: path);
-            }
-          }
-          final scrollable = find.byType(Scrollable);
-          if (scrollable.evaluate().isNotEmpty) {
-            await tester.fling(scrollable.first, const Offset(0, -3000), 3000);
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull, reason: '$path scrolled');
+    testWidgetsForEach('320 px at 2x text, both modes', bothModes, (
+      tester,
+      mode,
+    ) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final harness = await _StaffHarness.open(
+        tester,
+        audit: true,
+        reviews: true,
+        unread: 120,
+        mode: mode,
+        textScale: 2,
+      );
+      harness.api.clientPages = const [
+        ['Asha', 'Bina'],
+        ['Chandra'],
+      ];
+      for (final path in [
+        for (final tab in StaffTab.values) tab.path,
+        AppRoutes.notifications,
+        AppRoutes.ownProfile,
+        AppRoutes.staffAttendance,
+        AppRoutes.staffMealPhotos,
+      ]) {
+        harness.router.go(path);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: path);
+        if (path == AppRoutes.staffMealPhotos) {
+          expect(find.byType(StaffMealPhotosPage), findsOneWidget);
+        } else {
+          // Every tab label stays on screen inside the bar.
+          final bar = tester.getRect(find.byType(StaffBottomNavigation));
+          for (final key in _visibleTabs(tester)) {
+            final tab = tester.getRect(find.byKey(key));
+            expect(tab.left, greaterThanOrEqualTo(bar.left), reason: path);
+            expect(tab.right, lessThanOrEqualTo(bar.right), reason: path);
           }
         }
-        // Let any pending read retry (ApiClient, 400 ms) finish.
-        await tester.pump(const Duration(seconds: 2));
-      });
-    }
+        final scrollable = find.byType(Scrollable);
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.fling(scrollable.first, const Offset(0, -3000), 3000);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$path scrolled');
+        }
+      }
+      // Let any pending read retry (ApiClient, 400 ms) finish.
+      await tester.pump(const Duration(seconds: 2));
+    });
   });
 }
 

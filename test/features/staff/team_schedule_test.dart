@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/staff_attendance.dart';
 import '../../support/team_schedule.dart';
+import '../../support/each_case.dart';
 
 // January 31, 2027 is a Sunday, so the week runs from January 31 to
 // February 6. Fictional names only.
@@ -484,36 +485,35 @@ void main() {
     );
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('320 px at 2x text, ${mode.name}', (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await _open(
-        tester,
-        [
-          teamShiftJson('n', 'Bishwokarma Tamang', _sunday, 'night', own: true),
-          teamShiftJson('s', 'Asha Gurung', _saturday, 'morning', own: true),
-        ],
-        mode: mode,
-        textScale: 2,
-      );
+  testWidgetsForEach('320 px at 2x text, both modes', bothModes, (
+    tester,
+    mode,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _open(
+      tester,
+      [
+        teamShiftJson('n', 'Bishwokarma Tamang', _sunday, 'night', own: true),
+        teamShiftJson('s', 'Asha Gurung', _saturday, 'morning', own: true),
+      ],
+      mode: mode,
+      textScale: 2,
+    );
+    expect(tester.takeException(), isNull);
+    // The strip scrolls sideways and brings the chosen day into view.
+    for (final day in [_monday, _sunday, _saturday]) {
+      await _selectDay(tester, day);
+      final strip = tester.getRect(find.byKey(const Key('team_schedule_week')));
+      final rect = tester.getRect(_day(day));
+      expect(rect.left, greaterThanOrEqualTo(strip.left - 1));
+      expect(rect.right, lessThanOrEqualTo(strip.right + 1));
+      await _show(tester, _nightCard);
       expect(tester.takeException(), isNull);
-      // The strip scrolls sideways and brings the chosen day into view.
-      for (final day in [_monday, _sunday, _saturday]) {
-        await _selectDay(tester, day);
-        final strip = tester.getRect(
-          find.byKey(const Key('team_schedule_week')),
-        );
-        final rect = tester.getRect(_day(day));
-        expect(rect.left, greaterThanOrEqualTo(strip.left - 1));
-        expect(rect.right, lessThanOrEqualTo(strip.right + 1));
-        await _show(tester, _nightCard);
-        expect(tester.takeException(), isNull);
-      }
-    });
-  }
+    }
+  });
 }
 
 /// Newer `intl` data writes a narrow space before AM and PM.

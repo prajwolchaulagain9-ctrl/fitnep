@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../support/each_case.dart';
+
 class _Auth extends AuthenticationController {
   int signOuts = 0;
 
@@ -79,31 +81,30 @@ final _avatar = find.byTooltip('Profile');
 final _signOut = find.byTooltip('Sign out');
 
 void main() {
-  for (final theme in [AppTheme.light, AppTheme.dark]) {
-    testWidgets(
-      'Given ${theme.brightness.name} mode, when the avatar is tapped, then Profile opens at once without a menu',
-      (tester) async {
-        var opened = 0;
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: Scaffold(
-              appBar: AppBar(
-                actions: [
-                  ProfileAvatarButton(name: 'Test', onPressed: () => opened++),
-                ],
-              ),
+  testWidgetsForEach(
+    'Given both modes, when the avatar is tapped, then Profile opens at once without a menu',
+    [AppTheme.light, AppTheme.dark],
+    (tester, theme) async {
+      var opened = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            appBar: AppBar(
+              actions: [
+                ProfileAvatarButton(name: 'Test', onPressed: () => opened++),
+              ],
             ),
           ),
-        );
-        expect(find.text('T'), findsOneWidget);
-        await tester.tap(_avatar);
-        await tester.pumpAndSettle();
-        expect(opened, 1);
-        expect(find.byType(MenuAnchor), findsNothing);
-      },
-    );
-  }
+        ),
+      );
+      expect(find.text('T'), findsOneWidget);
+      await tester.tap(_avatar);
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(find.byType(MenuAnchor), findsNothing);
+    },
+  );
 
   testWidgets(
     'Given a changed name and unread count, when the app bar rebuilds, then the initials follow and Profile still opens',

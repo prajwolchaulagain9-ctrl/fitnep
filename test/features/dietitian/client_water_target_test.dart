@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_water_server.dart' show FakeWaterServer;
+import '../../support/each_case.dart';
 
 void main() {
   Future<void> open(
@@ -115,18 +116,17 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      'Given a 320 px phone with 2x text in $mode, when the target form opens, then it fits',
-      (tester) async {
-        await open(tester, _TargetApi(), mode: mode, textScale: 2);
-        await tester.tap(find.byKey(ClientWaterTargetSection.editKey));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
-      },
-    );
-  }
+  testWidgetsForEach(
+    'Given a 320 px phone with 2x text in both modes, when the target form opens, then it fits',
+    bothModes,
+    (tester, mode) async {
+      await open(tester, _TargetApi(), mode: mode, textScale: 2);
+      await tester.tap(find.byKey(ClientWaterTargetSection.editKey));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+    },
+  );
 }
 
 class _TargetApi extends Fake implements AuthorizationRepository {

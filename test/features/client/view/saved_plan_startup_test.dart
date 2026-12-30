@@ -37,6 +37,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../support/empty_notifications.dart';
 import '../../../support/memory_session_preference_store.dart';
 import '../../../support/weight_sources.dart';
+import '../../../support/each_case.dart';
 
 void main() {
   testWidgets(
@@ -310,39 +311,38 @@ void main() {
     },
   );
 
-  for (final brightness in Brightness.values) {
-    testWidgets(
-      "Given the saved plan copy at large text ($brightness), when My Plan shows it, then it fits the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        tester.platformDispatcher.platformBrightnessTestValue = brightness;
-        tester.platformDispatcher.textScaleFactorTestValue = 2;
-        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        final fixture = await _open(tester, openMyPlan: true);
+  testWidgetsForEach(
+    "Given the saved plan copy at large text (both modes), when My Plan shows it, then it fits the screen",
+    Brightness.values,
+    (tester, brightness) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final fixture = await _open(tester, openMyPlan: true);
 
-        expect(find.text('Saved copy'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('Original plan'), 120);
-        expect(find.text('Original plan'), findsOneWidget);
-        expect(find.text('Records'), findsNothing);
-        expect(tester.takeException(), isNull);
+      expect(find.text('Saved copy'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Original plan'), 120);
+      expect(find.text('Original plan'), findsOneWidget);
+      expect(find.text('Records'), findsNothing);
+      expect(tester.takeException(), isNull);
 
-        fixture.api.planUnavailable = false;
-        final retry = find.widgetWithText(OutlinedButton, 'Try again');
-        await tester.scrollUntilVisible(retry, -120);
-        await tester.tap(retry);
-        await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(find.text('Updated plan'), 120);
-        expect(find.text('Updated plan'), findsOneWidget);
-        expect(find.text('Saved copy'), findsNothing);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
-  }
+      fixture.api.planUnavailable = false;
+      final retry = find.widgetWithText(OutlinedButton, 'Try again');
+      await tester.scrollUntilVisible(retry, -120);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Updated plan'), 120);
+      expect(find.text('Updated plan'), findsOneWidget);
+      expect(find.text('Saved copy'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   for (final variant in [
     'different login',

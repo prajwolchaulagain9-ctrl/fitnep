@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/client_home_app.dart';
 import '../../../support/weight_sources.dart';
+import '../../../support/each_case.dart';
 
 const _noSetup = ClientOnboardingProgress(
   status: ClientOnboardingStatus.completed,
@@ -365,63 +366,61 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        'Given a 320 px phone with 2x text in $mode, when Progress warns and shows 30 days, then everything fits',
-        (tester) async {
-          final sources = HomeSources()..intakeError = StateError('offline');
-          for (final (days, kg) in [(1, 62.0), (8, 63.0)]) {
-            sources.recorded.records[date(days)] = weightRecord(date(days), kg);
-          }
-          await openClientHome(
-            tester,
-            sources,
-            mode: mode,
-            textScale: 2,
-            size: const Size(320, 2400),
-          );
-          await openProgress(tester);
-          expect(find.text('Some weights are missing'), findsOneWidget);
-          expect(find.textContaining('Showing 30 days'), findsOneWidget);
-          expect(chart, findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      'Given a 320 px phone with 2x text in $mode, when the tiles cannot load, then the message fits',
-      (tester) async {
+    testWidgetsForEach(
+      'Given a 320 px phone with 2x text in both modes, when Progress warns and shows 30 days, then everything fits',
+      bothModes,
+      (tester, mode) async {
+        final sources = HomeSources()..intakeError = StateError('offline');
+        for (final (days, kg) in [(1, 62.0), (8, 63.0)]) {
+          sources.recorded.records[date(days)] = weightRecord(date(days), kg);
+        }
         await openClientHome(
           tester,
-          HomeSources()
-            ..setup = _noSetup
-            ..intakeError = StateError('offline'),
+          sources,
           mode: mode,
           textScale: 2,
           size: const Size(320, 2400),
         );
-        await tester.scrollUntilVisible(
-          find.byKey(_weight),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await openProgress(tester);
+        expect(find.text('Some weights are missing'), findsOneWidget);
+        expect(find.textContaining('Showing 30 days'), findsOneWidget);
+        expect(chart, findsOneWidget);
         expect(tester.takeException(), isNull);
-        final caption = find.descendant(
-          of: find.byKey(_weight),
-          matching: find.text('Could not load. Tap to try again.'),
-        );
-        expect(
-          tester
-              .renderObject<RenderParagraph>(
-                find.descendant(of: caption, matching: find.byType(RichText)),
-              )
-              .didExceedMaxLines,
-          isFalse,
-        );
       },
     );
-  }
+  });
+
+  testWidgetsForEach(
+    'Given a 320 px phone with 2x text in both modes, when the tiles cannot load, then the message fits',
+    bothModes,
+    (tester, mode) async {
+      await openClientHome(
+        tester,
+        HomeSources()
+          ..setup = _noSetup
+          ..intakeError = StateError('offline'),
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 2400),
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(_weight),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
+      final caption = find.descendant(
+        of: find.byKey(_weight),
+        matching: find.text('Could not load. Tap to try again.'),
+      );
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.descendant(of: caption, matching: find.byType(RichText)),
+            )
+            .didExceedMaxLines,
+        isFalse,
+      );
+    },
+  );
 }

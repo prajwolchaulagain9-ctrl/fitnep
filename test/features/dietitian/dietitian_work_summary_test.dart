@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/each_case.dart';
+
 CompletedTasks _done(
   int intakes,
   int consultations,
@@ -345,58 +347,55 @@ void main() {
     semantics.dispose();
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits every width and text size (${mode.name})', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      for (final width in [320.0, 360.0, 412.0, 800.0]) {
-        for (final scale in [1.0, 1.3, 2.0]) {
-          tester.view.physicalSize = Size(width, 1600);
-          final large = _done(98765, 43210, 87654, 32109);
-          await tester.pumpWidget(
-            _app(today: large, open: 1234, mode: mode, textScale: scale),
-          );
-          await tester.pumpAndSettle();
-          final reason = '$width at $scale';
-          expect(tester.takeException(), isNull, reason: reason);
-          _expectShows(tester, large);
-          final ring = tester.getRect(_ring);
-          expect(ring.width, ring.height, reason: reason);
-          final cells = [
-            for (final kind in _kinds) tester.getRect(_kind(kind)),
-          ];
-          for (final cell in [...cells, ring, tester.getRect(_open)]) {
-            expect(cell.left, greaterThanOrEqualTo(0), reason: reason);
-            expect(cell.right, lessThanOrEqualTo(width), reason: reason);
-          }
+  testWidgetsForEach('fits every width and text size (both modes)', bothModes, (
+    tester,
+    mode,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final width in [320.0, 360.0, 412.0, 800.0]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        tester.view.physicalSize = Size(width, 1600);
+        final large = _done(98765, 43210, 87654, 32109);
+        await tester.pumpWidget(
+          _app(today: large, open: 1234, mode: mode, textScale: scale),
+        );
+        await tester.pumpAndSettle();
+        final reason = '$width at $scale';
+        expect(tester.takeException(), isNull, reason: reason);
+        _expectShows(tester, large);
+        final ring = tester.getRect(_ring);
+        expect(ring.width, ring.height, reason: reason);
+        final cells = [for (final kind in _kinds) tester.getRect(_kind(kind))];
+        for (final cell in [...cells, ring, tester.getRect(_open)]) {
+          expect(cell.left, greaterThanOrEqualTo(0), reason: reason);
+          expect(cell.right, lessThanOrEqualTo(width), reason: reason);
+        }
+        for (final cell in cells) {
+          expect(cell.overlaps(ring), isFalse, reason: reason);
+        }
+        // The total stays inside the ring.
+        final total = tester.getRect(_in(_ring, '${large.total}'));
+        expect(total.left, greaterThan(ring.left + ActivityRing.strokeWidth));
+        expect(total.right, lessThan(ring.right - ActivityRing.strokeWidth));
+        if (scale == 1) {
+          // One line for every name, so the card stays compact.
           for (final cell in cells) {
-            expect(cell.overlaps(ring), isFalse, reason: reason);
+            expect(cell.height, lessThan(56), reason: reason);
           }
-          // The total stays inside the ring.
-          final total = tester.getRect(_in(_ring, '${large.total}'));
-          expect(total.left, greaterThan(ring.left + ActivityRing.strokeWidth));
-          expect(total.right, lessThan(ring.right - ActivityRing.strokeWidth));
-          if (scale == 1) {
-            // One line for every name, so the card stays compact.
-            for (final cell in cells) {
-              expect(cell.height, lessThan(56), reason: reason);
-            }
-            // Two by two, below the ring on a phone and beside it when wide.
-            expect(cells[1].top, cells[0].top, reason: reason);
-            expect(cells[2].left, cells[0].left, reason: reason);
-            expect(cells[2].top, greaterThan(cells[0].top), reason: reason);
-            expect(
-              width == 800
-                  ? cells[0].left > ring.right
-                  : cells[0].top > ring.bottom,
-              isTrue,
-              reason: reason,
-            );
-          }
+          // Two by two, below the ring on a phone and beside it when wide.
+          expect(cells[1].top, cells[0].top, reason: reason);
+          expect(cells[2].left, cells[0].left, reason: reason);
+          expect(cells[2].top, greaterThan(cells[0].top), reason: reason);
+          expect(
+            width == 800
+                ? cells[0].left > ring.right
+                : cells[0].top > ring.bottom,
+            isTrue,
+            reason: reason,
+          );
         }
       }
-    });
-  }
+    }
+  });
 }

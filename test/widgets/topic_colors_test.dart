@@ -5,6 +5,8 @@ import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/each_case.dart';
+
 double _contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
   return x > y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
@@ -25,90 +27,91 @@ const _light = {
 };
 
 void main() {
-  for (final theme in [AppTheme.dark, AppTheme.light]) {
-    final dark = theme.brightness == Brightness.dark;
+  testWidgetsForEach(
+    'Given both modes, when Quick access shows, then each topic has its own readable pastel on a plain card',
+    [AppTheme.dark, AppTheme.light],
+    (tester, theme) async {
+      final dark = theme.brightness == Brightness.dark;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Scaffold(body: ClientQuickAccessCarousel()),
+        ),
+      );
+      final context = tester.element(find.byType(ClientQuickAccessCarousel));
+      final pastels = dark ? _dark : _light;
+      expect(pastels.keys, unorderedEquals(FitTopic.values));
+      for (final item in ClientQuickAccess.values) {
+        final (icon, tint) = pastels[item.topic]!;
+        final colors = fitTopicColors(context, item.topic);
+        expect((colors.foreground, colors.background), (icon, tint));
+        expect(tester.widget<Icon>(find.byIcon(item.icon)).color, icon);
+        expect(_contrast(icon, tint), greaterThanOrEqualTo(4.5));
+      }
+      for (final card in tester.widgetList<Card>(find.byType(Card))) {
+        expect(card.color, isNull);
+      }
+    },
+  );
 
-    testWidgets(
-      'Given ${theme.brightness}, when Quick access shows, then each topic has its own readable pastel on a plain card',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: const Scaffold(body: ClientQuickAccessCarousel()),
+  testWidgetsForEach(
+    'Given both modes, when tones, charts and progress bars show, then they are readable on cards and tracks',
+    [AppTheme.dark, AppTheme.light],
+    (tester, theme) async {
+      final dark = theme.brightness == Brightness.dark;
+      await tester.pumpWidget(MaterialApp(theme: theme, home: const Row()));
+      final context = tester.element(find.byType(Row));
+      final card = theme.cardTheme.color!;
+      final track = theme.progressIndicatorTheme.linearTrackColor!;
+      for (final tone in FitTone.values) {
+        final colors = fitToneColors(context, tone);
+        for (final surface in [colors.background, card]) {
+          expect(
+            _contrast(colors.foreground, surface),
+            greaterThanOrEqualTo(4.5),
+            reason: '$tone',
+          );
+        }
+      }
+      for (final bar in [
+        theme.progressIndicatorTheme.color!,
+        fitChartAccent(context),
+        fitToneChartColor(context, FitTone.info),
+        fitToneChartColor(context, FitTone.success),
+        fitToneChartColor(context, FitTone.review),
+      ]) {
+        expect(_contrast(bar, card), greaterThanOrEqualTo(3));
+        expect(_contrast(bar, track), greaterThanOrEqualTo(3));
+      }
+      expect(
+        fitToneChartColor(context, FitTone.info),
+        dark ? const Color(0xFF91B9F5) : const Color(0xFF4A7FCB),
+      );
+    },
+  );
+
+  testWidgetsForEach(
+    'Given both modes, when package icons share a topic icon, then they keep the brand colour',
+    [AppTheme.dark, AppTheme.light],
+    (tester, theme) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: const Row(
+            children: [
+              PackageTierIcon(packageName: 'Basic'),
+              PackageTierIcon(packageName: 'Standard'),
+            ],
           ),
-        );
-        final context = tester.element(find.byType(ClientQuickAccessCarousel));
-        final pastels = dark ? _dark : _light;
-        expect(pastels.keys, unorderedEquals(FitTopic.values));
-        for (final item in ClientQuickAccess.values) {
-          final (icon, tint) = pastels[item.topic]!;
-          final colors = fitTopicColors(context, item.topic);
-          expect((colors.foreground, colors.background), (icon, tint));
-          expect(tester.widget<Icon>(find.byIcon(item.icon)).color, icon);
-          expect(_contrast(icon, tint), greaterThanOrEqualTo(4.5));
-        }
-        for (final card in tester.widgetList<Card>(find.byType(Card))) {
-          expect(card.color, isNull);
-        }
-      },
-    );
-
-    testWidgets(
-      'Given ${theme.brightness}, when tones, charts and progress bars show, then they are readable on cards and tracks',
-      (tester) async {
-        await tester.pumpWidget(MaterialApp(theme: theme, home: const Row()));
-        final context = tester.element(find.byType(Row));
-        final card = theme.cardTheme.color!;
-        final track = theme.progressIndicatorTheme.linearTrackColor!;
-        for (final tone in FitTone.values) {
-          final colors = fitToneColors(context, tone);
-          for (final surface in [colors.background, card]) {
-            expect(
-              _contrast(colors.foreground, surface),
-              greaterThanOrEqualTo(4.5),
-              reason: '$tone',
-            );
-          }
-        }
-        for (final bar in [
-          theme.progressIndicatorTheme.color!,
-          fitChartAccent(context),
-          fitToneChartColor(context, FitTone.info),
-          fitToneChartColor(context, FitTone.success),
-          fitToneChartColor(context, FitTone.review),
-        ]) {
-          expect(_contrast(bar, card), greaterThanOrEqualTo(3));
-          expect(_contrast(bar, track), greaterThanOrEqualTo(3));
-        }
-        expect(
-          fitToneChartColor(context, FitTone.info),
-          dark ? const Color(0xFF91B9F5) : const Color(0xFF4A7FCB),
-        );
-      },
-    );
-
-    testWidgets(
-      'Given ${theme.brightness}, when package icons share a topic icon, then they keep the brand colour',
-      (tester) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            home: const Row(
-              children: [
-                PackageTierIcon(packageName: 'Basic'),
-                PackageTierIcon(packageName: 'Standard'),
-              ],
-            ),
-          ),
-        );
-        final brand = fitToneColors(
-          tester.element(find.byType(Row)),
-          FitTone.brand,
-        );
-        for (final icon in tester.widgetList<Icon>(find.byType(Icon))) {
-          expect(icon.color, brand.foreground);
-        }
-      },
-    );
-  }
+        ),
+      );
+      final brand = fitToneColors(
+        tester.element(find.byType(Row)),
+        FitTone.brand,
+      );
+      for (final icon in tester.widgetList<Icon>(find.byType(Icon))) {
+        expect(icon.color, brand.foreground);
+      }
+    },
+  );
 }

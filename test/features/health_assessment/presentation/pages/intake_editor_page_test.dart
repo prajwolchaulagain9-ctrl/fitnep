@@ -16,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../support/each_case.dart';
+
 void main() {
   setUpAll(() async {
     final font = FontLoader('Inter')
@@ -437,54 +439,54 @@ void main() {
     },
   );
 
-  for (final theme in [AppTheme.light, AppTheme.dark]) {
-    testWidgets(
-      "Given the compact intake in ${theme.brightness.name} mode, when it opens, then it is readable",
-      (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(320, 640);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
+  testWidgetsForEach(
+    "Given the compact intake in both modes, when it opens, then it is readable",
+    [AppTheme.light, AppTheme.dark],
+    (tester, theme) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
 
-        final api = _IntakeApi();
-        await _open(tester, api, theme: theme, textScale: 2);
+      final api = _IntakeApi();
+      await _open(tester, api, theme: theme, textScale: 2);
 
-        void expectReadableLabel(String label) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.text(label),
-          );
-          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
-        }
+      void expectReadableLabel(String label) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.text(label),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      }
 
-        final email = find.byKey(const ValueKey('contact_email'));
-        final decoration = tester
-            .widget<InputDecorator>(
-              find.descendant(of: email, matching: find.byType(InputDecorator)),
-            )
-            .decoration;
-        expect(decoration.fillColor, theme.inputDecorationTheme.fillColor);
-        expectReadableLabel('Alternate email');
-        expectReadableLabel('Height (cm) *');
-        expectReadableLabel('Weight (kg) *');
-        await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
-        await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
-        await _tap(tester, 'Next');
+      final email = find.byKey(const ValueKey('contact_email'));
+      final decoration = tester
+          .widget<InputDecorator>(
+            find.descendant(of: email, matching: find.byType(InputDecorator)),
+          )
+          .decoration;
+      expect(decoration.fillColor, theme.inputDecorationTheme.fillColor);
+      expectReadableLabel('Alternate email');
+      expectReadableLabel('Height (cm) *');
+      expectReadableLabel('Weight (kg) *');
+      await tester.enterText(find.byKey(const ValueKey('height_cm')), '175');
+      await tester.enterText(find.byKey(const ValueKey('weight_kg')), '70');
+      await _tap(tester, 'Next');
 
-        expectReadableLabel('Medical history *');
-        expectReadableLabel('Medications *');
-        await _tap(tester, 'No medical history');
-        await _tap(tester, 'No medications or supplements');
-        await _tap(tester, 'Next');
+      expectReadableLabel('Medical history *');
+      expectReadableLabel('Medications *');
+      await _tap(tester, 'No medical history');
+      await _tap(tester, 'No medications or supplements');
+      await _tap(tester, 'Next');
 
-        expectReadableLabel('Diabetes *');
-        await _tap(tester, 'No');
-        await _tap(tester, 'Next');
-        expectReadableLabel('Food allergies *');
-        expectReadableLabel('Dietary restrictions *');
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+      expectReadableLabel('Diabetes *');
+      await _tap(tester, 'No');
+      await _tap(tester, 'Next');
+      expectReadableLabel('Food allergies *');
+      expectReadableLabel('Dietary restrictions *');
+      expect(tester.takeException(), isNull);
+    },
+    setUp: () => FlutterSecureStorage.setMockInitialValues({}),
+  );
 
   testWidgets(
     "Given an edit made during cloud autosave, when the intake reopens, then the edit is kept",

@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../support/each_case.dart';
+
 // Fictional foods only.
 final _day = DietPlanDay(
   meals: [
@@ -70,70 +72,68 @@ Color _panelColor(WidgetTester tester, String title) {
 }
 
 void main() {
-  for (final MapEntry(key: brightness, value: expected) in _surfaces.entries) {
-    testWidgets(
-      'Given a plan day in ${brightness.name} mode, then its nutrition panels stand out from the card and stay readable',
-      (tester) async {
-        // The smallest supported phone with the largest text.
-        tester.view.physicalSize = const Size(320, 2400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: brightness == Brightness.dark
-                ? AppTheme.dark
-                : AppTheme.light,
-            builder: (context, child) => MediaQuery.withClampedTextScaling(
-              minScaleFactor: 2,
-              maxScaleFactor: 2,
-              child: child!,
-            ),
-            home: Scaffold(
-              body: SingleChildScrollView(child: DietPlanDayView(day: _day)),
-            ),
+  testWidgetsForEach(
+    'Given a plan day in both modes, then its nutrition panels stand out from the card and stay readable',
+    _surfaces.entries,
+    (tester, entry) async {
+      final MapEntry(key: brightness, value: expected) = entry;
+      // The smallest supported phone with the largest text.
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brightness == Brightness.dark ? AppTheme.dark : AppTheme.light,
+          builder: (context, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: 2,
+            maxScaleFactor: 2,
+            child: child!,
           ),
+          home: Scaffold(
+            body: SingleChildScrollView(child: DietPlanDayView(day: _day)),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+
+      final card = tester
+          .widget<Material>(
+            find
+                .descendant(
+                  of: find.byType(FitCard),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color;
+      final meal = _panelColor(tester, 'Meal nutrition');
+      final daily = _panelColor(tester, 'Daily nutrition');
+      expect(card, expected.card);
+      expect(meal, expected.meal);
+      expect(daily, expected.daily);
+      expect({card, meal, daily}, hasLength(3));
+
+      for (final (title, background) in [
+        ('Meal nutrition', meal),
+        ('Daily nutrition', daily),
+      ]) {
+        expect(
+          find.descendant(of: _panel(title), matching: find.text('195 kcal')),
+          findsOneWidget,
         );
-        expect(tester.takeException(), isNull);
-
-        final card = tester
-            .widget<Material>(
-              find
-                  .descendant(
-                    of: find.byType(FitCard),
-                    matching: find.byType(Material),
-                  )
-                  .first,
-            )
-            .color;
-        final meal = _panelColor(tester, 'Meal nutrition');
-        final daily = _panelColor(tester, 'Daily nutrition');
-        expect(card, expected.card);
-        expect(meal, expected.meal);
-        expect(daily, expected.daily);
-        expect({card, meal, daily}, hasLength(3));
-
-        for (final (title, background) in [
-          ('Meal nutrition', meal),
-          ('Daily nutrition', daily),
-        ]) {
+        final texts = tester.renderObjectList<RenderParagraph>(
+          find.descendant(of: _panel(title), matching: find.byType(RichText)),
+        );
+        // The title, four values and the note about the uncounted food.
+        expect(texts, hasLength(6));
+        for (final text in texts) {
           expect(
-            find.descendant(of: _panel(title), matching: find.text('195 kcal')),
-            findsOneWidget,
+            _contrast(text.text.style!.color!, background),
+            greaterThanOrEqualTo(4.5),
+            reason: text.text.toPlainText(),
           );
-          final texts = tester.renderObjectList<RenderParagraph>(
-            find.descendant(of: _panel(title), matching: find.byType(RichText)),
-          );
-          // The title, four values and the note about the uncounted food.
-          expect(texts, hasLength(6));
-          for (final text in texts) {
-            expect(
-              _contrast(text.text.style!.color!, background),
-              greaterThanOrEqualTo(4.5),
-              reason: text.text.toPlainText(),
-            );
-          }
         }
-      },
-    );
-  }
+      }
+    },
+  );
 }

@@ -18,6 +18,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/each_case.dart';
+
 // US21 Phase 3: saved meals in the day-wise plan editor. Fictional meals,
 // foods and plans only.
 
@@ -640,41 +642,40 @@ void main() {
     },
   );
 
-  for (final mode in ThemeMode.values.skip(1)) {
-    testWidgets(
-      "Given the plan meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
-        final api = _Api(
-          meals: [
-            _mealJson(
-              'm1',
-              title: 'Test very long early morning lemon water and seeds',
-              type: 'early_morning',
-            ),
-          ],
-        );
-        await _openEditor(
-          tester,
-          api,
-          plan: _dayWisePlan(),
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
-        );
-        expect(tester.takeException(), isNull);
-        await _insert(tester, 'm1');
-        expect(tester.takeException(), isNull);
-        // The inserted copy matches the saved meal, so a duplicate warning
-        // comes first.
-        await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
-        expect(tester.takeException(), isNull);
-        await _tap(
-          tester,
-          find.byKey(const Key('plan_library_duplicate_confirm')),
-        );
-        expect(tester.takeException(), isNull);
-        expect(find.byType(LibraryMealFormPage), findsOneWidget);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given the plan meal library in both modes at 320 px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      final api = _Api(
+        meals: [
+          _mealJson(
+            'm1',
+            title: 'Test very long early morning lemon water and seeds',
+            type: 'early_morning',
+          ),
+        ],
+      );
+      await _openEditor(
+        tester,
+        api,
+        plan: _dayWisePlan(),
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await _insert(tester, 'm1');
+      expect(tester.takeException(), isNull);
+      // The inserted copy matches the saved meal, so a duplicate warning
+      // comes first.
+      await _tap(tester, find.byKey(const Key('plan_save_meal_to_library')));
+      expect(tester.takeException(), isNull);
+      await _tap(
+        tester,
+        find.byKey(const Key('plan_library_duplicate_confirm')),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LibraryMealFormPage), findsOneWidget);
+    },
+  );
 }

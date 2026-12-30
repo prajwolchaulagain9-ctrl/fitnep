@@ -50,6 +50,7 @@ import '../support/offline_hosted_session.dart';
 import '../support/reduced_motion.dart';
 import '../features/admin/admin_fakes.dart';
 import '../features/dietitian/dietitian_fakes.dart' show NoNotifications;
+import '../support/each_case.dart';
 
 void main() {
   group('status mappings', () {
@@ -132,114 +133,86 @@ void main() {
   });
 
   group('readable status colours', () {
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given every status tone in $mode, when it shows, then it meets WCAG AA",
-        (tester) async {
-          await tester.pumpWidget(
-            _themed(
-              mode,
-              Column(
-                children: [
-                  for (final tone in FitTone.values)
-                    StatusChip(label: tone.name, tone: tone),
-                ],
-              ),
+    testWidgetsForEach(
+      "Given allergy and condition titles in both modes, when they show, then they are readable",
+      bothModes,
+      (tester, mode) async {
+        await tester.pumpWidget(
+          _themed(
+            mode,
+            const Column(
+              children: [
+                IntakePriorityCard(
+                  title: 'Allergies',
+                  values: ['Peanuts'],
+                  icon: Icons.warning_amber_rounded,
+                  tone: FitTone.danger,
+                ),
+                IntakePriorityCard(
+                  title: 'Medical conditions',
+                  values: [],
+                  icon: Icons.medical_information_outlined,
+                  tone: FitTone.warning,
+                ),
+              ],
             ),
+          ),
+        );
+        for (final title in ['Allergies', 'Medical conditions']) {
+          final text = tester.widget<Text>(find.text(title));
+          final card = tester.widget<DecoratedBox>(
+            find
+                .ancestor(
+                  of: find.text(title),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
           );
-          final context = tester.element(find.byType(Column));
-          for (final tone in FitTone.values) {
-            final colors = fitToneColors(context, tone);
-            expect(
-              _contrast(colors.foreground, colors.background),
-              greaterThanOrEqualTo(4.5),
-              reason: tone.name,
-            );
-            // The label is real text, so colour never carries meaning alone.
-            expect(find.text(tone.name), findsOneWidget);
-          }
-        },
-      );
+          final background = (card.decoration as BoxDecoration).color!;
+          expect(
+            _contrast(text.style!.color!, background),
+            greaterThanOrEqualTo(4.5),
+            reason: title,
+          );
+        }
+      },
+    );
 
-      testWidgets(
-        "Given allergy and condition titles in $mode, when they show, then they are readable",
-        (tester) async {
-          await tester.pumpWidget(
-            _themed(
-              mode,
-              const Column(
-                children: [
-                  IntakePriorityCard(
-                    title: 'Allergies',
-                    values: ['Peanuts'],
-                    icon: Icons.warning_amber_rounded,
-                    tone: FitTone.danger,
-                  ),
-                  IntakePriorityCard(
-                    title: 'Medical conditions',
-                    values: [],
-                    icon: Icons.medical_information_outlined,
-                    tone: FitTone.warning,
-                  ),
-                ],
-              ),
+    testWidgetsForEach(
+      "Given consultation chips in both modes, when they show, then they use the shared tones",
+      bothModes,
+      (tester, mode) async {
+        await tester.pumpWidget(
+          _themed(
+            mode,
+            const Column(
+              children: [
+                ConsultationStatusChip(
+                  status: ConsultationStatus.scheduled,
+                  upcoming: true,
+                ),
+                ConsultationStatusChip(
+                  status: ConsultationStatus.completed,
+                  upcoming: false,
+                ),
+                ConsultationStatusChip(
+                  status: ConsultationStatus.cancelled,
+                  upcoming: false,
+                ),
+              ],
             ),
-          );
-          for (final title in ['Allergies', 'Medical conditions']) {
-            final text = tester.widget<Text>(find.text(title));
-            final card = tester.widget<DecoratedBox>(
-              find
-                  .ancestor(
-                    of: find.text(title),
-                    matching: find.byType(DecoratedBox),
-                  )
-                  .first,
-            );
-            final background = (card.decoration as BoxDecoration).color!;
-            expect(
-              _contrast(text.style!.color!, background),
-              greaterThanOrEqualTo(4.5),
-              reason: title,
-            );
-          }
-        },
-      );
-
-      testWidgets(
-        "Given consultation chips in $mode, when they show, then they use the shared tones",
-        (tester) async {
-          await tester.pumpWidget(
-            _themed(
-              mode,
-              const Column(
-                children: [
-                  ConsultationStatusChip(
-                    status: ConsultationStatus.scheduled,
-                    upcoming: true,
-                  ),
-                  ConsultationStatusChip(
-                    status: ConsultationStatus.completed,
-                    upcoming: false,
-                  ),
-                  ConsultationStatusChip(
-                    status: ConsultationStatus.cancelled,
-                    upcoming: false,
-                  ),
-                ],
-              ),
-            ),
-          );
-          final chips = tester
-              .widgetList<StatusChip>(find.byType(StatusChip))
-              .map((chip) => (chip.label, chip.tone));
-          expect(chips, [
-            ('Upcoming', FitTone.info),
-            ('Completed', FitTone.success),
-            ('Cancelled', FitTone.neutral),
-          ]);
-        },
-      );
-    }
+          ),
+        );
+        final chips = tester
+            .widgetList<StatusChip>(find.byType(StatusChip))
+            .map((chip) => (chip.label, chip.tone));
+        expect(chips, [
+          ('Upcoming', FitTone.info),
+          ('Completed', FitTone.success),
+          ('Cancelled', FitTone.neutral),
+        ]);
+      },
+    );
   });
 
   group('notification tab badges', () {
@@ -291,51 +264,50 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given the dietitian and admin bars in $mode at 320px and 2x text, when they show, then they fit the screen",
-        (tester) async {
-          _narrow(tester);
-          // Since D1 the dietitian bar has four tabs and no badge (the count
-          // is on the Home bell); the admin bar keeps five.
-          for (final (navigation, prefix, tabCount, badge) in [
-            (const DietitianBottomNavigation(), 'dietitian_tab_', 4, false),
-            (const AdminBottomNavigation(), 'admin_tab_', 5, true),
-          ]) {
-            await tester.pumpWidget(
-              ProviderScope(
-                overrides: [
-                  unreadNotificationCountProvider.overrideWithValue(120),
-                ],
-                child: _themed(
-                  mode,
-                  Scaffold(bottomNavigationBar: navigation),
-                  textScale: 2,
-                ),
+    testWidgetsForEach(
+      "Given the dietitian and admin bars in both modes at 320px and 2x text, when they show, then they fit the screen",
+      bothModes,
+      (tester, mode) async {
+        _narrow(tester);
+        // Since D1 the dietitian bar has four tabs and no badge (the count
+        // is on the Home bell); the admin bar keeps five.
+        for (final (navigation, prefix, tabCount, badge) in [
+          (const DietitianBottomNavigation(), 'dietitian_tab_', 4, false),
+          (const AdminBottomNavigation(), 'admin_tab_', 5, true),
+        ]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                unreadNotificationCountProvider.overrideWithValue(120),
+              ],
+              child: _themed(
+                mode,
+                Scaffold(bottomNavigationBar: navigation),
+                textScale: 2,
               ),
-            );
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull, reason: prefix);
-            expect(
-              find.text('99+'),
-              badge ? findsOneWidget : findsNothing,
-              reason: prefix,
-            );
-            final tabs = find.byWidgetPredicate(
-              (widget) =>
-                  widget.key is ValueKey<String> &&
-                  (widget.key! as ValueKey<String>).value.startsWith(prefix),
-            );
-            expect(tabs, findsNWidgets(tabCount));
-            for (final element in tabs.evaluate()) {
-              final rect = tester.getRect(find.byWidget(element.widget));
-              expect(rect.right, lessThanOrEqualTo(320), reason: prefix);
-              expect(rect.height, greaterThanOrEqualTo(48), reason: prefix);
-            }
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: prefix);
+          expect(
+            find.text('99+'),
+            badge ? findsOneWidget : findsNothing,
+            reason: prefix,
+          );
+          final tabs = find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(prefix),
+          );
+          expect(tabs, findsNWidgets(tabCount));
+          for (final element in tabs.evaluate()) {
+            final rect = tester.getRect(find.byWidget(element.widget));
+            expect(rect.right, lessThanOrEqualTo(320), reason: prefix);
+            expect(rect.height, greaterThanOrEqualTo(48), reason: prefix);
           }
-        },
-      );
-    }
+        }
+      },
+    );
 
     testWidgets(
       "Given the notification list, when the badge updates, then it follows the list without new requests",
@@ -399,52 +371,51 @@ void main() {
   });
 
   group('notifications screen', () {
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given list and error states in $mode at 320px and 2x text, when they show, then they fit the screen",
-        (tester) async {
-          _narrow(tester);
-          final repository = _CountingNotifications([
-            _notification('Plan updated with a long title for small screens'),
-            _notification('Payment verified', isRead: true),
-          ]);
-          await tester.pumpWidget(
-            ProviderScope(
-              overrides: [
-                notificationRepositoryProvider.overrideWithValue(repository),
-                routeSessionProvider.overrideWith((_) async => null),
-              ],
-              child: _themed(mode, const NotificationsPage(), textScale: 2),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.text('Mark all as read'), findsOneWidget);
-          expect(find.text('Unread'), findsOneWidget);
-          expect(find.text('1 unread'), findsOneWidget);
+    testWidgetsForEach(
+      "Given list and error states in both modes at 320px and 2x text, when they show, then they fit the screen",
+      bothModes,
+      (tester, mode) async {
+        _narrow(tester);
+        final repository = _CountingNotifications([
+          _notification('Plan updated with a long title for small screens'),
+          _notification('Payment verified', isRead: true),
+        ]);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              notificationRepositoryProvider.overrideWithValue(repository),
+              routeSessionProvider.overrideWith((_) async => null),
+            ],
+            child: _themed(mode, const NotificationsPage(), textScale: 2),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Mark all as read'), findsOneWidget);
+        expect(find.text('Unread'), findsOneWidget);
+        expect(find.text('1 unread'), findsOneWidget);
 
-          repository.failure = Exception('SocketException: refused');
-          await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(find.text('Could not load notifications'), findsOneWidget);
-          expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
-          expect(find.text('Try again'), findsOneWidget);
-          expect(find.textContaining('Exception'), findsNothing);
+        repository.failure = Exception('SocketException: refused');
+        await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Could not load notifications'), findsOneWidget);
+        expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
+        expect(find.text('Try again'), findsOneWidget);
+        expect(find.textContaining('Exception'), findsNothing);
 
-          repository.failure = null;
-          // At 2x text the error state scrolls; the button stays reachable.
-          await tester.ensureVisible(find.byKey(const Key('fit_error_retry')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('fit_error_retry')));
-          await tester.pumpAndSettle();
-          expect(
-            find.text('Plan updated with a long title for small screens'),
-            findsOneWidget,
-          );
-        },
-      );
-    }
+        repository.failure = null;
+        // At 2x text the error state scrolls; the button stays reachable.
+        await tester.ensureVisible(find.byKey(const Key('fit_error_retry')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('fit_error_retry')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Plan updated with a long title for small screens'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('admin payment history', () {
@@ -578,64 +549,60 @@ void main() {
     }
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given intake history and privacy states in $mode at 320px and 2x text, when they show, then they fit the screen",
-      (tester) async {
-        _narrow(tester);
-        final history = _History();
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              intakeHistoryRepositoryProvider.overrideWithValue(history),
-              privacyPreferencesRepositoryProvider.overrideWithValue(
-                _BrokenPrivacy(),
-              ),
-            ],
-            child: _themed(
-              mode,
-              IntakeHistoryPage(clientId: 'c', openVersion: (_, _) async {}),
-              textScale: 2,
+  testWidgetsForEach(
+    "Given intake history and privacy states in both modes at 320px and 2x text, when they show, then they fit the screen",
+    bothModes,
+    (tester, mode) async {
+      _narrow(tester);
+      final history = _History();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            intakeHistoryRepositoryProvider.overrideWithValue(history),
+            privacyPreferencesRepositoryProvider.overrideWithValue(
+              _BrokenPrivacy(),
             ),
+          ],
+          child: _themed(
+            mode,
+            IntakeHistoryPage(clientId: 'c', openVersion: (_, _) async {}),
+            textScale: 2,
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('Version 3'), findsOneWidget);
-        expect(find.text('Version 2'), findsOneWidget);
-        final first = tester.getRect(find.text('Version 3'));
-        final second = tester.getRect(find.text('Version 2'));
-        expect(second.top - first.bottom, greaterThan(10), reason: 'cards gap');
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Version 3'), findsOneWidget);
+      expect(find.text('Version 2'), findsOneWidget);
+      final first = tester.getRect(find.text('Version 3'));
+      final second = tester.getRect(find.text('Version 2'));
+      expect(second.top - first.bottom, greaterThan(10), reason: 'cards gap');
 
-        history.failure = true;
-        await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('Could not load intake history'), findsOneWidget);
-        expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
+      history.failure = true;
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Could not load intake history'), findsOneWidget);
+      expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              privacyPreferencesRepositoryProvider.overrideWithValue(
-                _BrokenPrivacy(),
-              ),
-            ],
-            child: _themed(mode, const PrivacyPreferencesPage(), textScale: 2),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(
-          find.text('Could not load your privacy choices.'),
-          findsOneWidget,
-        );
-        expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
-        expect(find.byTooltip('Privacy Policy'), findsOneWidget);
-      },
-    );
-  }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            privacyPreferencesRepositoryProvider.overrideWithValue(
+              _BrokenPrivacy(),
+            ),
+          ],
+          child: _themed(mode, const PrivacyPreferencesPage(), textScale: 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Could not load your privacy choices.'), findsOneWidget);
+      expect(find.byKey(const Key('fit_error_retry')), findsOneWidget);
+      expect(find.byTooltip('Privacy Policy'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     "Given a plan error on My Plan, when the error shows, then My Plan shows friendly text instead of technical errors",

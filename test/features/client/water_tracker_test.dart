@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_water_server.dart';
+import '../../support/each_case.dart';
 
 void main() {
   late DateTime clock;
@@ -586,45 +587,43 @@ void main() {
     );
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      'Given a 320 px phone with 2x text in $mode, when the tracker is used, then everything fits and is labelled',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final server = FakeWaterServer(
-          targetMl: 2600,
-          targetSource: 'dietitian',
-        )..nextTargetMl = 2800;
-        await open(
-          tester,
-          server,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 3000),
-        );
-        expect(find.text('Target set by your dietitian'), findsOneWidget);
-        expect(find.text('From tomorrow: 2.8 L'), findsOneWidget);
-        await tester.tap(quick(330));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.bySemanticsLabel('Add 330 ml'), findsOneWidget);
-        final yesterday = DateTime.parse(
-          '${FakeWaterServer.nepalDate(-1)}T00:00:00Z',
-        );
-        expect(
-          find.descendant(
-            of: find.byType(WaterWeekChart),
-            matching: find.bySemanticsLabel(
-              '${formatDate(yesterday)}: 1.5 L of 2 L',
-            ),
+  testWidgetsForEach(
+    'Given a 320 px phone with 2x text in both modes, when the tracker is used, then everything fits and is labelled',
+    bothModes,
+    (tester, mode) async {
+      final semantics = tester.ensureSemantics();
+      final server = FakeWaterServer(targetMl: 2600, targetSource: 'dietitian')
+        ..nextTargetMl = 2800;
+      await open(
+        tester,
+        server,
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 3000),
+      );
+      expect(find.text('Target set by your dietitian'), findsOneWidget);
+      expect(find.text('From tomorrow: 2.8 L'), findsOneWidget);
+      await tester.tap(quick(330));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.bySemanticsLabel('Add 330 ml'), findsOneWidget);
+      final yesterday = DateTime.parse(
+        '${FakeWaterServer.nepalDate(-1)}T00:00:00Z',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(WaterWeekChart),
+          matching: find.bySemanticsLabel(
+            '${formatDate(yesterday)}: 1.5 L of 2 L',
           ),
-          findsOneWidget,
-        );
-        await expectLater(tester, meetsGuideline(textContrastGuideline));
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        semantics.dispose();
-      },
-    );
-  }
+        ),
+        findsOneWidget,
+      );
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      semantics.dispose();
+    },
+    setUp: () => clock = DateTime(2026, 12, 26, 10),
+  );
 }

@@ -41,6 +41,7 @@ import 'package:go_router/go_router.dart';
 import '../../support/offline_hosted_session.dart';
 import '../../support/support_chat_server.dart';
 import 'dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 // 23:57 in Nepal, near the boundary that exposed the CI failures.
 final _dashboardNow = DateTime.utc(2026, 12, 9, 18, 12);
@@ -456,10 +457,10 @@ void main() {
     expect(api.paths, contains('clients/client-1/diet-plans'));
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('dietitian screens fit 320px at 2x text ($mode)', (
-      tester,
-    ) async {
+  testWidgetsForEach(
+    'dietitian screens fit 320px at 2x text (both modes)',
+    bothModes,
+    (tester, mode) async {
       tester.view.physicalSize = const Size(320, 720);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -512,8 +513,8 @@ void main() {
           expect(tester.takeException(), isNull, reason: '$path scrolled');
         }
       }
-    });
-  }
+    },
+  );
 
   group('D2a workspace Home', () {
     Finder byKey(String key) => find.byKey(Key(key));
@@ -1343,11 +1344,11 @@ void main() {
       }
     });
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      for (final scale in [1.0, 2.0]) {
-        testWidgets('fits 320px at ${scale}x text (${mode.name})', (
-          tester,
-        ) async {
+    for (final scale in [1.0, 2.0]) {
+      testWidgetsForEach(
+        'fits 320px at ${scale}x text (both modes)',
+        bothModes,
+        (tester, mode) async {
           tester.view.physicalSize = const Size(320, 720);
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
@@ -1410,8 +1411,8 @@ void main() {
             expect(box.left, greaterThanOrEqualTo(0), reason: key);
             expect(box.right, lessThanOrEqualTo(320), reason: key);
           }
-        });
-      }
+        },
+      );
     }
   });
 }

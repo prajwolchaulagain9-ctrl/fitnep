@@ -29,6 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/empty_notifications.dart';
 import '../../../support/fake_water_server.dart';
 import '../../../support/weight_sources.dart';
+import '../../../support/each_case.dart';
 
 const _key = Key('client_home_greeting');
 
@@ -201,36 +202,35 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      'Given a 320 px phone in $mode, when the text is large or the name long, then the greeting fits and stays compact',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 640);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(app(() => _nepal(13), mode: mode));
-        expect(
-          tester.getSize(find.byType(RoleGreeting)).height,
-          lessThan(60),
-          reason: 'one line',
-        );
-        await tester.pumpWidget(
-          app(
-            () => _nepal(13),
-            name: 'Venkatanarasimharajuvaripeta',
-            mode: mode,
-            textScale: 2,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(
-          tester.getRect(find.byKey(_key)).right,
-          lessThanOrEqualTo(320 - 16),
-        );
-      },
-    );
-  }
+  testWidgetsForEach(
+    'Given a 320 px phone in both modes, when the text is large or the name long, then the greeting fits and stays compact',
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(() => _nepal(13), mode: mode));
+      expect(
+        tester.getSize(find.byType(RoleGreeting)).height,
+        lessThan(60),
+        reason: 'one line',
+      );
+      await tester.pumpWidget(
+        app(
+          () => _nepal(13),
+          name: 'Venkatanarasimharajuvaripeta',
+          mode: mode,
+          textScale: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(find.byKey(_key)).right,
+        lessThanOrEqualTo(320 - 16),
+      );
+    },
+  );
 
   testWidgets(
     'Given a profile that is loading, unnamed or unavailable, when Home shows, then the greeting has no name and no loose comma',

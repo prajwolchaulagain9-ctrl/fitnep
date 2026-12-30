@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../support/offline_hosted_session.dart';
 import '../../../../support/denied_permission_repository.dart';
+import '../../../../support/each_case.dart';
 
 const _uid = 'client-1';
 const _assignedRecords = '/care/clients/$_uid/records';
@@ -37,31 +38,31 @@ final _png = base64Decode(
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given uploaded meal photos in $mode, when the page opens, then the photos open with a protected preview",
-      (tester) async {
-        final repository = _Photos();
-        await _open(tester, repository, mode);
+  testWidgetsForEach(
+    "Given uploaded meal photos in both modes, when the page opens, then the photos open with a protected preview",
+    bothModes,
+    (tester, mode) async {
+      final repository = _Photos();
+      await _open(tester, repository, mode);
 
-        await _tap(tester, find.text('Uploaded meal photos'));
-        expect(find.text('Meal 2'), findsOneWidget);
-        expect(find.textContaining('Scheduled '), findsOneWidget);
-        expect(repository.previewRequests, isEmpty);
-        expect(repository.listRequests, [(_uid, null, _uid)]);
+      await _tap(tester, find.text('Uploaded meal photos'));
+      expect(find.text('Meal 2'), findsOneWidget);
+      expect(find.textContaining('Scheduled '), findsOneWidget);
+      expect(repository.previewRequests, isEmpty);
+      expect(repository.listRequests, [(_uid, null, _uid)]);
 
-        await _tap(tester, find.text('Meal 2'));
-        expect(repository.previewRequests, [(_uid, 'photo-1', _uid)]);
-        expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
-        expect(find.byType(InteractiveViewer), findsOneWidget);
+      await _tap(tester, find.text('Meal 2'));
+      expect(repository.previewRequests, [(_uid, 'photo-1', _uid)]);
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
 
-        await _tap(tester, find.byTooltip('Back'));
-        expect(find.text('Meal 2'), findsOneWidget);
-        expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+      await _tap(tester, find.byTooltip('Back'));
+      expect(find.text('Meal 2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    setUp: () => FlutterSecureStorage.setMockInitialValues({}),
+  );
 
   testWidgets(
     "Given meal photos are loaded, when a page or preview fails, then it retries without losing loaded photos",
@@ -118,49 +119,49 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given a dietitian in $mode, when they show or hide record categories, then all categories follow the choice",
-      (tester) async {
-        final repository = _Photos();
-        await _open(
-          tester,
-          repository,
-          mode,
-          path: _assignedRecords,
-          role: FitNepRole.dietitian,
-          viewerId: 'dietitian-1',
-        );
-        final toggle = find.byTooltip('Show records');
-        final category = find.byType(DropdownButtonFormField<String>);
-        expect(toggle.hitTestable(), findsOneWidget);
-        expect(category, findsNothing);
-        await _tap(tester, toggle);
-        expect(category.hitTestable(), findsOneWidget);
-        await _tap(tester, category);
-        for (final other in [
-          'Nutrition records',
-          'Progress photos',
-          'Device activity',
-          'Measurement history',
-        ]) {
-          expect(find.text(other), findsWidgets);
-        }
-        expect(find.text('Meal photos'), findsNothing);
-        await _tap(tester, find.text('Progress photos').last);
-        final history = find.text('View photo history');
-        expect(history.hitTestable(), findsOneWidget);
-        await _tap(tester, find.byTooltip('Hide records'));
-        expect(category, findsNothing);
-        expect(history, findsNothing);
-        await _tap(tester, toggle);
-        expect(history.hitTestable(), findsOneWidget);
-        expect(find.byType(MealPhotoHistorySection), findsNothing);
-        expect(repository.listRequests, isEmpty);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given a dietitian in both modes, when they show or hide record categories, then all categories follow the choice",
+    bothModes,
+    (tester, mode) async {
+      final repository = _Photos();
+      await _open(
+        tester,
+        repository,
+        mode,
+        path: _assignedRecords,
+        role: FitNepRole.dietitian,
+        viewerId: 'dietitian-1',
+      );
+      final toggle = find.byTooltip('Show records');
+      final category = find.byType(DropdownButtonFormField<String>);
+      expect(toggle.hitTestable(), findsOneWidget);
+      expect(category, findsNothing);
+      await _tap(tester, toggle);
+      expect(category.hitTestable(), findsOneWidget);
+      await _tap(tester, category);
+      for (final other in [
+        'Nutrition records',
+        'Progress photos',
+        'Device activity',
+        'Measurement history',
+      ]) {
+        expect(find.text(other), findsWidgets);
+      }
+      expect(find.text('Meal photos'), findsNothing);
+      await _tap(tester, find.text('Progress photos').last);
+      final history = find.text('View photo history');
+      expect(history.hitTestable(), findsOneWidget);
+      await _tap(tester, find.byTooltip('Hide records'));
+      expect(category, findsNothing);
+      expect(history, findsNothing);
+      await _tap(tester, toggle);
+      expect(history.hitTestable(), findsOneWidget);
+      expect(find.byType(MealPhotoHistorySection), findsNothing);
+      expect(repository.listRequests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+    setUp: () => FlutterSecureStorage.setMockInitialValues({}),
+  );
 
   testWidgets(
     "Given an admin viewing client plans, when the plan opens, then meal photos are not shown",
@@ -181,72 +182,70 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given staff in $mode viewing an assigned client's photos, when sharing is on, then the photos show only with sharing",
-      (tester) async {
-        const role = FitNepRole.staff;
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        final repository = _Photos()..sharingEnabled = false;
-        final viewer = '${role.name}-1';
-        await _open(
-          tester,
-          repository,
-          mode,
-          path: _assignedRecords,
-          role: role,
-          viewerId: viewer,
-        );
+  testWidgetsForEach(
+    "Given staff in both modes viewing an assigned client's photos, when sharing is on, then the photos show only with sharing",
+    bothModes,
+    (tester, mode) async {
+      const role = FitNepRole.staff;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final repository = _Photos()..sharingEnabled = false;
+      final viewer = '${role.name}-1';
+      await _open(
+        tester,
+        repository,
+        mode,
+        path: _assignedRecords,
+        role: role,
+        viewerId: viewer,
+      );
 
-        final category = find.byType(DropdownButtonFormField<String>);
-        await tester.scrollUntilVisible(category, 160);
-        await _tap(tester, category);
-        expect(find.text('Progress photos'), findsNothing);
-        expect(find.text('Measurement history'), findsNothing);
-        await _tap(tester, find.text('Meal photos').last);
-        final history = find.byType(MealPhotoHistorySection);
-        final sharingMessage = find.textContaining('Share meal photos enabled');
-        await tester.scrollUntilVisible(
-          sharingMessage,
-          140,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(repository.listRequests, [(_uid, null, viewer)]);
-        expect(sharingMessage, findsOneWidget);
-        expect(find.text('Meal 2'), findsNothing);
+      final category = find.byType(DropdownButtonFormField<String>);
+      await tester.scrollUntilVisible(category, 160);
+      await _tap(tester, category);
+      expect(find.text('Progress photos'), findsNothing);
+      expect(find.text('Measurement history'), findsNothing);
+      await _tap(tester, find.text('Meal photos').last);
+      final history = find.byType(MealPhotoHistorySection);
+      final sharingMessage = find.textContaining('Share meal photos enabled');
+      await tester.scrollUntilVisible(
+        sharingMessage,
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(repository.listRequests, [(_uid, null, viewer)]);
+      expect(sharingMessage, findsOneWidget);
+      expect(find.text('Meal 2'), findsNothing);
 
-        repository.sharingEnabled = true;
-        await _tap(
-          tester,
-          find.descendant(of: history, matching: find.text('Try again')),
-        );
-        expect(repository.previewRequests, isEmpty);
-        await _tap(tester, find.text('Meal 2'));
-        expect(repository.previewRequests, [(_uid, 'photo-1', viewer)]);
-        expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
+      repository.sharingEnabled = true;
+      await _tap(
+        tester,
+        find.descendant(of: history, matching: find.text('Try again')),
+      );
+      expect(repository.previewRequests, isEmpty);
+      await _tap(tester, find.text('Meal 2'));
+      expect(repository.previewRequests, [(_uid, 'photo-1', viewer)]);
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsOneWidget);
 
-        repository.sharingEnabled = false;
-        await tester.pump(const Duration(seconds: 30));
-        await tester.pumpAndSettle();
-        expect(repository.detailRequests, [(_uid, 'photo-1', viewer)]);
-        expect(repository.previewRequests, hasLength(1));
-        expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
-        expect(sharingMessage, findsOneWidget);
+      repository.sharingEnabled = false;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(repository.detailRequests, [(_uid, 'photo-1', viewer)]);
+      expect(repository.previewRequests, hasLength(1));
+      expect(find.bySemanticsLabel('Uploaded meal photo'), findsNothing);
+      expect(sharingMessage, findsOneWidget);
 
-        await _tap(tester, find.byTooltip('Back'));
-        await tester.scrollUntilVisible(
-          sharingMessage,
-          140,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Meal 2'), findsNothing);
-        expect(sharingMessage, findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+      await _tap(tester, find.byTooltip('Back'));
+      await tester.scrollUntilVisible(
+        sharingMessage,
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Meal 2'), findsNothing);
+      expect(sharingMessage, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    setUp: () => FlutterSecureStorage.setMockInitialValues({}),
+  );
 
   testWidgets(
     "Given staff photo history, when it loads, then it is newest first, hides on revocation, and returns no stale list",

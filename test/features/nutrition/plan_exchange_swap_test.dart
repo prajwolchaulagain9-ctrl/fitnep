@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/each_case.dart';
+
 // US21 Phase 5: manual food swaps from exchange lists in the day-wise plan
 // editor. Fictional lists, foods and plans only.
 
@@ -551,34 +553,33 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the exchange swap flow in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
-        final api = _Api();
-        await _openEditor(
-          tester,
-          api,
-          plan: _dayWisePlan(),
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
-        );
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
-        expect(tester.takeException(), isNull);
-        await _tap(
-          tester,
-          find.byKey(const Key('plan_exchange_alternative_l1_peanuts-roasted')),
-        );
-        await _tap(tester, find.text('Use amount'));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
-        expect(tester.takeException(), isNull);
-        expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given the exchange swap flow in both modes at 320 px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      final api = _Api();
+      await _openEditor(
+        tester,
+        api,
+        plan: _dayWisePlan(),
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('plan_exchange_swap')));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('plan_exchange_food_0')));
+      expect(tester.takeException(), isNull);
+      await _tap(
+        tester,
+        find.byKey(const Key('plan_exchange_alternative_l1_peanuts-roasted')),
+      );
+      await _tap(tester, find.text('Use amount'));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('plan_exchange_confirm')));
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('plan_exchange_undo')), findsOneWidget);
+    },
+  );
 }

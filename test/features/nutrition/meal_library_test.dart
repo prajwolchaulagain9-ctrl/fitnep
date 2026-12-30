@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
 import '../dietitian/dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 // Fictional meals and foods only.
 
@@ -732,36 +733,35 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the meal library in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
-        final api = _LibraryApi(
-          meals: [
-            _mealJson(
-              'm1',
-              title: 'Test very long early morning lemon water and seeds',
-              type: 'early_morning',
-              note: 'Drink slowly before breakfast; add seeds after soaking',
-            ),
-          ],
-        );
-        await _pumpRouter(
-          tester,
-          api,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
-        );
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('library_meal_m1')));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('library_meal_edit')));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('library_meal_save')));
-        expect(tester.takeException(), isNull);
-        expect(find.byType(LibraryMealDetailsPage), findsOneWidget);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given the meal library in both modes at 320 px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      final api = _LibraryApi(
+        meals: [
+          _mealJson(
+            'm1',
+            title: 'Test very long early morning lemon water and seeds',
+            type: 'early_morning',
+            note: 'Drink slowly before breakfast; add seeds after soaking',
+          ),
+        ],
+      );
+      await _pumpRouter(
+        tester,
+        api,
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('library_meal_m1')));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('library_meal_edit')));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('library_meal_save')));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(LibraryMealDetailsPage), findsOneWidget);
+    },
+  );
 }

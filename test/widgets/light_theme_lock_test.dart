@@ -428,11 +428,13 @@ void main() {
     String read(String path) => File(path).readAsStringSync().toUpperCase();
     const res = 'android/app/src/main/res';
     expect(light, 'F5F5EC');
+    expect(dark, '0B0C0F');
     expect(read('$res/values/colors.xml'), contains('#$light'));
     expect(read('$res/values-night/colors.xml'), contains('#$dark'));
     final web = read('web/index.html');
     expect('#$light'.allMatches(web), hasLength(2));
     expect('#$dark'.allMatches(web), hasLength(2));
+    expect(web, contains('BODY { BACKGROUND-COLOR: #$dark; }'));
     final ios = File(
       'ios/Runner/Assets.xcassets/LaunchBackground.colorset/Contents.json',
     ).readAsStringSync();

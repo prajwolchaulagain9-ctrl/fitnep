@@ -27,6 +27,7 @@ import '../../../support/client_home_app.dart';
 import '../../../support/fake_health_connect.dart';
 import '../../../support/fake_water_server.dart';
 import '../../../support/weight_sources.dart';
+import '../../../support/each_case.dart';
 
 const _bmi = ClientHealthOverview.bmiKey;
 const _weight = ClientHealthOverview.weightKey;
@@ -178,52 +179,68 @@ void main() {
     },
   );
 
-  for (final (layout, size, textScale, sideBySide) in [
-    ('phone', const Size(400, 1600), 1.0, true),
-    ('narrow phone', const Size(320, 1600), 1.0, false),
-    ('phone, large text', const Size(400, 2600), 2.0, false),
-    ('tablet', const Size(800, 1600), 1.0, true),
-    ('tablet, large text', const Size(800, 2600), 2.0, true),
-  ]) {
-    testWidgets(
-      'Given a $layout, when Home shows with and without records, then all six card surfaces have the same height',
-      (tester) async {
-        for (final recorded in [true, false]) {
-          final sources = HomeSources();
-          if (recorded) {
-            _record(sources, {0: 63, 2: 64});
-            _drink(sources, 1200);
-          }
-          await tester.pumpWidget(const SizedBox.shrink());
-          await openClientHome(
-            tester,
-            sources,
-            size: size,
-            textScale: textScale,
-          );
-          final surfaces = [
-            for (final key in [_bmi, _weight, _water, _sleep, _steps, _weekly])
-              tester.getRect(
-                find
-                    .descendant(
-                      of: find.byKey(key, skipOffstage: false),
-                      matching: find.byType(Material, skipOffstage: false),
-                      skipOffstage: false,
-                    )
-                    .first,
-              ),
-          ];
-          expect(
-            {for (final surface in surfaces) surface.height},
-            hasLength(1),
-            reason: 'recorded: $recorded',
-          );
-          expect(surfaces[0].top == surfaces[1].top, sideBySide);
-          expect(tester.takeException(), isNull);
+  testWidgetsForEach(
+    'Given any screen size, when Home shows with and without records, then all six card surfaces have the same height',
+    [
+      ('phone', const Size(400, 1600), 1.0, true),
+      ('360 px phone', const Size(360, 1600), 1.0, true),
+      ('narrow phone', const Size(320, 1600), 1.0, false),
+      ('phone, large text', const Size(400, 2600), 2.0, false),
+      ('tablet', const Size(800, 1600), 1.0, true),
+      ('tablet, large text', const Size(800, 2600), 2.0, true),
+    ],
+    (tester, screen) async {
+      final (layout, size, textScale, sideBySide) = screen;
+      for (final (recorded, mode) in [
+        (true, ThemeMode.light),
+        (false, ThemeMode.light),
+        (true, ThemeMode.dark),
+      ]) {
+        final reason = 'recorded: $recorded, $mode';
+        final sources = HomeSources();
+        if (recorded) {
+          _record(sources, {0: 63, 2: 64});
+          _drink(sources, 1200);
         }
-      },
-    );
-  }
+        await tester.pumpWidget(const SizedBox.shrink());
+        await openClientHome(
+          tester,
+          sources,
+          mode: mode,
+          size: size,
+          textScale: textScale,
+        );
+        final surfaces = [
+          for (final key in [_bmi, _weight, _water, _sleep, _steps, _weekly])
+            tester.getRect(
+              find
+                  .descendant(
+                    of: find.byKey(key, skipOffstage: false),
+                    matching: find.byType(Material, skipOffstage: false),
+                    skipOffstage: false,
+                  )
+                  .first,
+            ),
+        ];
+        expect(
+          {for (final surface in surfaces) surface.height},
+          hasLength(1),
+          reason: reason,
+        );
+        expect(surfaces[0].top == surfaces[1].top, sideBySide, reason: reason);
+        for (final surface in surfaces.take(2)) {
+          expect(surface.right, lessThanOrEqualTo(size.width), reason: reason);
+        }
+        expect(
+          Theme.of(tester.element(find.byKey(_bmi))).brightness,
+          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+        );
+        expect(tester.takeException(), isNull, reason: reason);
+      }
+    },
+    name: (screen) =>
+        '${screen.$1} (${screen.$2.width.round()} px, text ${screen.$3})',
+  );
 
   testWidgets(
     'Given each card, when it is tapped, then it opens its page or explains itself',
@@ -294,10 +311,12 @@ void main() {
 
   group('Steps Counter', () {
     late FakeHealthConnect phone;
-    setUp(() {
+    void connectPhone() {
       FlutterSecureStorage.setMockInitialValues({});
       phone = FakeHealthConnect()..granted = {'steps', 'activity'};
-    });
+    }
+
+    setUp(connectPhone);
 
     Future<ProviderContainer> openHome(
       WidgetTester tester, {
@@ -493,39 +512,39 @@ void main() {
       );
     }
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      for (final (size, textScale) in [
-        (const Size(320, 1600), 1.0),
-        (const Size(400, 2600), 2.0),
-      ]) {
-        testWidgets(
-          'Given a ${size.width.round()} px phone with ${textScale}x text in $mode, when the longest caption shows, then it is not cut off',
-          (tester) async {
-            phone.granted = {'activity'};
-            await openHome(
-              tester,
-              mode: mode,
-              size: size,
-              textScale: textScale,
-            );
-            await _toPage(tester, 3);
-            expect(tester.takeException(), isNull);
-            for (final text in tester.renderObjectList<RenderParagraph>(
-              find.descendant(
-                of: find.byKey(_steps),
-                matching: find.byType(RichText),
-              ),
-            )) {
-              expect(
-                text.didExceedMaxLines,
-                isFalse,
-                reason: text.text.toPlainText(),
-              );
-            }
-          },
-        );
-      }
-    }
+    testWidgetsForEach(
+      'Given a small phone or large text in both modes, when the longest caption shows, then it is not cut off',
+      [
+        for (final mode in bothModes)
+          for (final (size, textScale) in [
+            (const Size(320, 1600), 1.0),
+            (const Size(400, 2600), 2.0),
+          ])
+            (mode, size, textScale),
+      ],
+      (tester, screen) async {
+        final (mode, size, textScale) = screen;
+        phone.granted = {'activity'};
+        await openHome(tester, mode: mode, size: size, textScale: textScale);
+        await _toPage(tester, 3);
+        expect(tester.takeException(), isNull);
+        for (final text in tester.renderObjectList<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(_steps),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(
+            text.didExceedMaxLines,
+            isFalse,
+            reason: text.text.toPlainText(),
+          );
+        }
+      },
+      name: (screen) =>
+          '${screen.$2.width.round()} px, text ${screen.$3}, ${screen.$1.name} mode',
+      setUp: connectPhone,
+    );
   });
 
   group('Water Intake', () {
@@ -812,71 +831,70 @@ void main() {
     );
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final longest in [true, false]) {
-      testWidgets(
-        'Given a 320 px phone with 2x text in $mode, when the cards ${longest ? 'warn' : 'have figures'}, then every page fits, one card below the other',
-        (tester) async {
-          final sources = HomeSources();
-          _drink(sources, 1200);
-          _record(sources, {8: 64, 9: 65});
-          sources.queue.entries = MemoryWeightQueueStore([
-            weightRecord(_date(0), 63.5),
-          ]).entries;
-          if (longest) sources.intakeError = StateError('offline');
-          final container = await openClientHome(
-            tester,
-            sources,
-            mode: mode,
-            textScale: 2,
-            size: const Size(320, 1400),
+  for (final longest in [true, false]) {
+    testWidgetsForEach(
+      'Given a 320 px phone with 2x text in both modes, when the cards ${longest ? 'warn' : 'have figures'}, then every page fits, one card below the other',
+      bothModes,
+      (tester, mode) async {
+        final sources = HomeSources();
+        _drink(sources, 1200);
+        _record(sources, {8: 64, 9: 65});
+        sources.queue.entries = MemoryWeightQueueStore([
+          weightRecord(_date(0), 63.5),
+        ]).entries;
+        if (longest) sources.intakeError = StateError('offline');
+        final container = await openClientHome(
+          tester,
+          sources,
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 1400),
+        );
+        if (longest) {
+          final tracker = container.read(
+            waterTrackerProvider(homeClient).notifier,
           );
-          if (longest) {
-            final tracker = container.read(
-              waterTrackerProvider(homeClient).notifier,
+          sources.water.nextError = FakeWaterServer.failure();
+          await tracker.add(250);
+          sources.water.nextError = FakeWaterServer.failure();
+          await tracker.refresh();
+          await tester.pumpAndSettle();
+        }
+        expect(_cardChart, findsOneWidget);
+        for (final (index, (first, second)) in const [
+          (_bmi, _weight),
+          (_water, _sleep),
+          (_steps, _weekly),
+        ].indexed) {
+          await _toPage(tester, index + 1);
+          expect(tester.takeException(), isNull);
+          final upper = tester.getRect(find.byKey(first));
+          final lower = tester.getRect(find.byKey(second));
+          expect(lower.top, greaterThan(upper.bottom));
+          for (final rect in [upper, lower]) {
+            expect(rect.left, greaterThanOrEqualTo(0));
+            expect(rect.right, lessThanOrEqualTo(320));
+          }
+          for (final key in [first, second]) {
+            expect(
+              Theme.of(tester.element(find.byKey(key))).brightness,
+              mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
             );
-            sources.water.nextError = FakeWaterServer.failure();
-            await tracker.add(250);
-            sources.water.nextError = FakeWaterServer.failure();
-            await tracker.refresh();
-            await tester.pumpAndSettle();
-          }
-          expect(_cardChart, findsOneWidget);
-          for (final (index, (first, second)) in const [
-            (_bmi, _weight),
-            (_water, _sleep),
-            (_steps, _weekly),
-          ].indexed) {
-            await _toPage(tester, index + 1);
-            expect(tester.takeException(), isNull);
-            final upper = tester.getRect(find.byKey(first));
-            final lower = tester.getRect(find.byKey(second));
-            expect(lower.top, greaterThan(upper.bottom));
-            for (final rect in [upper, lower]) {
-              expect(rect.left, greaterThanOrEqualTo(0));
-              expect(rect.right, lessThanOrEqualTo(320));
-            }
-            for (final key in [first, second]) {
+            for (final text in tester.renderObjectList<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(RichText),
+              ),
+            )) {
               expect(
-                Theme.of(tester.element(find.byKey(key))).brightness,
-                mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+                text.didExceedMaxLines,
+                isFalse,
+                reason: text.text.toPlainText(),
               );
-              for (final text in tester.renderObjectList<RenderParagraph>(
-                find.descendant(
-                  of: find.byKey(key),
-                  matching: find.byType(RichText),
-                ),
-              )) {
-                expect(
-                  text.didExceedMaxLines,
-                  isFalse,
-                  reason: text.text.toPlainText(),
-                );
-              }
             }
           }
-        },
-      );
-    }
+        }
+      },
+    );
   }
 }

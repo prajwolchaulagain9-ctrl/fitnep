@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/each_case.dart';
+
 // 10:00 in Nepal on 2026-12-18: the last seven days are Dec 12 to 18.
 final _now = DateTime.parse('2026-12-18T04:15:00Z');
 
@@ -531,22 +533,21 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given client progress at 320px and 2x text (${mode.name}), when it opens, then it fits the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 2400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        await _pump(tester, _ProgressApi(), mode: mode, textScale: 2);
-        await _show(tester, _chart);
-        await _show(tester, find.text('So far today'));
-        await _show(tester, find.text('67%'));
-        expect(tester.takeException(), isNull);
-        final box = tester.getRect(_adherenceCard);
-        expect(box.left, greaterThanOrEqualTo(0));
-        expect(box.right, lessThanOrEqualTo(320));
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given client progress at 320px and 2x text (both modes), when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(tester, _ProgressApi(), mode: mode, textScale: 2);
+      await _show(tester, _chart);
+      await _show(tester, find.text('So far today'));
+      await _show(tester, find.text('67%'));
+      expect(tester.takeException(), isNull);
+      final box = tester.getRect(_adherenceCard);
+      expect(box.left, greaterThanOrEqualTo(0));
+      expect(box.right, lessThanOrEqualTo(320));
+    },
+  );
 }

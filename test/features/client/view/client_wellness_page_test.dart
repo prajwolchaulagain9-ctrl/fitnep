@@ -24,6 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/each_case.dart';
+
 class _MockWeightStore extends WeightQueueStore {
   @override
   Future<List<QueuedWeightRecord>> read(String uid) async =>
@@ -202,113 +204,103 @@ void main() {
     expect(api.paths, ['clients/wellness-client/weight-history']);
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the wellness page in $mode at 320px and 2x text, when it shows BMI and history, then it fits the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 2400);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final api = _HistoryApi([
-          _record('v2', 62.5, '2026-03-01T04:00:00Z', height: 175),
-          _record('v1', 65, '2026-01-01T04:00:00Z'),
-          {
-            'recorded_at': '2026-02-01T04:00:00Z',
-            'details': {'height_cm': 170.18},
-          },
-        ]);
-        await tester.pumpWidget(_app(api, mode: mode, textScale: 2));
-        await tester.pumpAndSettle();
+  testWidgetsForEach(
+    "Given the wellness page in both modes at 320px and 2x text, when it shows BMI and history, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = _HistoryApi([
+        _record('v2', 62.5, '2026-03-01T04:00:00Z', height: 175),
+        _record('v1', 65, '2026-01-01T04:00:00Z'),
+        {
+          'recorded_at': '2026-02-01T04:00:00Z',
+          'details': {'height_cm': 170.18},
+        },
+      ]);
+      await tester.pumpWidget(_app(api, mode: mode, textScale: 2));
+      await tester.pumpAndSettle();
 
-        expect(tester.takeException(), isNull);
-        expect(api.paths, ['clients/wellness-client/weight-history']);
-        expect(
-          find.byKey(const Key('client_wellness_bmi_card')),
-          findsOneWidget,
-        );
-        // Latest intake has both 62.5 kg and 175 cm.
-        expect(find.text('20.4 kg/m²'), findsOneWidget);
-        expect(find.text('Normal weight'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('client_wellness_weight_history')),
-          180,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Latest recorded weight'), findsOneWidget);
-        expect(find.text('62.5 kg'), findsOneWidget);
-        Finder row(String date) => find.ancestor(
-          of: find.textContaining('$date 1, 2026'),
-          matching: find.byType(ListTile),
-        );
-        expect(
-          find.descendant(
-            of: row('Mar'),
-            matching: find.text('Height · 175 cm'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: row('Mar'),
-            matching: find.text('Weight · 62.5 kg'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: row('Feb'),
-            matching: find.text('Height · 170.18 cm'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: row('Feb'),
-            matching: find.textContaining('Weight'),
-          ),
-          findsNothing,
-        );
-        expect(
-          find.descendant(
-            of: row('Jan'),
-            matching: find.text('Weight · 65 kg'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: row('Jan'),
-            matching: find.textContaining('Height'),
-          ),
-          findsNothing,
-        );
-        expect(
-          tester.getTopLeft(row('Mar')).dy,
-          lessThan(tester.getTopLeft(row('Feb')).dy),
-        );
-        expect(
-          tester.getTopLeft(row('Feb')).dy,
-          lessThan(tester.getTopLeft(row('Jan')).dy),
-        );
-        expect(find.textContaining('since first record'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Update measurements'),
-          -150,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Update measurements'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('View photo history'),
-          180,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text('Add progress photo'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+      expect(tester.takeException(), isNull);
+      expect(api.paths, ['clients/wellness-client/weight-history']);
+      expect(find.byKey(const Key('client_wellness_bmi_card')), findsOneWidget);
+      // Latest intake has both 62.5 kg and 175 cm.
+      expect(find.text('20.4 kg/m²'), findsOneWidget);
+      expect(find.text('Normal weight'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('client_wellness_weight_history')),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Latest recorded weight'), findsOneWidget);
+      expect(find.text('62.5 kg'), findsOneWidget);
+      Finder row(String date) => find.ancestor(
+        of: find.textContaining('$date 1, 2026'),
+        matching: find.byType(ListTile),
+      );
+      expect(
+        find.descendant(of: row('Mar'), matching: find.text('Height · 175 cm')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Mar'),
+          matching: find.text('Weight · 62.5 kg'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Feb'),
+          matching: find.text('Height · 170.18 cm'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Feb'),
+          matching: find.textContaining('Weight'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row('Jan'), matching: find.text('Weight · 65 kg')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: row('Jan'),
+          matching: find.textContaining('Height'),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(row('Mar')).dy,
+        lessThan(tester.getTopLeft(row('Feb')).dy),
+      );
+      expect(
+        tester.getTopLeft(row('Feb')).dy,
+        lessThan(tester.getTopLeft(row('Jan')).dy),
+      );
+      expect(find.textContaining('since first record'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Update measurements'),
+        -150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Update measurements'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('View photo history'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Add progress photo'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   group('weight chart periods', () {
     final records = [
@@ -467,28 +459,27 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given the weight chart in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen",
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 2400);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          await tester.pumpWidget(
-            _app(_HistoryApi(records), mode: mode, textScale: 2),
-          );
-          await tester.pumpAndSettle();
-          for (final period in WeightPeriod.values) {
-            await _choose(tester, period);
-            expect(tester.takeException(), isNull, reason: period.label);
-            expect(_chart, findsOneWidget);
-            final chartBox = tester.getRect(_chart);
-            expect(chartBox.left, greaterThanOrEqualTo(0));
-            expect(chartBox.right, lessThanOrEqualTo(320));
-          }
-        },
-      );
-    }
+    testWidgetsForEach(
+      "Given the weight chart in both modes at 320px and 2x text, when it opens, then it fits the screen",
+      bothModes,
+      (tester, mode) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(_HistoryApi(records), mode: mode, textScale: 2),
+        );
+        await tester.pumpAndSettle();
+        for (final period in WeightPeriod.values) {
+          await _choose(tester, period);
+          expect(tester.takeException(), isNull, reason: period.label);
+          expect(_chart, findsOneWidget);
+          final chartBox = tester.getRect(_chart);
+          expect(chartBox.left, greaterThanOrEqualTo(0));
+          expect(chartBox.right, lessThanOrEqualTo(320));
+        }
+      },
+    );
   });
 
   group('meal adherence', () {
@@ -763,30 +754,29 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        "Given the wellness page in ${mode.name} mode at 320px and 2x text, when it opens, then it fits the screen",
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 2400);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.reset);
-          await tester.pumpWidget(
-            _app(
-              _HistoryApi(const [], adherence: _weekWithPlan),
-              mode: mode,
-              textScale: 2,
-            ),
-          );
-          await tester.pumpAndSettle();
-          await _showAdherence(tester, find.text('So far today'));
-          await _showAdherence(tester, find.text('67%'));
-          expect(tester.takeException(), isNull);
-          final box = tester.getRect(_adherence);
-          expect(box.left, greaterThanOrEqualTo(0));
-          expect(box.right, lessThanOrEqualTo(320));
-        },
-      );
-    }
+    testWidgetsForEach(
+      "Given the wellness page in both modes at 320px and 2x text, when it opens, then it fits the screen",
+      bothModes,
+      (tester, mode) async {
+        tester.view.physicalSize = const Size(320, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          _app(
+            _HistoryApi(const [], adherence: _weekWithPlan),
+            mode: mode,
+            textScale: 2,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _showAdherence(tester, find.text('So far today'));
+        await _showAdherence(tester, find.text('67%'));
+        expect(tester.takeException(), isNull);
+        final box = tester.getRect(_adherence);
+        expect(box.left, greaterThanOrEqualTo(0));
+        expect(box.right, lessThanOrEqualTo(320));
+      },
+    );
   });
 
   testWidgets(

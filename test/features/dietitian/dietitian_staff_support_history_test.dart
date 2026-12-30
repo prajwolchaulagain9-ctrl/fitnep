@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../support/support_chat_server.dart';
 import 'dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 /// Staff support history: only open concerns shared with this dietitian, read
 /// and searched but never answered here.
@@ -155,10 +156,10 @@ void main() {
     expect(find.text(SupportChatScreenText.concernUnavailable), findsOneWidget);
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('both pages fit 320 px at 2x text in ${mode.name} mode', (
-      tester,
-    ) async {
+  testWidgetsForEach(
+    'both pages fit 320 px at 2x text in both modes',
+    bothModes,
+    (tester, mode) async {
       tester.view
         ..physicalSize = const Size(320, 640)
         ..devicePixelRatio = 1;
@@ -175,8 +176,8 @@ void main() {
       await tester.enterText(find.byType(TextField), 'breakfast');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-    });
-  }
+    },
+  );
 }
 
 final _conversation = AppRoutes.dietitianClientSupportPath('asha');

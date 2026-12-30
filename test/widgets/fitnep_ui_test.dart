@@ -3,6 +3,8 @@ import 'package:fitnep/widgets/ui/fitnep_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/each_case.dart';
+
 Widget _host(Widget child, {ThemeMode mode = ThemeMode.light}) => MaterialApp(
   theme: AppTheme.light,
   darkTheme: AppTheme.dark,
@@ -243,7 +245,12 @@ void main() {
             home: Builder(
               builder: (value) {
                 context = value;
-                return const SizedBox();
+                return Column(
+                  children: [
+                    for (final tone in FitTone.values)
+                      StatusChip(label: tone.name, tone: tone),
+                  ],
+                );
               },
             ),
           ),
@@ -255,28 +262,29 @@ void main() {
             greaterThanOrEqualTo(4.5),
             reason: '$tone in ${theme.brightness}',
           );
+          // The label is real text, so colour never carries meaning alone.
+          expect(find.text(tone.name), findsOneWidget);
         }
       }
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given FitNep page parts in ${mode.name} on a small phone with 2x text, when they render, then they fit the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 4000);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgetsForEach(
+    "Given FitNep page parts in both modes on a small phone with 2x text, when they render, then they fit the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-        await tester.pumpWidget(_host(_pageParts, mode: mode));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('Assigned clients'), findsOneWidget);
-        expect(find.text('Could not load the meals.'), findsOneWidget);
-      },
-    );
-  }
+      await tester.pumpWidget(_host(_pageParts, mode: mode));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Assigned clients'), findsOneWidget);
+      expect(find.text('Could not load the meals.'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     "Given confirmAction, when it is checked, then it is true only for the confirm button",

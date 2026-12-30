@@ -5,6 +5,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/each_case.dart';
+
 final _previous = find.byKey(FitSmartStack.previousKey);
 final _next = find.byKey(FitSmartStack.nextKey);
 final _position = find.byKey(FitSmartStack.pageKey, skipOffstage: false);
@@ -156,35 +158,36 @@ void main() {
       },
     );
 
-    for (final (count, pages, last) in [
-      (3, 2, ['c']),
-      (4, 2, ['c', 'd']),
-      (5, 3, ['e']),
-      (12, 6, ['k', 'l']),
-    ]) {
-      testWidgets(
-        'Given $count cards, when every page is opened, then $pages pages show them in order',
-        (tester) async {
-          await show(tester, _cards(count));
-          expect(
-            find.descendant(
-              of: _position,
-              matching: find.byType(AnimatedContainer),
-            ),
-            findsNWidgets(pages),
-          );
-          final seen = <String>[];
-          for (var page = 1; page <= pages; page++) {
-            expect(position(tester), 'Page $page of $pages');
-            seen.addAll(visible(tester));
-            if (page < pages) await tap(tester, _next);
-          }
-          expect(seen, [for (final card in _cards(count)) card.id]);
-          expect(visible(tester), last);
-          expect(enabled(tester, _next), isFalse);
-        },
-      );
-    }
+    testWidgetsForEach(
+      'Given 3, 4, 5 or 12 cards, when every page is opened, then the pages show them in order',
+      [
+        (3, 2, ['c']),
+        (4, 2, ['c', 'd']),
+        (5, 3, ['e']),
+        (12, 6, ['k', 'l']),
+      ],
+      (tester, pageCase) async {
+        final (count, pages, last) = pageCase;
+        await show(tester, _cards(count));
+        expect(
+          find.descendant(
+            of: _position,
+            matching: find.byType(AnimatedContainer),
+          ),
+          findsNWidgets(pages),
+        );
+        final seen = <String>[];
+        for (var page = 1; page <= pages; page++) {
+          expect(position(tester), 'Page $page of $pages');
+          seen.addAll(visible(tester));
+          if (page < pages) await tap(tester, _next);
+        }
+        expect(seen, [for (final card in _cards(count)) card.id]);
+        expect(visible(tester), last);
+        expect(enabled(tester, _next), isFalse);
+      },
+      name: (pageCase) => '${pageCase.$1} cards',
+    );
 
     testWidgets(
       'Given more pages than dots fit, when the stack shows, then the page is written out',
@@ -247,38 +250,39 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    for (final (layout, count, width, textScale, sideBySide) in [
-      ('phone', 6, 360.0, 1.0, true),
-      ('phone, odd count', 5, 360.0, 1.0, true),
-      ('tablet', 6, 800.0, 1.0, true),
-      ('tablet, large text', 6, 800.0, 2.0, true),
-      ('narrow phone', 6, 320.0, 1.0, false),
-      ('narrow phone, large text', 6, 320.0, 2.0, false),
-      ('narrow phone, odd count', 5, 320.0, 2.0, false),
-    ]) {
-      testWidgets(
-        'Given a $layout with the tallest card last, when every page opens, then all $count cards are as tall and whole',
-        (tester) async {
-          await show(
-            tester,
-            uneven(count, 200),
-            width: width,
-            textScale: textScale,
-            equalCardHeights: true,
-          );
-          final ids = [for (final card in _cards(count)) card.id];
-          final tallest = height(tester, ids.last);
-          expect(tallest, closeTo(200 + padding, 2));
-          for (final id in ids) {
-            expect(height(tester, id), tallest, reason: id);
-          }
-          final a = surface(tester, 'a');
-          final b = surface(tester, 'b');
-          expect(b.top, sideBySide ? a.top : a.bottom + AppSpacing.md);
-          await expectNothingClipped(tester, count);
-        },
-      );
-    }
+    testWidgetsForEach(
+      'Given any screen size with the tallest card last, when every page opens, then all cards are as tall and whole',
+      [
+        ('phone', 6, 360.0, 1.0, true),
+        ('phone, odd count', 5, 360.0, 1.0, true),
+        ('tablet', 6, 800.0, 1.0, true),
+        ('tablet, large text', 6, 800.0, 2.0, true),
+        ('narrow phone', 6, 320.0, 1.0, false),
+        ('narrow phone, large text', 6, 320.0, 2.0, false),
+        ('narrow phone, odd count', 5, 320.0, 2.0, false),
+      ],
+      (tester, screen) async {
+        final (layout, count, width, textScale, sideBySide) = screen;
+        await show(
+          tester,
+          uneven(count, 200),
+          width: width,
+          textScale: textScale,
+          equalCardHeights: true,
+        );
+        final ids = [for (final card in _cards(count)) card.id];
+        final tallest = height(tester, ids.last);
+        expect(tallest, closeTo(200 + padding, 2));
+        for (final id in ids) {
+          expect(height(tester, id), tallest, reason: id);
+        }
+        final a = surface(tester, 'a');
+        final b = surface(tester, 'b');
+        expect(b.top, sideBySide ? a.top : a.bottom + AppSpacing.md);
+        await expectNothingClipped(tester, count);
+      },
+      name: (screen) => '${screen.$1} (${screen.$3} px, text ${screen.$4})',
+    );
 
     testWidgets(
       'Given a card on a later page, when its own content grows and shrinks, then all cards and the stack follow',
@@ -530,67 +534,71 @@ void main() {
   });
 
   group('Layout', () {
-    for (final (width, textScale, sideBySide) in [
-      (320.0, 1.0, false),
-      (320.0, 2.0, false),
-      (360.0, 1.0, true),
-      (360.0, 2.0, false),
-      (800.0, 1.0, true),
-      (800.0, 2.0, true),
-    ]) {
-      for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-        testWidgets(
-          'Given a screen of $width px with text at $textScale in ${mode.name} mode, when each page is opened, then the cards fit',
-          (tester) async {
-            await show(
-              tester,
-              [
-                _card(
-                  'a',
-                  const Text('Venkatanarasimharajuvaripeta breakfast records'),
-                ),
-                const FitSmartStackCard(
-                  id: 'b',
-                  label: 'Steps',
-                  child: StatTile(
-                    key: Key('card-b'),
-                    icon: Icons.directions_walk_rounded,
-                    label: 'Steps Counter',
-                    value: '—',
-                    caption: 'Not connected',
-                    captionMaxLines: 2,
-                  ),
-                ),
-                ..._cards(5).skip(2),
-              ],
-              width: width,
-              textScale: textScale,
-              mode: mode,
-            );
-            final first = tester.getRect(_cardAt('a'));
-            final second = tester.getRect(_cardAt('b'));
-            if (sideBySide) {
-              expect(second.left - first.right, AppSpacing.md);
-              expect(second.top, first.top);
-              expect(second.height, first.height);
-            } else {
-              expect(second.top - first.bottom, AppSpacing.md);
-              expect(second.left, first.left);
-              expect(first.width, width - 32);
-            }
-            // The page below never moves, whatever page is shown.
-            final below = tester.getTopLeft(find.text('Below'));
-            for (var i = 0; i < 2; i++) {
-              await tap(tester, _next);
-              expect(tester.getTopLeft(find.text('Below')), below);
-            }
-            expect(visible(tester), ['e']);
-            expect(tester.getSize(_cardAt('e')).width, width - 32);
-            expect(tester.takeException(), isNull);
-          },
+    testWidgetsForEach(
+      'Given any screen size and text size in both modes, when each page is opened, then the cards fit',
+      [
+        for (final mode in bothModes)
+          for (final (width, textScale, sideBySide) in [
+            (320.0, 1.0, false),
+            (320.0, 2.0, false),
+            (360.0, 1.0, true),
+            (360.0, 2.0, false),
+            (800.0, 1.0, true),
+            (800.0, 2.0, true),
+          ])
+            (mode, width, textScale, sideBySide),
+      ],
+      (tester, screen) async {
+        final (mode, width, textScale, sideBySide) = screen;
+        await show(
+          tester,
+          [
+            _card(
+              'a',
+              const Text('Venkatanarasimharajuvaripeta breakfast records'),
+            ),
+            const FitSmartStackCard(
+              id: 'b',
+              label: 'Steps',
+              child: StatTile(
+                key: Key('card-b'),
+                icon: Icons.directions_walk_rounded,
+                label: 'Steps Counter',
+                value: '—',
+                caption: 'Not connected',
+                captionMaxLines: 2,
+              ),
+            ),
+            ..._cards(5).skip(2),
+          ],
+          width: width,
+          textScale: textScale,
+          mode: mode,
         );
-      }
-    }
+        final first = tester.getRect(_cardAt('a'));
+        final second = tester.getRect(_cardAt('b'));
+        if (sideBySide) {
+          expect(second.left - first.right, AppSpacing.md);
+          expect(second.top, first.top);
+          expect(second.height, first.height);
+        } else {
+          expect(second.top - first.bottom, AppSpacing.md);
+          expect(second.left, first.left);
+          expect(first.width, width - 32);
+        }
+        // The page below never moves, whatever page is shown.
+        final below = tester.getTopLeft(find.text('Below'));
+        for (var i = 0; i < 2; i++) {
+          await tap(tester, _next);
+          expect(tester.getTopLeft(find.text('Below')), below);
+        }
+        expect(visible(tester), ['e']);
+        expect(tester.getSize(_cardAt('e')).width, width - 32);
+        expect(tester.takeException(), isNull);
+      },
+      name: (screen) =>
+          '${screen.$2} px, text ${screen.$3}, ${screen.$1.name} mode',
+    );
 
     testWidgets(
       'Given the second page, when the phone is turned, then the same cards stay with their state',
@@ -658,83 +666,79 @@ void main() {
       },
     );
 
-    for (final (width, textScale) in [
-      (320.0, 1.0),
-      (320.0, 2.0),
-      (360.0, 1.0),
-      (800.0, 1.0),
-    ]) {
-      testWidgets(
-        'Given the real charts on a screen of $width px with text at $textScale, when they are in cards, then they fit whole and can be swiped',
-        (tester) async {
-          await show(
-            tester,
-            [
-              _card(
-                'a',
-                TrendLineChart(
-                  semanticLabel: 'Weight history',
-                  unit: ' kg',
-                  showValueAxis: true,
-                  interactive: true,
-                  points: [
-                    for (var day = 1; day <= 28; day += 7)
-                      TrendPoint(
-                        'Dec $day',
-                        64 - day / 10,
-                        date: DateTime.utc(2026, 12, day),
-                      ),
-                  ],
-                ),
-              ),
-              _card(
-                'b',
-                const RangeScaleBar(
-                  semanticLabel: 'BMI 25',
-                  value: 25,
-                  bands: [
-                    RangeBand(
-                      label: 'Under',
-                      start: 12,
-                      end: 18.5,
-                      color: Colors.amber,
+    testWidgetsForEach(
+      'Given the real charts on any screen size, when they are in cards, then they fit whole and can be swiped',
+      [(320.0, 1.0), (320.0, 2.0), (360.0, 1.0), (800.0, 1.0)],
+      (tester, screen) async {
+        final (width, textScale) = screen;
+        await show(
+          tester,
+          [
+            _card(
+              'a',
+              TrendLineChart(
+                semanticLabel: 'Weight history',
+                unit: ' kg',
+                showValueAxis: true,
+                interactive: true,
+                points: [
+                  for (var day = 1; day <= 28; day += 7)
+                    TrendPoint(
+                      'Dec $day',
+                      64 - day / 10,
+                      date: DateTime.utc(2026, 12, day),
                     ),
-                    RangeBand(
-                      label: 'Healthy',
-                      start: 18.5,
-                      end: 40,
-                      color: Colors.green,
-                    ),
-                  ],
-                ),
+                ],
               ),
-              ..._cards(4).skip(2),
-            ],
-            width: width,
-            textScale: textScale,
-          );
-          await tester.pumpAndSettle();
-          for (final (id, type) in [
-            ('a', TrendLineChart),
-            ('b', RangeScaleBar),
-          ]) {
-            final card = tester.getRect(_cardAt(id)).inflate(.5);
-            final chart = tester.getRect(find.byType(type));
-            expect(chart.height, greaterThan(20));
-            expect(card.contains(chart.topLeft), isTrue);
-            expect(card.contains(chart.bottomRight), isTrue);
-          }
-          await tester.fling(
-            find.byType(TrendLineChart),
-            const Offset(-120, 0),
-            800,
-          );
-          await tester.pumpAndSettle();
-          expect(visible(tester), ['c', 'd']);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+            ),
+            _card(
+              'b',
+              const RangeScaleBar(
+                semanticLabel: 'BMI 25',
+                value: 25,
+                bands: [
+                  RangeBand(
+                    label: 'Under',
+                    start: 12,
+                    end: 18.5,
+                    color: Colors.amber,
+                  ),
+                  RangeBand(
+                    label: 'Healthy',
+                    start: 18.5,
+                    end: 40,
+                    color: Colors.green,
+                  ),
+                ],
+              ),
+            ),
+            ..._cards(4).skip(2),
+          ],
+          width: width,
+          textScale: textScale,
+        );
+        await tester.pumpAndSettle();
+        for (final (id, type) in [
+          ('a', TrendLineChart),
+          ('b', RangeScaleBar),
+        ]) {
+          final card = tester.getRect(_cardAt(id)).inflate(.5);
+          final chart = tester.getRect(find.byType(type));
+          expect(chart.height, greaterThan(20));
+          expect(card.contains(chart.topLeft), isTrue);
+          expect(card.contains(chart.bottomRight), isTrue);
+        }
+        await tester.fling(
+          find.byType(TrendLineChart),
+          const Offset(-120, 0),
+          800,
+        );
+        await tester.pumpAndSettle();
+        expect(visible(tester), ['c', 'd']);
+        expect(tester.takeException(), isNull);
+      },
+      name: (screen) => '${screen.$1} px, text ${screen.$2}',
+    );
   });
 
   group('Changing cards', () {
@@ -864,42 +868,41 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        'Given ${mode.name} mode, when the controls show, then they are large enough and the current dot is wider and clear',
-        (tester) async {
-          final semantics = tester.ensureSemantics();
-          await show(tester, _cards(5), width: 320, mode: mode);
-          for (final button in [_previous, _next]) {
-            final size = tester.getSize(button);
-            expect(size.width, greaterThanOrEqualTo(AppSizes.tapTarget));
-            expect(size.height, greaterThanOrEqualTo(AppSizes.tapTarget));
-          }
-          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-          final dots = find.descendant(
-            of: _position,
-            matching: find.byType(AnimatedContainer),
-          );
-          expect(
-            [for (var i = 0; i < 3; i++) tester.getSize(dots.at(i)).width],
-            [AppSpacing.xxl, AppSpacing.sm, AppSpacing.sm],
-          );
-          final colors = Theme.of(tester.element(_position));
-          final page = colors.scaffoldBackgroundColor.computeLuminance();
-          for (var i = 0; i < 2; i++) {
-            final dot = tester.widget<AnimatedContainer>(dots.at(i));
-            final shade = (dot.decoration! as ShapeDecoration).color!
-                .computeLuminance();
-            final contrast = shade > page
-                ? (shade + .05) / (page + .05)
-                : (page + .05) / (shade + .05);
-            expect(contrast, greaterThanOrEqualTo(3), reason: 'dot $i');
-          }
-          semantics.dispose();
-        },
-      );
-    }
+    testWidgetsForEach(
+      'Given both modes, when the controls show, then they are large enough and the current dot is wider and clear',
+      bothModes,
+      (tester, mode) async {
+        final semantics = tester.ensureSemantics();
+        await show(tester, _cards(5), width: 320, mode: mode);
+        for (final button in [_previous, _next]) {
+          final size = tester.getSize(button);
+          expect(size.width, greaterThanOrEqualTo(AppSizes.tapTarget));
+          expect(size.height, greaterThanOrEqualTo(AppSizes.tapTarget));
+        }
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        final dots = find.descendant(
+          of: _position,
+          matching: find.byType(AnimatedContainer),
+        );
+        expect(
+          [for (var i = 0; i < 3; i++) tester.getSize(dots.at(i)).width],
+          [AppSpacing.xxl, AppSpacing.sm, AppSpacing.sm],
+        );
+        final colors = Theme.of(tester.element(_position));
+        final page = colors.scaffoldBackgroundColor.computeLuminance();
+        for (var i = 0; i < 2; i++) {
+          final dot = tester.widget<AnimatedContainer>(dots.at(i));
+          final shade = (dot.decoration! as ShapeDecoration).color!
+              .computeLuminance();
+          final contrast = shade > page
+              ? (shade + .05) / (page + .05)
+              : (page + .05) / (shade + .05);
+          expect(contrast, greaterThanOrEqualTo(3), reason: 'dot $i');
+        }
+        semantics.dispose();
+      },
+    );
 
     testWidgets(
       'Given a keyboard, when Tab is pressed through the stack, then focus skips hidden cards and stays on the buttons',

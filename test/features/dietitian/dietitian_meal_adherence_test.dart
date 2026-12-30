@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 void main() {
   final today = nepalCalendarDateString();
@@ -531,65 +532,64 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the dietitian meal view in $mode at 320px and 2x text, when it opens, then it fits the screen",
-      (tester) async {
-        final api = DietitianApi(
-          mealAdherenceByDate: {
-            today: dayJson(
-              date: today,
-              reported: 2,
-              pending: 1,
-              meals: [
-                _loggedMealJson(
-                  'meal-0',
-                  'A very long breakfast meal name that wraps',
-                  'partly_followed',
-                  scheduledTime: '07:30',
-                  note: 'A long client note that should wrap across lines.',
-                  history: [
-                    {
-                      'previous_status': 'skipped',
-                      'updated_status': 'partly_followed',
-                      'previous_note': null,
-                      'updated_note':
-                          'A long client note that should wrap across lines.',
-                      'previous_photo_url': null,
-                      'updated_photo_url': null,
-                      'edited_at': '2026-12-17T03:15:00Z',
-                    },
-                  ],
-                ),
-                _loggedMealJson('meal-1', 'Lunch', 'followed'),
-                mealAdherenceItemJson(
-                  key: 'meal-2',
-                  name: 'Pending dinner',
-                  planId: 'plan-1',
-                  planVersion: 3,
-                ),
-              ],
-            ),
-          },
-        );
-        await _pumpSection(
-          tester,
-          api,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 720),
-        );
-        expect(tester.takeException(), isNull);
-        await tester.fling(
-          find.byType(Scrollable).first,
-          const Offset(0, -1200),
-          3000,
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given the dietitian meal view in both modes at 320px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      final api = DietitianApi(
+        mealAdherenceByDate: {
+          today: dayJson(
+            date: today,
+            reported: 2,
+            pending: 1,
+            meals: [
+              _loggedMealJson(
+                'meal-0',
+                'A very long breakfast meal name that wraps',
+                'partly_followed',
+                scheduledTime: '07:30',
+                note: 'A long client note that should wrap across lines.',
+                history: [
+                  {
+                    'previous_status': 'skipped',
+                    'updated_status': 'partly_followed',
+                    'previous_note': null,
+                    'updated_note':
+                        'A long client note that should wrap across lines.',
+                    'previous_photo_url': null,
+                    'updated_photo_url': null,
+                    'edited_at': '2026-12-17T03:15:00Z',
+                  },
+                ],
+              ),
+              _loggedMealJson('meal-1', 'Lunch', 'followed'),
+              mealAdherenceItemJson(
+                key: 'meal-2',
+                name: 'Pending dinner',
+                planId: 'plan-1',
+                planVersion: 3,
+              ),
+            ],
+          ),
+        },
+      );
+      await _pumpSection(
+        tester,
+        api,
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 720),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, -1200),
+        3000,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Map<String, dynamic> _loggedMealJson(

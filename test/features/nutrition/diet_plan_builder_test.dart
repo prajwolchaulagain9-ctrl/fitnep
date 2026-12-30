@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/offline_hosted_session.dart';
 import '../dietitian/dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 // Fictional plans, templates and foods only.
 
@@ -1632,47 +1633,46 @@ void main() {
       },
     );
 
-    for (final mode in ThemeMode.values.where((m) => m != ThemeMode.system)) {
-      testWidgets(
-        "Given the plan builder in ${mode.name} mode at 320 px and 2x text, when it opens, then it fits the screen",
-        (tester) async {
-          await _pumpBuilder(
-            tester,
-            mode: mode,
-            textScale: 2,
-            size: const Size(320, 640),
-          );
-          expect(tester.takeException(), isNull);
-          await tester.dragUntilVisible(
-            find.byKey(const Key('plan_review_day')),
-            find.byKey(const Key('plan_builder_scroll')),
-            const Offset(0, -200),
-          );
-          expect(tester.takeException(), isNull);
-          // The Review day dialog, the Add food choice and the manual form.
-          await _tap(tester, find.byKey(const Key('plan_review_day')));
-          expect(tester.takeException(), isNull);
-          await tester.tap(find.text('Keep editing'));
-          await tester.pumpAndSettle();
-          await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
-          expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
-          expect(tester.takeException(), isNull);
-          await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
-          expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
-          await tester.dragUntilVisible(
-            find.byKey(const Key('manual_food_nutrition_toggle')),
-            find
-                .descendant(
-                  of: find.byKey(const Key('manual_food_form')),
-                  matching: find.byType(Scrollable),
-                )
-                .first,
-            const Offset(0, -100),
-          );
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+    testWidgetsForEach(
+      "Given the plan builder in both modes at 320 px and 2x text, when it opens, then it fits the screen",
+      bothModes,
+      (tester, mode) async {
+        await _pumpBuilder(
+          tester,
+          mode: mode,
+          textScale: 2,
+          size: const Size(320, 640),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.dragUntilVisible(
+          find.byKey(const Key('plan_review_day')),
+          find.byKey(const Key('plan_builder_scroll')),
+          const Offset(0, -200),
+        );
+        expect(tester.takeException(), isNull);
+        // The Review day dialog, the Add food choice and the manual form.
+        await _tap(tester, find.byKey(const Key('plan_review_day')));
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
+        expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
+        expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
+        await tester.dragUntilVisible(
+          find.byKey(const Key('manual_food_nutrition_toggle')),
+          find
+              .descendant(
+                of: find.byKey(const Key('manual_food_form')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+          const Offset(0, -100),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Shared plan templates', () {

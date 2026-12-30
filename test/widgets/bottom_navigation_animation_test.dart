@@ -11,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../support/each_case.dart';
+
 typedef _Role = ({
   String name,
   String prefix,
@@ -326,10 +328,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets('${role.name}: fits every width in ${mode.name} mode', (
-        tester,
-      ) async {
+    testWidgetsForEach(
+      '${role.name}: fits every width in both modes',
+      bothModes,
+      (tester, mode) async {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         for (final (width, textScale) in [
@@ -342,9 +344,27 @@ void main() {
           final router = _router(role);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpWidget(
-            _app(router: router, mode: mode, textScale: textScale),
+            _app(
+              router: router,
+              mode: mode,
+              textScale: textScale,
+              unread: role.name == 'client' ? 120 : 3,
+            ),
           );
           await tester.pumpAndSettle();
+          if (role.name == 'client') {
+            expect(role.tabs.map((tab) => tab.label), [
+              'Home',
+              'My Plan',
+              'Support Chat',
+              'Consultation',
+            ]);
+            // Unread notifications show on the Home bell, never on the bar.
+            for (final absent in ['notifications', 'profile']) {
+              expect(find.byKey(ValueKey('client_tab_$absent')), findsNothing);
+            }
+            expect(find.text('99+'), findsNothing);
+          }
           final capsule = tester.getRect(_capsule);
           expect(capsule.height, 60);
           expect(capsule.center.dx, width / 2);
@@ -361,8 +381,8 @@ void main() {
             _expectSettledOn(tester, role.prefix, role.tabs, tab);
           }
         }
-      });
-    }
+      },
+    );
 
     testWidgets('${role.name}: screen readers get every tab as a button', (
       tester,

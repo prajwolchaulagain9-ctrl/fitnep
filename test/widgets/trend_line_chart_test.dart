@@ -4,6 +4,8 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/each_case.dart';
+
 Widget _host(
   Widget child, {
   ThemeMode mode = ThemeMode.light,
@@ -429,50 +431,49 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the chart in ${mode.name} mode at 320 px and 2x text, when it renders, then it fits without overlapping labels",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 640);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final points = [
-          for (var day = 1; day <= 30; day += 3) _on(11, day, 70 + day / 10),
-        ];
-        await tester.pumpWidget(
-          _host(
-            TrendLineChart(
-              semanticLabel: 'Weight',
-              unit: ' kg',
-              showValueAxis: true,
-              interactive: true,
-              points: points,
-            ),
-            mode: mode,
-            textScale: 2,
+  testWidgetsForEach(
+    "Given the chart in both modes at 320 px and 2x text, when it renders, then it fits without overlapping labels",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final points = [
+        for (var day = 1; day <= 30; day += 3) _on(11, day, 70 + day / 10),
+      ];
+      await tester.pumpWidget(
+        _host(
+          TrendLineChart(
+            semanticLabel: 'Weight',
+            unit: ' kg',
+            showValueAxis: true,
+            interactive: true,
+            points: points,
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        _expectNoOverlap(tester);
-        // Too narrow for two dates at this size: the latest one is kept.
-        expect(_axisLabels(tester), contains('Nov 28'));
-        await _tapPointAt(tester, 27);
-        expect(find.text('Nov 28: 72.8 kg'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        final context = tester.element(find.byType(LineChart));
-        expect(
-          Theme.of(context).brightness,
-          mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
-        );
-        // The line uses the theme's accent colour.
-        expect(
-          _data(tester).lineBarsData.single.color,
-          mode == ThemeMode.dark ? AppColors.darkAccent : AppColors.accent,
-        );
-      },
-    );
-  }
+          mode: mode,
+          textScale: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      _expectNoOverlap(tester);
+      // Too narrow for two dates at this size: the latest one is kept.
+      expect(_axisLabels(tester), contains('Nov 28'));
+      await _tapPointAt(tester, 27);
+      expect(find.text('Nov 28: 72.8 kg'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final context = tester.element(find.byType(LineChart));
+      expect(
+        Theme.of(context).brightness,
+        mode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
+      // The line uses the theme's accent colour.
+      expect(
+        _data(tester).lineBarsData.single.color,
+        mode == ThemeMode.dark ? AppColors.darkAccent : AppColors.accent,
+      );
+    },
+  );
 }
 
 /// No two date labels under the chart overlap.

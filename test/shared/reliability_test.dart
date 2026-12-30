@@ -17,6 +17,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/each_case.dart';
+
 class _Auth extends Fake implements FirebaseAuth {
   @override
   User? get currentUser => null;
@@ -417,67 +419,66 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given shared states in $mode at 320px and 2x text, when they show, then they fit the screen",
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 640);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        var retries = 0;
-        Future<void> show(Widget child) async {
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: AppTheme.light,
-              darkTheme: AppTheme.dark,
-              themeMode: mode,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: const TextScaler.linear(2)),
-                child: child!,
-              ),
-              home: Scaffold(body: child),
+  testWidgetsForEach(
+    "Given shared states in both modes at 320px and 2x text, when they show, then they fit the screen",
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      var retries = 0;
+      Future<void> show(Widget child) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: mode,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
             ),
-          );
-          await tester.pump();
-          expect(tester.takeException(), isNull);
-        }
-
-        await show(
-          FitErrorState(
-            title: 'Notifications unavailable',
-            message: friendlyErrorMessage(
-              _dio(type: DioExceptionType.connectionError),
-              action: 'load your notifications',
-            ),
-            onRetry: () => retries++,
+            home: Scaffold(body: child),
           ),
         );
-        // At 2x text the message pushes the button below the fold; the state
-        // scrolls, so the button must be reachable and work once scrolled to.
-        final retry = find.byKey(const Key('fit_error_retry'));
-        expect(retry, findsOneWidget);
-        await tester.ensureVisible(retry);
-        await tester.pumpAndSettle();
-        final button = tester.getRect(retry);
-        expect(button.top, greaterThanOrEqualTo(0));
-        expect(button.bottom, lessThanOrEqualTo(640));
-        expect(button.width, lessThanOrEqualTo(320));
-        await tester.tap(retry);
         await tester.pump();
-        expect(retries, 1);
         expect(tester.takeException(), isNull);
-        await show(
-          const FitEmptyState(
-            title: 'No notifications yet',
-            message: 'Updates about your plan and consultations appear here.',
+      }
+
+      await show(
+        FitErrorState(
+          title: 'Notifications unavailable',
+          message: friendlyErrorMessage(
+            _dio(type: DioExceptionType.connectionError),
+            action: 'load your notifications',
           ),
-        );
-        await show(const FitLoadingState(label: 'Loading your plan'));
-      },
-    );
-  }
+          onRetry: () => retries++,
+        ),
+      );
+      // At 2x text the message pushes the button below the fold; the state
+      // scrolls, so the button must be reachable and work once scrolled to.
+      final retry = find.byKey(const Key('fit_error_retry'));
+      expect(retry, findsOneWidget);
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      final button = tester.getRect(retry);
+      expect(button.top, greaterThanOrEqualTo(0));
+      expect(button.bottom, lessThanOrEqualTo(640));
+      expect(button.width, lessThanOrEqualTo(320));
+      await tester.tap(retry);
+      await tester.pump();
+      expect(retries, 1);
+      expect(tester.takeException(), isNull);
+      await show(
+        const FitEmptyState(
+          title: 'No notifications yet',
+          message: 'Updates about your plan and consultations appear here.',
+        ),
+      );
+      await show(const FitLoadingState(label: 'Loading your plan'));
+    },
+  );
 }
 
 class _Opaque {}

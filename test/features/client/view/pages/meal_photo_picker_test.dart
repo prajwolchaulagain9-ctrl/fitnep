@@ -23,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../support/each_case.dart';
+
 const _day = (
   planId: 'plan-1',
   version: 2,
@@ -51,46 +53,46 @@ final _png = base64Decode(
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given the meal photo picker in $mode at 320 px, when the user selects and reviews a photo for one meal, then it fits the screen",
-      (tester) async {
-        final picker = _Picker()..file = XFile.fromData(_png);
-        await _openMeals(tester, picker, mode);
+  testWidgetsForEach(
+    "Given the meal photo picker in both modes at 320 px, when the user selects and reviews a photo for one meal, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      final picker = _Picker()..file = XFile.fromData(_png);
+      await _openMeals(tester, picker, mode);
 
-        await _tap(tester, find.text('Add meal photo').last);
-        expect(find.textContaining('Lunch ·'), findsOneWidget);
-        final source = mode == ThemeMode.light
-            ? ImageSource.camera
-            : ImageSource.gallery;
-        await _pick(
-          tester,
-          find.text(
-            source == ImageSource.camera ? 'Take photo' : 'Choose from gallery',
-          ),
-        );
-        expect(picker.source, source);
-        expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-        expect(find.text('Could not preview this photo.'), findsNothing);
-        await _tap(tester, find.byTooltip('Close meal photo'));
+      await _tap(tester, find.text('Add meal photo').last);
+      expect(find.textContaining('Lunch ·'), findsOneWidget);
+      final source = mode == ThemeMode.light
+          ? ImageSource.camera
+          : ImageSource.gallery;
+      await _pick(
+        tester,
+        find.text(
+          source == ImageSource.camera ? 'Take photo' : 'Choose from gallery',
+        ),
+      );
+      expect(picker.source, source);
+      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+      expect(find.text('Could not preview this photo.'), findsNothing);
+      await _tap(tester, find.byTooltip('Close meal photo'));
 
-        expect(find.text('Review meal photo'), findsOneWidget);
-        expect(find.text('Add meal photo'), findsOneWidget);
-        await _tap(tester, find.text('Review meal photo'));
+      expect(find.text('Review meal photo'), findsOneWidget);
+      expect(find.text('Add meal photo'), findsOneWidget);
+      await _tap(tester, find.text('Review meal photo'));
 
-        picker.file = null;
-        await _pick(tester, find.text('Choose from gallery'));
-        expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
-        await _tap(tester, find.text('Remove photo'));
-        await _tap(tester, find.byTooltip('Close meal photo'));
-        expect(find.text('Review meal photo'), findsNothing);
-        expect(find.text('Add meal photo'), findsNWidgets(2));
-        expect(find.text('Followed'), findsOneWidget);
-        expect(find.text('Skipped'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
+      picker.file = null;
+      await _pick(tester, find.text('Choose from gallery'));
+      expect(find.bySemanticsLabel('Selected meal photo'), findsOneWidget);
+      await _tap(tester, find.text('Remove photo'));
+      await _tap(tester, find.byTooltip('Close meal photo'));
+      expect(find.text('Review meal photo'), findsNothing);
+      expect(find.text('Add meal photo'), findsNWidgets(2));
+      expect(find.text('Followed'), findsOneWidget);
+      expect(find.text('Skipped'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    setUp: () => FlutterSecureStorage.setMockInitialValues({}),
+  );
 
   testWidgets(
     "Given permission errors or invalid files, when the picker handles them, then the picker stays usable",

@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../support/fake_water_server.dart';
+import '../../support/each_case.dart';
 
 /// The approved wording, colour and icon of every badge. These are written out
 /// here on purpose: a change to a badge must also be a change to this list.
@@ -1146,68 +1147,66 @@ void main() {
       },
     );
 
-    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-      testWidgets(
-        'Given a 320 px phone with 2x text in $mode, when an update fails, then the notice fits and is readable',
-        (tester) async {
-          final semantics = tester.ensureSemantics();
-          final server = FakeWaterServer()..engagement = figures(40);
-          await open(
-            tester,
-            server,
-            mode: mode,
-            textScale: 2,
-            size: const Size(320, 2400),
-          );
-          server.nextError = FakeWaterServer.failure();
-          resume(tester);
-          await tester.pumpAndSettle();
-          expect(outdated, findsOneWidget);
-          expect(tester.takeException(), isNull);
-          await expectLater(tester, meetsGuideline(textContrastGuideline));
-          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-          semantics.dispose();
-        },
-      );
-    }
-  });
-
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      'Given a 320 px phone with 2x text in $mode, when the sections open, then they fit with readable contrast',
-      (tester) async {
+    testWidgetsForEach(
+      'Given a 320 px phone with 2x text in both modes, when an update fails, then the notice fits and is readable',
+      bothModes,
+      (tester, mode) async {
         final semantics = tester.ensureSemantics();
-        final server = FakeWaterServer();
-        _drink(server, 6000);
+        final server = FakeWaterServer()..engagement = figures(40);
         await open(
           tester,
-          server
-            ..engagement = engagementJson(
-              planned: 5,
-              recorded: 5,
-              waterMl: 6000,
-              percent: 100,
-              streak: 128,
-              tracked: List.filled(7, true),
-              earned: {
-                for (final badge in AchievementBadge.values.take(4))
-                  badge.id: FakeWaterServer.nepalDate(),
-              },
-            ),
+          server,
           mode: mode,
           textScale: 2,
           size: const Size(320, 2400),
         );
+        server.nextError = FakeWaterServer.failure();
+        resume(tester);
+        await tester.pumpAndSettle();
+        expect(outdated, findsOneWidget);
         expect(tester.takeException(), isNull);
-        expect(find.text('Today is tracked. Well done!'), findsOneWidget);
-        expect(find.text('Completed'), findsOneWidget);
-        expect(find.bySemanticsLabel('Today, tracked'), findsOneWidget);
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         semantics.dispose();
       },
     );
-  }
+  });
+
+  testWidgetsForEach(
+    'Given a 320 px phone with 2x text in both modes, when the sections open, then they fit with readable contrast',
+    bothModes,
+    (tester, mode) async {
+      final semantics = tester.ensureSemantics();
+      final server = FakeWaterServer();
+      _drink(server, 6000);
+      await open(
+        tester,
+        server
+          ..engagement = engagementJson(
+            planned: 5,
+            recorded: 5,
+            waterMl: 6000,
+            percent: 100,
+            streak: 128,
+            tracked: List.filled(7, true),
+            earned: {
+              for (final badge in AchievementBadge.values.take(4))
+                badge.id: FakeWaterServer.nepalDate(),
+            },
+          ),
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 2400),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Today is tracked. Well done!'), findsOneWidget);
+      expect(find.text('Completed'), findsOneWidget);
+      expect(find.bySemanticsLabel('Today, tracked'), findsOneWidget);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      semantics.dispose();
+    },
+  );
 
   test('Given a plan updated the same day, when meals load, then earlier records are kept apart from the new version’s', () {
     final day = clientMealDayFromJson({

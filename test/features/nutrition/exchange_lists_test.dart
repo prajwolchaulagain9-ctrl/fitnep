@@ -20,6 +20,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../support/offline_hosted_session.dart';
 import '../dietitian/dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 // US21 Phase 5: exchange-list screens. Fictional lists and foods only.
 
@@ -768,38 +769,37 @@ void main() {
     },
   );
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets(
-      "Given exchange lists in ${mode.name} mode at 320 px and 2x text, when they open, then they fit the screen",
-      (tester) async {
-        final api = _ListsApi(
-          lists: [
-            _listJson(
-              'l1',
-              name: 'Test very long breakfast cereal alternatives list',
-              items: [
-                _item('bhat-cooked', amount: 150),
-                _item('peanuts-roasted', text: '1 small handful'),
-              ],
-            ),
-          ],
-        );
-        await _pumpRouter(
-          tester,
-          api,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
-        );
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('exchange_list_l1')));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('exchange_list_edit')));
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('exchange_list_save')));
-        expect(tester.takeException(), isNull);
-        expect(find.byType(ExchangeListDetailsPage), findsOneWidget);
-      },
-    );
-  }
+  testWidgetsForEach(
+    "Given exchange lists in both modes at 320 px and 2x text, when they open, then they fit the screen",
+    bothModes,
+    (tester, mode) async {
+      final api = _ListsApi(
+        lists: [
+          _listJson(
+            'l1',
+            name: 'Test very long breakfast cereal alternatives list',
+            items: [
+              _item('bhat-cooked', amount: 150),
+              _item('peanuts-roasted', text: '1 small handful'),
+            ],
+          ),
+        ],
+      );
+      await _pumpRouter(
+        tester,
+        api,
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('exchange_list_l1')));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('exchange_list_edit')));
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('exchange_list_save')));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ExchangeListDetailsPage), findsOneWidget);
+    },
+  );
 }

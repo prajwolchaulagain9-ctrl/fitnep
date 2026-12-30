@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'dietitian_fakes.dart';
+import '../../support/each_case.dart';
 
 const _path = 'dietitian/pending-intake-reviews';
 
@@ -185,23 +186,24 @@ void main() {
     expect(other.paths, isNot(contains(_path)));
   });
 
-  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    testWidgets('fits 320 px at 2x text (${mode.name})', (tester) async {
-      tester.view.physicalSize = const Size(320, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await _pump(
-        tester,
-        DietitianApi()
-          ..reviewPages = [
-            [_review('a', name: 'Asha Sharma Thapa Magar Bhandari')],
-            [_review('b')],
-          ],
-        mode: mode,
-        textScale: 2,
-      );
-      expect(_row('a'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
+  testWidgetsForEach('fits 320 px at 2x text (both modes)', bothModes, (
+    tester,
+    mode,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(
+      tester,
+      DietitianApi()
+        ..reviewPages = [
+          [_review('a', name: 'Asha Sharma Thapa Magar Bhandari')],
+          [_review('b')],
+        ],
+      mode: mode,
+      textScale: 2,
+    );
+    expect(_row('a'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
