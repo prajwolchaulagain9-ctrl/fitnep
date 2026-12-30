@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { FieldPath, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
-import { AccountInputError, FirestoreAccountService, identifier } from "./account_service";
+import { FieldPath, FieldValue, Firestore, QueryDocumentSnapshot, Timestamp, Transaction } from "firebase-admin/firestore";
+import { AccountInputError, FirestoreAccountService, getCurrentAssignment, identifier } from "./account_service";
 import { auditDateRange } from "./audit_reader";
 import { PermissionDeniedError } from "./authorization_policy";
 import { customFoodCollection } from "./custom_foods";
 import { AuthenticatedUser } from "./domain";
 import { exchangeListCollection, exchangeListLimits } from "./exchange_lists";
-import { catalogueContainsFood, isCatalogueFoodId, isCustomFoodId } from "./food_catalogue";
+import { catalogueFoodById, isCatalogueFoodId, isCustomFoodId } from "./food_catalogue";
 import { isRecord, requireDietitian } from "./meal_library";
 
 const kinds = ["food_approval", "exchange_list_approval", "food_pair_exclusion", "client_exclusion"] as const;
@@ -36,6 +36,12 @@ const validId = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value) && !/^__.*__$/.test(value);
 const invalidRecord = () => new Error("Invalid stored food alternative approval data.");
 
+export class FoodAlternativeApprovalError extends Error {
+  constructor(readonly statusCode: 404 | 409, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
 export function approvalScope(db: Firestore, uid: string, clientId?: string) {
   const scope = db.collection(`users/${identifier(uid)}/food_alternative_scopes`)
     .doc(clientId === undefined ? "general" : `client-${identifier(clientId)}`);
@@ -53,13 +59,13 @@ export function approvalRecordId(relationship: ApprovalRelationship): string {
   ])).digest("hex");
 }
 
-function parseRelationship(data: Record<string, unknown>): ApprovalRelationship {
+function parseRelationship(data: Record<string, unknown>, invalid = invalidRecord): ApprovalRelationship {
   const { kind, original_food_id, alternative_food_id, exchange_list_id, client_id } = data;
   if (original_food_id !== undefined && !isCatalogueFoodId(original_food_id) ||
       alternative_food_id !== undefined && !isCatalogueFoodId(alternative_food_id) ||
       exchange_list_id !== undefined && !validId(exchange_list_id) ||
       client_id !== undefined && !validId(client_id) ||
-      original_food_id !== undefined && original_food_id === alternative_food_id) throw invalidRecord();
+      original_food_id !== undefined && original_food_id === alternative_food_id) throw invalid();
 
   if ((kind === "food_approval" || kind === "food_pair_exclusion") &&
       original_food_id && alternative_food_id && exchange_list_id === undefined && client_id === undefined) {
@@ -74,7 +80,7 @@ function parseRelationship(data: Record<string, unknown>): ApprovalRelationship 
       ...(original_food_id === undefined ? {} : { original_food_id }),
       ...(exchange_list_id === undefined ? {} : { exchange_list_id }) };
   }
-  throw invalidRecord();
+  throw invalid();
 }
 
 const clientOf = (relationship: ApprovalRelationship) => "client_id" in relationship ? relationship.client_id : undefined;
@@ -190,28 +196,51 @@ async function authorizeScope(accounts: FirestoreAccountService, actor: Authenti
 }
 
 async function availableFoods(db: Firestore, tx: Transaction, uid: string, ids: string[]) {
-  const foods = new Set(ids.filter(catalogueContainsFood));
-  const refs = ids.filter(isCustomFoodId).map(id => customFoodCollection(db, uid).doc(id));
+  const foods = new Map<string, string>();
+  for (const id of ids) {
+    const food = catalogueFoodById(id);
+    if (food) foods.set(id, food.name);
+  }
+  const refs = [...new Set(ids.filter(isCustomFoodId))].map(id => customFoodCollection(db, uid).doc(id));
   if (refs.length) {
     for (const doc of await tx.getAll(...refs)) {
-      if (doc.get("id") === doc.id && doc.get("is_custom") === true && doc.get("status") !== "archived") foods.add(doc.id);
+      const { id, is_custom, status, name, standard_portion_size, standard_portion_unit,
+        calories_kcal, protein_g, carbohydrates_g, fat_g } = doc.data() ?? {};
+      if (id === doc.id && is_custom === true && (status === undefined || status === "active") &&
+          foodLabel(name) && ["g", "ml", "piece", "serving"].includes(standard_portion_unit) &&
+          typeof standard_portion_size === "number" && standard_portion_size > 0 && Number.isFinite(standard_portion_size) &&
+          [calories_kcal, protein_g, carbohydrates_g, fat_g].every(value =>
+            typeof value === "number" && Number.isFinite(value) && value >= 0)) foods.set(id, name);
     }
   }
   return foods;
 }
 
+const foodLabel = (name: unknown): name is string =>
+  typeof name === "string" && !!name.trim() && name.length <= 120;
+
+function readOwnedList(data: Record<string, unknown> | undefined, uid: string) {
+  if (!data || data.owner_id !== uid) return undefined;
+  const { status, items, name, revision } = data;
+  if ((status !== "active" && status !== "archived") || typeof name !== "string" || !name.trim() ||
+      name.length > exchangeListLimits.nameMaxLength || !positiveInteger(revision) || !Array.isArray(items) ||
+      items.length < exchangeListLimits.minItems || items.length > exchangeListLimits.maxItems) return undefined;
+  const labels = new Map<string, string>();
+  for (const item of items) {
+    if (!isRecord(item) || !isCatalogueFoodId(item.food_id) || !foodLabel(item.name) ||
+        labels.has(item.food_id)) return undefined;
+    labels.set(item.food_id, item.name);
+  }
+  return { active: status === "active", labels, name, revision };
+}
+
 async function ownedLists(db: Firestore, tx: Transaction, uid: string, ids: string[]) {
-  const lists = new Map<string, { active: boolean; foodIds: Set<string> }>();
+  const lists = new Map<string, NonNullable<ReturnType<typeof readOwnedList>>>();
   if (ids.length) {
     const refs = ids.map(id => exchangeListCollection(db, uid).doc(id));
     for (const doc of await tx.getAll(...refs)) {
-      const items: unknown = doc.get("items");
-      const status = doc.get("status");
-      if (doc.get("owner_id") === uid && (status === "active" || status === "archived") && Array.isArray(items)) {
-        const foodIds = new Set(items.flatMap((item: unknown) =>
-          isRecord(item) && isCatalogueFoodId(item.food_id) ? [item.food_id] : []));
-        if (foodIds.size >= exchangeListLimits.minItems) lists.set(doc.id, { active: status === "active", foodIds });
-      }
+      const list = readOwnedList(doc.data(), uid);
+      if (list) lists.set(doc.id, list);
     }
   }
   return lists;
@@ -219,12 +248,14 @@ async function ownedLists(db: Firestore, tx: Transaction, uid: string, ids: stri
 
 export async function listApprovalConfiguration(accounts: FirestoreAccountService, actor: AuthenticatedUser,
   filters: Record<string, unknown>) {
-  assertQueryFields(filters, ["client_id", "food_id", "kind", "after"]);
+  assertQueryFields(filters, ["client_id", "food_id", "kind", "after", "status"]);
   const clientId = optional(filters.client_id, validId, "client identifier");
   const foodId = optional(filters.food_id, isCatalogueFoodId, "food identifier");
   const kind = optional(filters.kind, (value): value is Kind => kinds.includes(value as Kind), "approval kind");
   const after = optional(filters.after, (value): value is string =>
     typeof value === "string" && recordId.test(value), "approval cursor");
+  const status = optional(filters.status, (value): value is "active" | "all" =>
+    value === "active" || value === "all", "approval status filter");
   const db = accounts.firestore;
   return db.runTransaction(async tx => {
     const scope = await authorizeScope(accounts, actor, tx, clientId);
@@ -233,7 +264,8 @@ export async function listApprovalConfiguration(accounts: FirestoreAccountServic
     if (after !== undefined) query = query.startAfter(after);
     const page = await tx.get(query.limit(pageSize + 1));
     const records = page.docs.slice(0, pageSize).map(doc => readApproval(doc.id, doc.data(), actor.uid, clientId))
-      .filter(row => row.status === "active");
+      .filter(row => status === "all" || row.status === "active");
+    const next_cursor = page.size > pageSize ? page.docs[pageSize - 1]!.id : null;
     const ids = new Set(foodId === undefined ? [] : [foodId]);
     const listIds = new Set<string>();
     for (const record of records) {
@@ -241,22 +273,47 @@ export async function listApprovalConfiguration(accounts: FirestoreAccountServic
       const list = listOf(record);
       if (list !== undefined) listIds.add(list);
     }
-    const [foods, lists] = await Promise.all([
-      availableFoods(db, tx, actor.uid, [...ids]), ownedLists(db, tx, actor.uid, [...listIds]),
-    ]);
-    if (foodId !== undefined && !foods.has(foodId)) throw new AccountInputError("Choose a food from your catalogue.");
-    const approvals = records.filter(record => {
+    const lists = await ownedLists(db, tx, actor.uid, [...listIds]);
+    if (status === "all") {
+      for (const list of lists.values()) {
+        for (const id of list.labels.keys()) ids.add(id);
+      }
+    }
+    const foods = await availableFoods(db, tx, actor.uid, [...ids]);
+    if (status !== "all" && foodId !== undefined && !foods.has(foodId)) {
+      throw new AccountInputError("Choose a food from your catalogue.");
+    }
+    const matching = records.filter(record => {
       const source = sourceOf(record);
       const alternative = alternativeOf(record);
       const listId = listOf(record);
       const list = listId === undefined ? undefined : lists.get(listId);
-      if ((source !== undefined && !foods.has(source)) || (alternative !== undefined && !foods.has(alternative))) return false;
-      if (record.kind === "exchange_list_approval" && !list?.active) return false;
+      if (status !== "all" && ((source !== undefined && !foods.has(source)) ||
+          (alternative !== undefined && !foods.has(alternative)) ||
+          (record.kind === "exchange_list_approval" && !list?.active))) return false;
       if (foodId === undefined) return true;
       if (source !== undefined) return source === foodId;
-      return listId === undefined || list?.foodIds.has(foodId) === true;
+      return listId === undefined || list?.labels.has(foodId) === true;
     });
-    return { approvals, next_cursor: page.size > pageSize ? page.docs[pageSize - 1]!.id : null };
+    if (status !== "all") return { approvals: matching, next_cursor };
+
+    return { approvals: matching.map(record => {
+      const listId = listOf(record);
+      const list = listId === undefined ? undefined : lists.get(listId);
+      const foodIds = [sourceOf(record), alternativeOf(record)].filter(id => id !== undefined);
+      // Archived lists retain their exclusion context while their current members remain available.
+      const listAvailable = list !== undefined &&
+        (record.kind !== "exchange_list_approval" || list.active) &&
+        [...list.labels.keys()].filter(id => foods.has(id)).length >= exchangeListLimits.minItems &&
+        foodIds.every(id => list.labels.has(id));
+      return {
+        ...record,
+        references_available: foodIds.every(id => foods.has(id)) && (listId === undefined || listAvailable),
+        ...(listId === undefined ? {} : {
+          exchange_list_status: list === undefined ? "unavailable" : list.active ? "active" : "archived",
+        }),
+      };
+    }), next_cursor };
   }, { readOnly: true });
 }
 
@@ -288,4 +345,201 @@ export async function listApprovalHistory(accounts: FirestoreAccountService, act
           (entry.before !== null && Object.hasOwn(entry.before.food_labels, foodId))));
     return { entries, next_cursor: page.size > pageSize ? page.docs[pageSize - 1]!.id : null };
   }, { readOnly: true });
+}
+
+async function snapshotForActivation(db: Firestore, tx: Transaction, uid: string,
+  relationship: ApprovalRelationship, revision: number, allowArchivedList = false): Promise<ApprovalSnapshot> {
+  const listId = listOf(relationship);
+  const list = listId === undefined ? undefined : (await ownedLists(db, tx, uid, [listId])).get(listId);
+  if (listId !== undefined && (!list || !list.active && relationship.kind === "exchange_list_approval" && !allowArchivedList)) {
+    throw new AccountInputError("Choose an available exchange list from your library.");
+  }
+
+  const pairIds = [sourceOf(relationship), alternativeOf(relationship)].filter(id => id !== undefined);
+  const ids = [...new Set([...pairIds, ...(list?.labels.keys() ?? [])])];
+  const foods = await availableFoods(db, tx, uid, ids);
+  if (pairIds.some(id => !foods.has(id) || list !== undefined && !list.labels.has(id))) {
+    throw new AccountInputError("Choose available foods from your catalogue and the specified exchange list.");
+  }
+  if (relationship.kind === "exchange_list_approval" && foods.size < exchangeListLimits.minItems) {
+    throw new AccountInputError("Choose an exchange list with at least two available foods.");
+  }
+
+  const labels = new Map(list?.labels);
+  for (const [id, name] of foods) labels.set(id, name);
+  return {
+    status: "active", revision, food_labels: Object.fromEntries(labels),
+    ...(list ? { exchange_list_name: list.name, exchange_list_revision: list.revision } : {}),
+  };
+}
+
+type ApprovalRow = ReturnType<typeof readApproval>;
+
+async function previousApprovalSnapshot(db: Firestore, tx: Transaction, scope: ReturnType<typeof approvalScope>,
+  current: ApprovalRow, historyIdValue: unknown): Promise<ApprovalSnapshot> {
+  const clientId = clientOf(current);
+  if (historyIdValue === undefined) {
+    // Foundation-era records have no pointer to their last event.
+    const matches = await tx.get(scope.history.where("approval_id", "==", current.id)
+      .where("after.revision", "==", current.revision).limit(2));
+    if (matches.size > 1) throw invalidRecord();
+    const event = matches.docs[0];
+    if (!event) {
+      const snapshot = await snapshotForActivation(db, tx, current.dietitian_id, current, current.revision, true);
+      return { ...snapshot, status: current.status };
+    }
+    historyIdValue = event.id;
+  }
+  if (typeof historyIdValue !== "string" || !historyId.test(historyIdValue)) throw invalidRecord();
+  const event = await tx.get(scope.history.doc(historyIdValue));
+  const data = event.data();
+  if (!data) throw invalidRecord();
+  const entry = readHistory(event.id, data, current.dietitian_id, clientId);
+  if (entry.approval_id !== current.id || entry.after.status !== current.status ||
+      entry.after.revision !== current.revision) throw invalidRecord();
+  return entry.after;
+}
+
+export async function setApprovalStatus(accounts: FirestoreAccountService, actor: AuthenticatedUser,
+  input: Record<string, unknown>): Promise<ApprovalRow> {
+  const fields = ["kind", "original_food_id", "alternative_food_id", "exchange_list_id", "client_id", "status", "revision", "reason"];
+  if (Object.keys(input).some(key => !fields.includes(key))) {
+    throw new AccountInputError("The approval change includes an unsupported field.");
+  }
+  const relationship = parseRelationship(input, () => new AccountInputError("Choose a valid approval relationship."));
+  const { status, revision } = input;
+  if (status !== "active" && status !== "revoked") throw new AccountInputError("Choose an approval status.");
+  if (revision !== 0 && !positiveInteger(revision)) throw new AccountInputError("Supply a valid approval revision.");
+  const reason = parseReason(input.reason);
+  const id = approvalRecordId(relationship);
+  const clientId = clientOf(relationship);
+  const db = accounts.firestore;
+  const outcome = await db.runTransaction(async tx => {
+    const scope = await authorizeScope(accounts, actor, tx, clientId);
+    const ref = scope.records.doc(id);
+    const saved = await tx.get(ref);
+    const data = saved.data();
+    const current = data ? readApproval(id, data, actor.uid, clientId) : null;
+    if (current === null && status === "revoked") {
+      throw new FoodAlternativeApprovalError(404, "not-found", "Approval relationship not found.");
+    }
+    const currentRevision = current?.revision ?? 0;
+    if (current?.status === status && (revision === currentRevision || revision === currentRevision - 1)) {
+      return { current };
+    }
+    if (revision !== currentRevision) {
+      throw new FoodAlternativeApprovalError(409, "approval-changed", "This approval changed. Refresh before continuing.");
+    }
+
+    const before = current ? await previousApprovalSnapshot(db, tx, scope, current, data?.history_id) : null;
+    const nextRevision = currentRevision + 1;
+    const after: ApprovalSnapshot = status === "revoked" && before
+      ? { ...before, status, revision: nextRevision }
+      : await snapshotForActivation(db, tx, actor.uid, relationship, nextRevision);
+    const now = FieldValue.serverTimestamp();
+    const eventId = appendApprovalHistory(db, tx, actor, relationship, before, after, reason ?? undefined);
+    const update = { status, revision: nextRevision, updated_at: now, updated_by: actor.uid, history_id: eventId };
+    if (current) tx.update(ref, update);
+    else tx.create(ref, { ...relationship, ...update, dietitian_id: actor.uid, created_at: now, created_by: actor.uid });
+    return { current, nextRevision, eventRef: scope.history.doc(eventId) };
+  });
+
+  if (!outcome.eventRef) return outcome.current!;
+  // The immutable event keeps the response tied to this write if another update commits first.
+  const at = (await outcome.eventRef.get()).get("occurred_at");
+  if (!(at instanceof Timestamp)) throw invalidRecord();
+  const updatedAt = at.toDate().toISOString();
+  return { id, ...relationship, status, revision: outcome.nextRevision, dietitian_id: actor.uid,
+    created_at: outcome.current?.created_at ?? updatedAt, created_by: actor.uid, updated_at: updatedAt, updated_by: actor.uid };
+}
+
+export type FoodAlternativeApprovalDecision =
+  | { approved: true; individualApprovalId: string | null; exchangeListIds: readonly string[] }
+  | { approved: false; reason: "assignment_unavailable" | "food_unavailable" | "client_exclusion" |
+      "food_pair_exclusion" | "no_approval" };
+
+/** Pass trusted client/plan context and a transaction before any swap writes. */
+export async function resolveFoodAlternativeApprovals(db: Firestore, tx: Transaction,
+  clientId: string, originalFoodId: string, alternativeFoodIds: readonly string[],
+): Promise<ReadonlyMap<string, FoodAlternativeApprovalDecision>> {
+  const decisions = new Map<string, FoodAlternativeApprovalDecision>();
+  const ids = [...new Set(alternativeFoodIds)];
+  if (!ids.length) return decisions;
+  const assignment = validId(clientId) ? await getCurrentAssignment(db, clientId, tx) : null;
+  const uid = assignment?.team.dietitianId;
+  if (!uid) {
+    for (const id of ids) decisions.set(id, { approved: false, reason: "assignment_unavailable" });
+    return decisions;
+  }
+
+  const foods = await availableFoods(db, tx, uid, [originalFoodId, ...ids].filter(isCatalogueFoodId));
+  const candidates = new Set<string>();
+  for (const id of ids) {
+    if (id !== originalFoodId && foods.has(id) && foods.has(originalFoodId)) candidates.add(id);
+    else decisions.set(id, { approved: false, reason: "food_unavailable" });
+  }
+  if (!candidates.size) return decisions;
+
+  // US21 caps the owner's active and archived lists. Filter this bounded library by current membership.
+  const listDocs = await tx.get(exchangeListCollection(db, uid).where("status", "in", ["active", "archived"])
+    .select("owner_id", "status", "name", "revision", "items"));
+  const lists = new Map<string, NonNullable<ReturnType<typeof readOwnedList>>>();
+  for (const doc of listDocs.docs) {
+    const list = readOwnedList(doc.data(), uid);
+    if (list?.labels.has(originalFoodId) && [...candidates].some(id => list.labels.has(id))) lists.set(doc.id, list);
+  }
+
+  const general = approvalScope(db, uid).records;
+  const client = approvalScope(db, uid, clientId).records;
+  const relationships: ApprovalRelationship[] = [];
+  for (const id of candidates) {
+    relationships.push({ kind: "food_approval", original_food_id: originalFoodId, alternative_food_id: id },
+      { kind: "food_pair_exclusion", original_food_id: originalFoodId, alternative_food_id: id });
+  }
+  for (const [id, list] of lists) {
+    if (list.active) relationships.push({ kind: "exchange_list_approval", exchange_list_id: id });
+  }
+  const direct = relationships.map(relationship => general.doc(approvalRecordId(relationship)));
+
+  // Firestore supports up to 30 values in an "in" query. Scope each query to candidate alternatives.
+  const matchingExclusions: Promise<QueryDocumentSnapshot[]>[] = [];
+  const candidateIds = [...candidates];
+  for (let index = 0; index < candidateIds.length; index += 30) {
+    matchingExclusions.push(tx.get(client.where("alternative_food_id", "in", candidateIds.slice(index, index + 30)))
+      .then(page => page.docs));
+  }
+  const [generalDocs, exclusionPages] = await Promise.all([tx.getAll(...direct), Promise.all(matchingExclusions)]);
+  const individual = new Map<string, string>();
+  const blockedPairs = new Set<string>();
+  const approvedLists = new Set<string>();
+  for (const doc of generalDocs) {
+    const data = doc.data();
+    if (!data) continue;
+    const row = readApproval(doc.id, data, uid);
+    if (row.status !== "active") continue;
+    if (row.kind === "food_approval") individual.set(row.alternative_food_id, row.id);
+    if (row.kind === "food_pair_exclusion") blockedPairs.add(row.alternative_food_id);
+    if (row.kind === "exchange_list_approval") approvedLists.add(row.exchange_list_id);
+  }
+  const blockedForClient = new Set<string>();
+  for (const doc of exclusionPages.flat()) {
+    const row = readApproval(doc.id, doc.data(), uid, clientId);
+    if (row.kind !== "client_exclusion" || row.status !== "active") continue;
+    const sourceMatches = row.original_food_id === undefined || row.original_food_id === originalFoodId;
+    const listMatches = row.exchange_list_id === undefined || lists.get(row.exchange_list_id)?.labels.has(row.alternative_food_id);
+    // List scope is determined by membership even if a different source grants the positive approval.
+    if (sourceMatches && listMatches) blockedForClient.add(row.alternative_food_id);
+  }
+  for (const id of candidates) {
+    if (blockedForClient.has(id)) decisions.set(id, { approved: false, reason: "client_exclusion" });
+    else if (blockedPairs.has(id)) decisions.set(id, { approved: false, reason: "food_pair_exclusion" });
+    else {
+      const individualApprovalId = individual.get(id) ?? null;
+      const exchangeListIds = [...approvedLists].filter(listId => lists.get(listId)?.labels.has(id)).sort();
+      decisions.set(id, individualApprovalId || exchangeListIds.length
+        ? { approved: true, individualApprovalId, exchangeListIds }
+        : { approved: false, reason: "no_approval" });
+    }
+  }
+  return decisions;
 }

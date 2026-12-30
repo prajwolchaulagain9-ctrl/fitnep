@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:dio/dio.dart';
 import 'package:fitnep/model/authorization/account.dart';
 import 'package:fitnep/model/nutrition/food_alternative_approval.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
@@ -49,6 +51,88 @@ Map<String, dynamic> auditJson() => {
 };
 
 void main() {
+  test(
+    'decodes management availability separately from the saved status',
+    () async {
+      final managed = {
+        ...approvalJson({
+          'kind': 'exchange_list_approval',
+          'exchange_list_id': 'list-1',
+        }),
+        'references_available': false,
+        'exchange_list_status': 'archived',
+      };
+      final api = _ApprovalApi({
+        'approvals': [managed],
+        'next_cursor': null,
+      });
+      final repository = FoodAlternativeApprovalRepository(api);
+      final page = await repository.list(includeInactive: true);
+      final approval = page.entries.single;
+      expect(approval.status, FoodAlternativeApprovalStatus.active);
+      expect(approval.referencesAvailable, isFalse);
+      expect(approval.exchangeListStatus, ApprovalExchangeListStatus.archived);
+      expect(approval.toJson(), managed);
+      expect(
+        FoodAlternativeApproval.fromJson(approvalJson(pair))
+            .referencesAvailable,
+        isNull,
+      );
+
+      api.response = {
+        'approvals': [
+          {...managed, 'references_available': 'false'},
+        ],
+        'next_cursor': null,
+      };
+      await expectLater(
+        repository.list(includeInactive: true),
+        throwsA(isA<AuthorizationFailure>()),
+      );
+    },
+  );
+
+  test(
+    'preserves the HTTP 409 approval-changed code through the API client',
+    () async {
+      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/'));
+      addTearDown(dio.close);
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            expect(options.method, 'PUT');
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                type: DioExceptionType.badResponse,
+                response: Response(
+                  requestOptions: options,
+                  statusCode: 409,
+                  data: {
+                    'code': 'approval-changed',
+                    'error':
+                        'This approval changed. Refresh before continuing.',
+                  },
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      final repository = FoodAlternativeApprovalRepository(
+        AuthorizationRepository(dio, _Firestore()),
+      );
+      await expectLater(
+        repository.approveExchangeList(exchangeListId: 'list-1', revision: 1),
+        throwsA(
+          isA<AuthorizationRequestFailure>()
+              .having((error) => error.statusCode, 'statusCode', 409)
+              .having((error) => error.apiCode, 'apiCode', 'approval-changed'),
+        ),
+      );
+    },
+  );
+
   test('round-trips all relationship kinds and preserves food direction', () {
     final relationships = [
       pair,
@@ -241,14 +325,162 @@ void main() {
       }
     },
   );
+
+  test(
+    'creates, revokes and reactivates a directional approval using revisions',
+    () async {
+      final api = _ApprovalApi({'approval': approvalJson(pair)});
+      final repository = FoodAlternativeApprovalRepository(api);
+      final approval = await repository.approveFoodAlternative(
+        originalFoodId: rice,
+        alternativeFoodId: brownRice,
+        reason: 'Review complete',
+      );
+      expect(api.path, 'food-alternative-approvals');
+      expect(api.method, 'PUT');
+      expect(api.query, isNull);
+      expect(api.data, {
+        ...pair,
+        'status': 'active',
+        'revision': 0,
+        'reason': 'Review complete',
+      });
+      expect(approval.relationship.alternativeFoodId, brownRice);
+      api.response = {
+        'approval': {...approvalJson(pair), 'status': 'revoked', 'revision': 2},
+      };
+      final revoked = await repository.revokeFoodApproval(approval);
+      expect(api.data, {...pair, 'status': 'revoked', 'revision': 1});
+      expect(revoked.status, FoodAlternativeApprovalStatus.revoked);
+      api.response = {
+        'approval': {...approvalJson(pair), 'revision': 3},
+      };
+      final restored = await repository.approveFoodAlternative(
+        originalFoodId: rice,
+        alternativeFoodId: brownRice,
+        revision: revoked.revision,
+      );
+      expect(restored.revision, 3);
+      expect(api.data, {...pair, 'status': 'active', 'revision': 2});
+    },
+  );
+
+  test(
+    'sends group, pair and client exclusion mutations with the expected scope',
+    () async {
+      final api = _ApprovalApi({});
+      final repository = FoodAlternativeApprovalRepository(api);
+      final group = {
+        'kind': 'exchange_list_approval',
+        'exchange_list_id': 'list-1',
+      };
+      final pairExclusion = {...pair, 'kind': 'food_pair_exclusion'};
+      final clientExclusion = {
+        ...pair,
+        'kind': 'client_exclusion',
+        'client_id': 'client-1',
+        'exchange_list_id': 'list-1',
+      };
+      api.response = {'approval': approvalJson(group)};
+      final groupApproval = await repository.approveExchangeList(
+        exchangeListId: 'list-1',
+      );
+      expect(api.data, {...group, 'status': 'active', 'revision': 0});
+      await repository.revokeExchangeListApproval(
+        groupApproval,
+        reason: 'Closed',
+      );
+      expect(api.data, {
+        ...group,
+        'status': 'revoked',
+        'revision': 1,
+        'reason': 'Closed',
+      });
+
+      api.response = {'approval': approvalJson(pairExclusion)};
+      final blocked = await repository.excludeFoodPair(
+        originalFoodId: rice,
+        alternativeFoodId: brownRice,
+      );
+      expect(api.data, {...pairExclusion, 'status': 'active', 'revision': 0});
+      await repository.removeFoodPairExclusion(blocked);
+      expect(api.data, {...pairExclusion, 'status': 'revoked', 'revision': 1});
+
+      api.response = {'approval': approvalJson(clientExclusion)};
+      await repository.excludeClientAlternative(
+        clientId: 'client-1',
+        alternativeFoodId: brownRice,
+      );
+      expect(api.data, {
+        'kind': 'client_exclusion',
+        'client_id': 'client-1',
+        'alternative_food_id': brownRice,
+        'status': 'active',
+        'revision': 0,
+      });
+      final excluded = await repository.excludeClientAlternative(
+        clientId: 'client-1',
+        originalFoodId: rice,
+        alternativeFoodId: brownRice,
+        exchangeListId: 'list-1',
+      );
+      expect(api.data, {...clientExclusion, 'status': 'active', 'revision': 0});
+      await repository.removeClientExclusion(excluded);
+      expect(api.data, {
+        ...clientExclusion,
+        'status': 'revoked',
+        'revision': 1,
+      });
+      await expectLater(
+        repository.revokeFoodApproval(excluded),
+        throwsA(isA<AuthorizationFailure>()),
+      );
+
+      api.response = {'approvals': [], 'next_cursor': null};
+      await repository.list(clientId: 'client-1', includeInactive: true);
+      expect(api.query, {'client_id': 'client-1', 'status': 'all'});
+    },
+  );
+
+  test('propagates mutation validation, permission, conflict and connection failures', () async {
+    for (final (status, code, type) in [
+      (400, 'invalid-argument', DioExceptionType.badResponse),
+      (403, 'permission-denied', DioExceptionType.badResponse),
+      (409, 'approval-changed', DioExceptionType.badResponse),
+      (null, null, DioExceptionType.connectionError),
+    ]) {
+      final error = AuthorizationRequestFailure(
+        'Request failed',
+        host: 'example.test',
+        type: type,
+        statusCode: status,
+        apiCode: code,
+      );
+      final api = _ApprovalApi({}, error: error);
+      await expectLater(
+        FoodAlternativeApprovalRepository(api)
+            .approveExchangeList(exchangeListId: 'list-1'),
+        throwsA(same(error)),
+      );
+    }
+    await expectLater(
+      FoodAlternativeApprovalRepository(_ApprovalApi({'approval': 1}))
+          .approveExchangeList(exchangeListId: 'list-1'),
+      throwsA(isA<AuthorizationFailure>()),
+    );
+  });
 }
+
+class _Firestore extends Fake implements FirebaseFirestore {}
 
 class _ApprovalApi extends Fake implements AuthorizationRepository {
   _ApprovalApi(this.response, {this.error});
 
-  final Map<String, dynamic> response;
+  Map<String, dynamic> response;
   final AuthorizationFailure? error;
   String? path;
+  String? method;
+  Map<String, dynamic>? data;
   Map<String, dynamic>? query;
 
   @override
@@ -259,8 +491,8 @@ class _ApprovalApi extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
     Map<String, dynamic>? extra,
   }) async {
-    expect(method, 'GET');
-    expect(data, isNull);
+    this.method = method;
+    this.data = data;
     this.path = path;
     this.query = query;
     if (error case final failure?) throw failure;

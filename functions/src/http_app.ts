@@ -27,6 +27,7 @@ import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
 import { QuickReplyError } from "./support_chat_quick_replies";
 import { ExchangeListError } from "./exchange_lists";
+import { FoodAlternativeApprovalError } from "./food_alternative_approvals";
 import { StaffShiftError } from "./staff_shifts";
 import { StaffAttendanceError } from "./staff_attendance";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
@@ -973,6 +974,10 @@ export function createNotificationApp(
         return;
       }
       if (error instanceof WaterIntakeError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof FoodAlternativeApprovalError) {
         response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }

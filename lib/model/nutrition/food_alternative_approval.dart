@@ -12,6 +12,8 @@ enum FoodAlternativeApprovalKind {
 
 enum FoodAlternativeApprovalStatus { active, revoked }
 
+enum ApprovalExchangeListStatus { active, archived, unavailable }
+
 enum FoodAlternativeApprovalAction {
   foodApprovalAdded(FoodAlternativeApprovalKind.foodApproval, true),
   foodApprovalRemoved(FoodAlternativeApprovalKind.foodApproval, false),
@@ -109,6 +111,8 @@ class FoodAlternativeApproval {
     required this.updatedAt,
     required this.createdBy,
     required this.updatedBy,
+    this.referencesAvailable,
+    this.exchangeListStatus,
   });
 
   final String id;
@@ -121,12 +125,20 @@ class FoodAlternativeApproval {
   final String createdBy;
   final String updatedBy;
 
+  /// Reference availability from a management read, independent of stored status.
+  final bool? referencesAvailable;
+  final ApprovalExchangeListStatus? exchangeListStatus;
+
   factory FoodAlternativeApproval.fromJson(Map<String, dynamic> json) {
     final dietitianId = _identifier(json['dietitian_id'], _id);
     final createdAt = _time(json['created_at']);
     final updatedAt = _time(json['updated_at']);
     final createdBy = _identifier(json['created_by'], _id);
     final updatedBy = _identifier(json['updated_by'], _id);
+    final referencesAvailable = json['references_available'];
+    if (referencesAvailable != null && referencesAvailable is! bool) {
+      throw const FormatException('Invalid approval reference availability.');
+    }
     if (createdBy != dietitianId ||
         updatedBy != dietitianId ||
         updatedAt.isBefore(createdAt)) {
@@ -142,6 +154,16 @@ class FoodAlternativeApproval {
       updatedAt: updatedAt,
       createdBy: createdBy,
       updatedBy: updatedBy,
+      referencesAvailable: referencesAvailable as bool?,
+      exchangeListStatus: switch (json['exchange_list_status']) {
+        null => null,
+        'active' => ApprovalExchangeListStatus.active,
+        'archived' => ApprovalExchangeListStatus.archived,
+        'unavailable' => ApprovalExchangeListStatus.unavailable,
+        _ => throw const FormatException(
+          'Invalid approval exchange list status.',
+        ),
+      },
     );
   }
 
@@ -155,6 +177,8 @@ class FoodAlternativeApproval {
     'updated_at': updatedAt.toIso8601String(),
     'created_by': createdBy,
     'updated_by': updatedBy,
+    'references_available': ?referencesAvailable,
+    'exchange_list_status': ?exchangeListStatus?.name,
   };
 }
 

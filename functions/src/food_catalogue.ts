@@ -106,8 +106,8 @@ const catalogue = foodCatalogueSeed.map(indexFood);
 
 const foodsById = new Map(foodCatalogueSeed.map(food => [food.id, food]));
 
-export function catalogueContainsFood(id: string): boolean {
-  return foodsById.has(id);
+export function catalogueFoodById(id: string): FoodCatalogueEntry | undefined {
+  return foodsById.get(id);
 }
 
 export function isCatalogueFoodId(value: unknown): value is string {

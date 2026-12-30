@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { FieldValue, Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { DocumentData, DocumentReference, FieldValue, Firestore, getFirestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import request from "supertest";
 import { createFitnepDependencies } from "../src/api_factory";
 import type { AuthenticatedUser, UserRole } from "../src/domain";
 import {
-  appendApprovalHistory, approvalRecordId, approvalScope, type ApprovalRelationship,
+  appendApprovalHistory, approvalRecordId, approvalScope, resolveFoodAlternativeApprovals, type ApprovalRelationship,
 } from "../src/food_alternative_approvals";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
 import { createNotificationApp } from "../src/http_app";
@@ -43,11 +43,29 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const other = "approval-dietitian-b";
   const client = "approval-client-a";
   const anotherClient = "approval-client-b";
+  const peerClient = "approval-client-c";
   const endpoint = "/food-alternative-approvals";
   const historyEndpoint = endpoint + "/history";
   const get = (path: string, uid = owner.uid as string, query: Record<string, string> = {}) =>
     request(api).get(path).set("Authorization", "Bearer " + tokens[uid]).query(query);
+  const change = (relationship: ApprovalRelationship, revision: number, status: "active" | "revoked" = "active",
+    reason?: string | null, uid = owner.uid as string) => request(api).put(endpoint)
+    .set("Authorization", "Bearer " + tokens[uid]).send({ ...relationship, revision, status, reason });
+  const decision = async (source: string, alternative: string, forClient = client) =>
+    (await db.runTransaction(tx => resolveFoodAlternativeApprovals(db, tx, forClient, source, [alternative]),
+      { readOnly: true })).get(alternative);
   const time = Timestamp.fromDate(new Date("2025-09-20T04:00:00.000Z"));
+
+  async function managed(relationship: ApprovalRelationship) {
+    const page = await get(endpoint, owner.uid, {
+      status: "all", kind: relationship.kind,
+      ...(relationship.kind === "client_exclusion" ? { client_id: relationship.client_id } : {}),
+    }).expect(200);
+    const row = page.body.data.approvals.find((record: DocumentData) => record.id === approvalRecordId(relationship));
+    assert.ok(row);
+    assert.equal(row.reason, undefined);
+    return row;
+  }
 
   before(async () => {
     assert.match(authHost!, /^(localhost|127\.0\.0\.1):\d+$/);
@@ -61,7 +79,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.ok(resetAuth.ok);
     await resetFirestoreEmulator(firestoreHost!, projectId);
     const users: Record<string, UserRole> = {
-      [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client",
+      [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client", [peerClient]: "client",
       "approval-staff": "staff", "approval-admin": "admin", "approval-unverified": "dietitian",
     };
     await Promise.all(Object.entries(users).map(async ([uid, role]) => {
@@ -80,6 +98,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await Promise.all([
       db.doc(`client_assignments/${client}`).set({ client_id: client, dietitian_id: owner.uid, active: true }),
       db.doc(`client_assignments/${anotherClient}`).set({ client_id: anotherClient, dietitian_id: other, active: true }),
+      db.doc(`client_assignments/${peerClient}`).set({ client_id: peerClient, dietitian_id: owner.uid, active: true }),
     ]);
   });
   after(async () => { if (app) await deleteApp(app); });
@@ -95,12 +114,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     });
   }
 
-  async function createList() {
-    const result = await request(api).post("/exchange-lists").set("Authorization", "Bearer " + tokens[owner.uid])
-      .send({
-        request_id: "us55-fixture", name: "Test cereals", description: "Draft planning portions.",
-        food_group: "cereals_grains", items: [{ food_id: rice, amount: 100 }, { food_id: brownRice, amount: 100 }],
-      }).expect(201);
+  const listContent = (name: string, foods: string[]) => ({
+    name, description: "Draft planning portions.",
+    food_group: "cereals_grains", items: foods.map(food_id => ({ food_id, amount: 100 })),
+  });
+
+  async function createList(key = "us55-fixture", foods = [rice, brownRice], uid = owner.uid as string) {
+    const result = await request(api).post("/exchange-lists").set("Authorization", "Bearer " + tokens[uid])
+      .send({ request_id: key, ...listContent("Test cereals", foods) }).expect(201);
     return result.body.data.list.id as string;
   }
 
@@ -302,4 +323,381 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       await ref.update({ created_at: time });
     }
   });
+
+  it("creates, revokes and reactivates directional approvals with idempotent writes and exact audit revisions", async () => {
+    const source = "quinoa-cooked", alternative = "pearl-barley-cooked";
+    const approval = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "no_approval" });
+    const create = (await change(approval, 0, "active", "  Review complete  ").expect(200)).body.data.approval;
+    assert.equal(create.revision, 1);
+    assert.equal(create.created_by, owner.uid);
+    assert.equal(create.created_at, create.updated_at);
+    assert.equal(create.reason, undefined);
+    const retry = await change(approval, 0, "active", "Another note").expect(200);
+    assert.deepEqual(retry.body.data.approval, create);
+    assert.deepEqual(await decision(source, alternative), {
+      approved: true, individualApprovalId: create.id, exchangeListIds: [],
+    });
+    assert.deepEqual(await decision(alternative, source), { approved: false, reason: "no_approval" });
+    assert.deepEqual(await decision(source, source), { approved: false, reason: "food_unavailable" });
+
+    const revoked = (await change(approval, 1, "revoked", "Removal note").expect(200)).body.data.approval;
+    assert.equal(revoked.revision, 2);
+    assert.equal(revoked.status, "revoked");
+    assert.deepEqual((await change(approval, 1, "revoked").expect(200)).body.data.approval, revoked);
+    assert.equal((await change(approval, 1, "active").expect(409)).body.code, "approval-changed");
+    assert.equal((await get(endpoint, owner.uid, { food_id: source }).expect(200)).body.data.approvals.length, 0);
+    assert.equal((await get(endpoint, owner.uid, { status: "all", food_id: source }).expect(200))
+      .body.data.approvals[0].revision, 2);
+    const restored = (await change(approval, 2, "active", "   ").expect(200)).body.data.approval;
+    assert.equal(restored.id, create.id);
+    assert.equal(restored.created_at, create.created_at);
+    assert.equal(restored.created_by, create.created_by);
+    assert.equal(restored.revision, 3);
+    await change(approval, 1, "revoked").expect(409);
+
+    const response = await get(historyEndpoint, owner.uid, { food_id: alternative }).expect(200);
+    const entries = response.body.data.entries;
+    assert.deepEqual(entries.map((entry: DocumentData) => [entry.action, entry.before?.revision ?? null, entry.after.revision, entry.reason]), [
+      ["food_approval_added", 2, 3, null],
+      ["food_approval_removed", 1, 2, "Removal note"],
+      ["food_approval_added", null, 1, "Review complete"],
+    ]);
+    assert.deepEqual(entries[1].before.food_labels, entries[0].after.food_labels);
+    await get(historyEndpoint, client, { food_id: alternative }).expect(403);
+  });
+
+  it("rejects forged mutation input and foreign or unavailable references", async () => {
+    const input = { ...pair, revision: 0, status: "active" };
+    await request(api).put(endpoint).send(input).expect(401);
+    for (const uid of [client, "approval-staff", "approval-admin", "approval-unverified"]) {
+      await change(pair, 0, "active", undefined, uid).expect(403);
+    }
+    for (const invalid of [
+      { dietitian_id: other }, { actor_id: owner.uid }, { occurred_at: time.toDate().toISOString() },
+      { after: active }, { kind: "category" }, { original_food_id: brownRice },
+      { original_food_id: "White Rice" }, { alternative_food_id: "not-a-food" }, { exchange_list_id: "list" },
+      { status: "archived" }, { revision: -1 }, { revision: "0" }, { revision: 1.2 }, { revision: undefined },
+      { reason: "x".repeat(501) }, { reason: "Bad\u0000note" },
+    ]) {
+      await request(api).put(endpoint).set("Authorization", "Bearer " + tokens[owner.uid])
+        .send({ ...input, ...invalid }).expect(400);
+    }
+    await request(api).put(endpoint).query({ dietitian_id: other }).set("Authorization", "Bearer " + tokens[owner.uid])
+      .send(input).expect(400);
+    await change({ kind: "client_exclusion", client_id: anotherClient, alternative_food_id: brownRice }, 0).expect(403);
+    await change({ ...pair, original_food_id: "maize-flour-yellow" }, 0, "revoked").expect(404);
+    const otherList = await createList("foreign-list", [rice, brownRice], other);
+    await change({ kind: "exchange_list_approval", exchange_list_id: otherList }, 0).expect(400);
+    const archived = await createList();
+    await change({ kind: "exchange_list_approval", exchange_list_id: archived }, 1, "revoked").expect(200);
+    await change({ kind: "exchange_list_approval", exchange_list_id: archived }, 2).expect(400);
+    await change({ kind: "exchange_list_approval", exchange_list_id: "missing-list" }, 0).expect(400);
+  });
+
+  it("uses current list membership and distinguishes revoking an approval from blocking the pair", async () => {
+    const source = "lentils-boiled", alternative = "chickpeas-boiled", third = "black-beans-boiled";
+    const individual = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
+    const block = { ...individual, kind: "food_pair_exclusion" } as const;
+    const list1 = await createList("beans-a", [source, alternative, third]);
+    const list2 = await createList("beans-b", [source, alternative]);
+    const first = { kind: "exchange_list_approval", exchange_list_id: list1 } as const;
+    const second = { kind: "exchange_list_approval", exchange_list_id: list2 } as const;
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "no_approval" });
+    await change(first, 0).expect(200);
+    await change(second, 0).expect(200);
+    assert.deepEqual(await decision(alternative, source), {
+      approved: true, individualApprovalId: null, exchangeListIds: [list1, list2].sort(),
+    });
+    await change(individual, 0).expect(200);
+    assert.deepEqual(await decision(source, alternative), {
+      approved: true, individualApprovalId: approvalRecordId(individual), exchangeListIds: [list1, list2].sort(),
+    });
+    await change(block, 0).expect(200);
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "food_pair_exclusion" });
+    assert.equal((await decision(alternative, source))?.approved, true);
+    await change(block, 1, "revoked").expect(200);
+    await change(individual, 1, "revoked").expect(200);
+    assert.equal((await decision(source, alternative))?.approved, true);
+    await change(second, 1, "revoked").expect(200);
+    assert.deepEqual(await decision(source, alternative), {
+      approved: true, individualApprovalId: null, exchangeListIds: [list1],
+    });
+    await change(second, 2).expect(200);
+
+    await request(api).patch("/exchange-lists/" + list1).set("Authorization", "Bearer " + tokens[owner.uid])
+      .send({ ...listContent("Updated beans", [source, third]), revision: 1 }).expect(200);
+    assert.deepEqual(await decision(source, alternative), { approved: true, individualApprovalId: null, exchangeListIds: [list2] });
+    await change(second, 3, "revoked").expect(200);
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "no_approval" });
+    await change(individual, 2).expect(200);
+    assert.deepEqual(await decision(source, alternative), {
+      approved: true, individualApprovalId: approvalRecordId(individual), exchangeListIds: [],
+    });
+    await request(api).post("/exchange-lists/" + list1 + "/archive").set("Authorization", "Bearer " + tokens[owner.uid])
+      .send({ revision: 2 }).expect(200);
+    assert.deepEqual(await decision(source, third), { approved: false, reason: "no_approval" });
+    await change(first, 1, "revoked").expect(200);
+    await change(first, 2).expect(400);
+    await request(api).post("/exchange-lists/" + list1 + "/restore").set("Authorization", "Bearer " + tokens[owner.uid])
+      .send({ revision: 3 }).expect(200);
+    await change(first, 2).expect(200);
+    assert.equal((await decision(source, third))?.approved, true);
+    const history = (await get(historyEndpoint, owner.uid, { exchange_list_id: list1 }).expect(200)).body.data.entries;
+    assert.equal(history[0].before.exchange_list_name, "Test cereals");
+    assert.equal(history[0].before.exchange_list_revision, 1);
+    assert.ok(history[0].before.food_labels[alternative]);
+    assert.equal(history[0].after.exchange_list_name, "Updated beans");
+    assert.equal(history[0].after.exchange_list_revision, 4);
+    assert.equal(history[0].after.food_labels[alternative], undefined);
+
+    // Removing a block for a never-approved pair must leave it unavailable.
+    const unapproved = { ...block, alternative_food_id: "green-peas-boiled" };
+    await change(unapproved, 0).expect(200);
+    await change(unapproved, 1, "revoked").expect(200);
+    assert.deepEqual(await decision(source, unapproved.alternative_food_id), { approved: false, reason: "no_approval" });
+  });
+
+  it("applies plan, source, group and combined exclusions without a source-selection bypass", async () => {
+    const source = "apple-raw", alternateSource = "banana-ripe", alternative = "guava-country-raw";
+    const individual = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
+    const alternate = { ...individual, original_food_id: alternateSource };
+    const list = await createList("fruit-context", [source, alternative]);
+    const nonApprovedGroup = { kind: "exchange_list_approval", exchange_list_id: list } as const;
+    await change(individual, 0).expect(200);
+    await change(alternate, 0).expect(200);
+
+    const plan = { kind: "client_exclusion", client_id: client, alternative_food_id: alternative } as const;
+    await change(plan, 0).expect(200);
+    for (const original of [source, alternateSource]) {
+      assert.deepEqual(await decision(original, alternative), { approved: false, reason: "client_exclusion" });
+      assert.equal((await decision(original, alternative, peerClient))?.approved, true);
+    }
+    await change(plan, 1, "revoked").expect(200);
+    const sourceOnly = { ...plan, original_food_id: source };
+    const groupOnly = { ...plan, exchange_list_id: list };
+    const combined = { ...sourceOnly, exchange_list_id: list };
+    for (const block of [groupOnly, sourceOnly, combined]) {
+      await change(block, 0).expect(200);
+      assert.deepEqual(await decision(source, alternative), { approved: false, reason: "client_exclusion" });
+      assert.equal((await decision(alternateSource, alternative))?.approved, true);
+      await change(nonApprovedGroup, 0).expect(200);
+      assert.deepEqual(await decision(source, alternative), { approved: false, reason: "client_exclusion" });
+      await change(block, 1, "revoked").expect(200);
+      assert.equal((await decision(source, alternative))?.approved, true);
+    }
+    await change({ ...combined, original_food_id: alternateSource }, 0).expect(400);
+    await change(combined, 2).expect(200);
+    await request(api).post("/exchange-lists/" + list + "/archive").set("Authorization", "Bearer " + tokens[owner.uid])
+      .send({ revision: 1 }).expect(200);
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "client_exclusion" });
+    const archivedApproval = await managed(nonApprovedGroup);
+    assert.equal(archivedApproval.status, "active");
+    assert.equal(archivedApproval.exchange_list_status, "archived");
+    assert.equal(archivedApproval.references_available, false);
+    const archivedExclusion = await managed(combined);
+    assert.equal(archivedExclusion.exchange_list_status, "archived");
+    assert.equal(archivedExclusion.references_available, true);
+
+    const newArchivedExclusion = { ...groupOnly, client_id: peerClient };
+    assert.equal((await decision(source, alternative, peerClient))?.approved, true);
+    await change(newArchivedExclusion, 0).expect(200);
+    assert.deepEqual(await decision(source, alternative, peerClient), { approved: false, reason: "client_exclusion" });
+    await change(newArchivedExclusion, 1, "revoked").expect(200);
+    assert.equal((await decision(source, alternative, peerClient))?.approved, true);
+    const assignment = db.doc("client_assignments/" + client);
+    await assignment.update({ dietitian_id: other });
+    try {
+      await change(combined, 3, "revoked").expect(403);
+      assert.deepEqual(await decision(source, alternative), { approved: false, reason: "no_approval" });
+    } finally {
+      await assignment.update({ dietitian_id: owner.uid });
+    }
+    assert.deepEqual(await decision(source, alternative), { approved: false, reason: "client_exclusion" });
+    await change(combined, 3, "revoked").expect(200);
+    assert.equal((await managed(combined)).status, "revoked");
+    assert.equal((await decision(source, alternative))?.approved, true);
+    await assignment.update({ active: false });
+    try {
+      assert.deepEqual(await decision(source, alternative), { approved: false, reason: "assignment_unavailable" });
+    } finally {
+      await assignment.update({ active: true });
+    }
+    for (const uid of [owner.uid, client]) {
+      const account = db.doc("users/" + uid);
+      await account.update({ account_status: "inactive" });
+      try {
+        assert.deepEqual(await decision(source, alternative), { approved: false, reason: "assignment_unavailable" });
+      } finally {
+        await account.update({ account_status: "active" });
+      }
+    }
+    for (const invalid of ["", "invalid/path", "unassigned-client"]) {
+      assert.deepEqual(await decision(source, alternative, invalid), { approved: false, reason: "assignment_unavailable" });
+    }
+  });
+
+  it("uses owned custom foods and keeps revocation possible once the food disappears", async () => {
+    const custom = await createFood(owner.uid);
+    const food = { kind: "food_approval", original_food_id: "bulgur-cooked", alternative_food_id: custom } as const;
+    const listId = await createList("custom-availability", [food.original_food_id, custom]);
+    const group = { kind: "exchange_list_approval", exchange_list_id: listId } as const;
+    await change(group, 0).expect(200);
+    assert.deepEqual(await decision(food.original_food_id, custom), {
+      approved: true, individualApprovalId: null, exchangeListIds: [listId],
+    });
+    await change(food, 0, "active", undefined, other).expect(400);
+    await change(food, 0).expect(200);
+    assert.equal((await managed(food)).references_available, true);
+    assert.equal((await managed(group)).references_available, true);
+    const ref = db.doc("users/" + owner.uid + "/custom_foods/" + custom);
+    const data = (await ref.get()).data()!;
+    try {
+      await ref.update({ status: "archived" });
+      // Catalogue search can still return the archived row.
+      const catalogue = await get("/food-catalogue").expect(200);
+      assert.ok(catalogue.body.data.foods.some((item: DocumentData) => item.id === custom));
+      assert.equal((await managed(food)).references_available, false);
+      const incompleteGroup = await managed(group);
+      assert.equal(incompleteGroup.exchange_list_status, "active");
+      assert.equal(incompleteGroup.references_available, false);
+      assert.deepEqual(await decision(food.original_food_id, custom), { approved: false, reason: "food_unavailable" });
+
+      await ref.delete();
+      assert.deepEqual(await decision(food.original_food_id, custom), { approved: false, reason: "food_unavailable" });
+      await change(food, 1, "revoked").expect(200);
+      await change(food, 2).expect(400);
+      const history = (await get(historyEndpoint, owner.uid, { food_id: custom }).expect(200)).body.data.entries;
+      assert.equal(history.find((entry: DocumentData) => entry.approval_id === approvalRecordId(food)).after.food_labels[custom],
+        data.name);
+    } finally {
+      await ref.set(data);
+    }
+    const list = db.doc("users/" + owner.uid + "/exchange_lists/" + listId);
+    const savedList = (await list.get()).data()!;
+    try {
+      await list.delete();
+      const missing = await managed(group);
+      assert.equal(missing.references_available, false);
+      assert.equal(missing.exchange_list_status, "unavailable");
+      assert.deepEqual(await decision(food.original_food_id, custom), { approved: false, reason: "no_approval" });
+      await change(group, 1, "revoked").expect(200);
+    } finally {
+      await list.set(savedList);
+    }
+  });
+
+  it("checks exclusions beyond the configuration page and batches multiple candidate foods", async () => {
+    const scope = { client_id: anotherClient, kind: "client_exclusion" };
+    const first = (await get(endpoint, other, scope).expect(200)).body.data;
+    const second = (await get(endpoint, other, { ...scope, after: first.next_cursor }).expect(200)).body.data;
+    const alternative = second.approvals[0].alternative_food_id as string;
+    const source = "olive-oil";
+    const approval = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
+    await change(approval, 0, "active", undefined, other).expect(200);
+    const firstBatch = foodCatalogueSeed.filter(food => food.id !== alternative && food.id !== source)
+      .slice(0, 30).map(food => food.id);
+    const ids = [firstBatch[0]!, ...firstBatch, alternative, alternative];
+    const probe = db.doc("approval_resolver_probes/transaction");
+    const decisions = await db.runTransaction(async tx => {
+      const resolved = await resolveFoodAlternativeApprovals(db, tx, anotherClient, source, ids);
+      tx.create(probe, { decision: resolved.get(alternative) });
+      return resolved;
+    });
+    assert.equal(decisions.size, 31);
+    assert.deepEqual(decisions.get(alternative), { approved: false, reason: "client_exclusion" });
+    assert.deepEqual((await probe.get()).get("decision"), decisions.get(alternative));
+  });
+
+  it("normalizes optional reasons and preserves a 500-character Nepali reason across retries", async () => {
+    const approval = {
+      kind: "food_approval", original_food_id: "pineapple-raw", alternative_food_id: "papaya-ripe",
+    } as const;
+    const prefix = "स्थानीय विकल्प ";
+    const note = prefix + "क".repeat(500 - prefix.length);
+    const reasons = [undefined, null, "", " \n\t ", note];
+    let createdAt: string | undefined;
+    for (const [revision, reason] of reasons.entries()) {
+      const result = await change(approval, revision, revision % 2 === 0 ? "active" : "revoked", reason).expect(200);
+      const saved = result.body.data.approval;
+      createdAt ??= saved.created_at;
+      assert.equal(saved.id, approvalRecordId(approval));
+      assert.equal(saved.created_at, createdAt);
+      assert.equal(saved.created_by, owner.uid);
+      assert.equal(saved.revision, revision + 1);
+      assert.equal(saved.reason, undefined);
+    }
+    await change(approval, 5, "revoked", note + "क").expect(400);
+    await change(approval, 5, "revoked", "Private\u0007note").expect(400);
+    await change(approval, 4, "active", "Replacement reason").expect(200);
+    await change(approval, 5, "active", "Another replacement reason").expect(200);
+    const page = await get(historyEndpoint, owner.uid, { food_id: approval.original_food_id }).expect(200);
+    const entries = page.body.data.entries.filter((entry: DocumentData) => entry.approval_id === approvalRecordId(approval));
+    assert.deepEqual(entries.map((entry: DocumentData) => [entry.after.revision, entry.reason]), [
+      [5, note], [4, null], [3, null], [2, null], [1, null],
+    ]);
+    await get(historyEndpoint, client, { food_id: approval.original_food_id }).expect(403);
+  });
+
+  it("returns the committed revision even if a later transition finishes before the response", async t => {
+    const approval = {
+      kind: "food_approval", original_food_id: "avocado-raw", alternative_food_id: "mango-ripe",
+    } as const;
+    let signalCommitted!: () => void;
+    let resumeResponse!: () => void;
+    const committed = new Promise<void>(resolve => { signalCommitted = resolve; });
+    const resume = new Promise<void>(resolve => { resumeResponse = resolve; });
+    const originalTransaction = db.runTransaction.bind(db);
+    const pause = t.mock.method(db, "runTransaction", async (handler: (tx: Transaction) => Promise<unknown>) => {
+      const outcome = await originalTransaction(handler);
+      if (typeof outcome === "object" && outcome !== null && "nextRevision" in outcome && outcome.nextRevision === 1) {
+        signalCommitted();
+        await resume;
+      }
+      return outcome;
+    });
+    const initial = change(approval, 0).expect(200).then(result => result.body.data.approval);
+    let second;
+    try {
+      await Promise.race([committed, initial.then(() => assert.fail("The initial response was not paused."))]);
+      second = (await change(approval, 1, "revoked").expect(200)).body.data.approval;
+    } finally {
+      resumeResponse();
+      pause.mock.restore();
+    }
+    const first = await initial;
+    const history = (await get(historyEndpoint, owner.uid, { food_id: approval.original_food_id }).expect(200)).body.data.entries;
+    assert.deepEqual([first.revision, first.status, first.updated_at], [1, "active", history[1].occurred_at]);
+    assert.deepEqual([second.revision, second.status, second.updated_at], [2, "revoked", history[0].occurred_at]);
+    assert.equal(first.created_at, second.created_at);
+  });
+
+  it("serializes concurrent transitions and rolls back a configuration write when audit creation fails", async t => {
+    const approval = { kind: "food_approval", original_food_id: "almonds-plain", alternative_food_id: "cashews-raw" } as const;
+    const [first, retry] = await Promise.all([change(approval, 0).expect(200), change(approval, 0).expect(200)]);
+    assert.deepEqual(first.body.data.approval, retry.body.data.approval);
+    const history = approvalScope(db, owner.uid).history.where("approval_id", "==", approvalRecordId(approval));
+    const events = await history.get();
+    assert.equal(events.size, 1);
+    const occupied = events.docs[0]!.ref;
+    const originalTransaction = db.runTransaction.bind(db);
+    const inject = t.mock.method(db, "runTransaction", (handler: (tx: Transaction) => Promise<unknown>) =>
+      originalTransaction(tx => {
+        const create = tx.create.bind(tx);
+        t.mock.method(tx, "create", (ref: DocumentReference, data: DocumentData) =>
+          create(ref.parent.id === "history" ? occupied : ref, data));
+        return handler(tx);
+      }));
+    try {
+      await change(approval, 1, "revoked").expect(500);
+    } finally {
+      inject.mock.restore();
+    }
+    assert.equal((await approvalDocument(approval).get()).get("status"), "active");
+    assert.equal((await approvalDocument(approval).get()).get("revision"), 1);
+    assert.equal((await history.get()).size, 1);
+    await change(approval, 1, "revoked").expect(200);
+    assert.equal((await history.get()).size, 2);
+  });
+
 });
