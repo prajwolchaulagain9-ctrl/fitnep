@@ -10,6 +10,23 @@ import { accountFrom } from "./account_service";
 export const platformSessionHeader = "X-FitNEP-Session";
 export const defaultIdleTimeoutSeconds = 15 * 60;
 
+/**
+ * A deletion-only session lets a client who has not accepted the current
+ * privacy policy delete their own step history, and nothing else. It has its
+ * own header and collection, so no normal session check can ever accept it.
+ */
+export const deletionSessionHeader = "X-FitNEP-Deletion-Session";
+export const deletionSessionSeconds = 5 * 60;
+/** Deleting for good needs a fresh sign-in, not one left open on a phone. */
+export const recentSignInSeconds = 15 * 60;
+
+export interface DeletionSessionView {
+  uid: string;
+  session_id: string;
+  scope: "delete_step_history";
+  expires_at: string;
+}
+
 export interface PlatformSessionView {
   uid: string;
   role: AuthenticatedUser["role"];
@@ -21,9 +38,13 @@ export interface PlatformSessionView {
 
 export interface PlatformSessionService {
   start(actor: AuthenticatedUser, correlationId: string): Promise<PlatformSessionView & { session_id: string }>;
-  verify(actor: AuthenticatedUser, sessionId: string | undefined): Promise<PlatformSessionView>;
+  /** `acceptanceRequired: false` skips only the current privacy policy; every other session check stays. */
+  verify(actor: AuthenticatedUser, sessionId: string | undefined,
+    options?: { acceptanceRequired?: boolean }): Promise<PlatformSessionView>;
   activity(actor: AuthenticatedUser, sessionId: string | undefined): Promise<PlatformSessionView>;
   end(actor: AuthenticatedUser, sessionId: string | undefined, correlationId: string): Promise<void>;
+  startDeletion(actor: AuthenticatedUser, correlationId: string): Promise<DeletionSessionView>;
+  verifyDeletion(actor: AuthenticatedUser, sessionId: string | undefined): Promise<void>;
 }
 
 export class FirestorePlatformSessionService implements PlatformSessionService {
@@ -91,9 +112,9 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
     });
   }
 
-  verify(actor: AuthenticatedUser, sessionId: string | undefined) {
+  verify(actor: AuthenticatedUser, sessionId: string | undefined, { acceptanceRequired = true } = {}) {
     return this.firestore.runTransaction(async transaction => {
-      const session = await this.read(transaction, actor, sessionId);
+      const session = await this.read(transaction, actor, sessionId, acceptanceRequired);
       return this.view(actor, session.expires_at);
     });
   }
@@ -133,8 +154,76 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
     });
   }
 
-  private async read(transaction: Transaction, actor: AuthenticatedUser, sessionId: string | undefined) {
-    const account = await this.assertCurrentReadiness(transaction, actor);
+  /**
+   * At most one per sign-in. Asking again returns the same session with the
+   * same expiry; once it has expired only a new sign-in can start another.
+   */
+  startDeletion(actor: AuthenticatedUser, correlationId: string): Promise<DeletionSessionView> {
+    assertReady(actor);
+    assertDeletionClient(actor);
+    const context = this.context(actor);
+    return this.firestore.runTransaction(async transaction => {
+      await this.assertCurrentReadiness(transaction, actor, false);
+      const [login, acceptance, existing] = await Promise.all([
+        transaction.get(context),
+        transaction.get(this.firestore.collection("privacy_acceptances").doc(actor.uid)),
+        transaction.get(this.deletionSession(context.id)),
+      ]);
+      if (login.get("closed") === true) throw endedSession();
+      if (hasValidPrivacyAcceptance(acceptance.data())) {
+        throw new AuthenticationError("Use your normal session: the current privacy policy is accepted.", 403);
+      }
+      const now = this.now().getTime();
+      const view = (session_id: string, expiresAt: Timestamp): DeletionSessionView => ({ uid: actor.uid, session_id,
+        scope: "delete_step_history", expires_at: expiresAt.toDate().toISOString() });
+      if (existing.exists) {
+        const data = existing.data()!;
+        if (!this.isOpenDeletionSession(actor, data, now)) throw endedSession();
+        return view(data.session_id, data.expires_at);
+      }
+      if (now - actor.authTime! * 1000 > recentSignInSeconds * 1000) {
+        throw new AuthenticationError("Sign in again before deleting your step history.", 401, undefined,
+          "recent-sign-in-required");
+      }
+      const sessionId = randomBytes(32).toString("base64url");
+      const expiresAt = Timestamp.fromMillis(now + deletionSessionSeconds * 1000);
+      transaction.create(existing.ref, { session_id: sessionId, uid: actor.uid, auth_time: actor.authTime,
+        role_version: actor.roleVersion ?? 0, created_at: Timestamp.fromMillis(now), expires_at: expiresAt });
+      this.audit.appendInTransaction(transaction, { actor, action: "session.started", targetType: "account",
+        targetId: actor.uid, status: "deletion_only", outcome: "succeeded", correlationId });
+      return view(sessionId, expiresAt);
+    });
+  }
+
+  /** Call only for the client's own step-history deletion; the route still checks ownership. */
+  verifyDeletion(actor: AuthenticatedUser, sessionId: string | undefined): Promise<void> {
+    assertReady(actor);
+    assertDeletionClient(actor);
+    const context = this.context(actor);
+    return this.firestore.runTransaction(async transaction => {
+      await this.assertCurrentReadiness(transaction, actor, false);
+      const [login, session] = await Promise.all([
+        transaction.get(context), transaction.get(this.deletionSession(context.id)),
+      ]);
+      const data = session.data();
+      if (login.get("closed") === true || !data || data.session_id !== sessionId ||
+          !this.isOpenDeletionSession(actor, data, this.now().getTime())) throw endedSession();
+    });
+  }
+
+  private isOpenDeletionSession(actor: AuthenticatedUser, data: FirebaseFirestore.DocumentData, now: number) {
+    return typeof data.session_id === "string" && data.uid === actor.uid && data.auth_time === actor.authTime &&
+      data.role_version === (actor.roleVersion ?? 0) &&
+      data.expires_at instanceof Timestamp && data.expires_at.toMillis() > now;
+  }
+
+  private deletionSession(contextId: string) {
+    return this.firestore.collection("platform_deletion_sessions").doc(contextId);
+  }
+
+  private async read(transaction: Transaction, actor: AuthenticatedUser, sessionId: string | undefined,
+    acceptanceRequired = true) {
+    const account = await this.assertCurrentReadiness(transaction, actor, acceptanceRequired);
     const data = (await transaction.get(this.session(sessionId))).data();
     if (data?.uid !== actor.uid || data.auth_time !== actor.authTime ||
       data.revoked_at !== null || !(data.expires_at instanceof Timestamp) ||
@@ -147,7 +236,7 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
     return { account, expires_at: data.expires_at, last_activity_at: data.last_activity_at };
   }
 
-  private async assertCurrentReadiness(transaction: Transaction, actor: AuthenticatedUser) {
+  private async assertCurrentReadiness(transaction: Transaction, actor: AuthenticatedUser, acceptanceRequired = true) {
     assertReady(actor);
     const account = await transaction.get(this.firestore.collection("users").doc(actor.uid));
     const current = accountFrom(actor.uid, account.data());
@@ -163,7 +252,7 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
         throw new AuthenticationError("This account is temporarily locked. Try again later.", 403);
       }
     }
-    if (actor.role === "client") {
+    if (actor.role === "client" && acceptanceRequired) {
       const acceptance = (await transaction.get(this.firestore.collection("privacy_acceptances").doc(actor.uid))).data();
       if (!hasValidPrivacyAcceptance(acceptance)) {
         throw new AuthenticationError("Complete the current privacy onboarding before continuing.", 403);
@@ -209,6 +298,10 @@ export class FirestorePlatformSessionService implements PlatformSessionService {
       },
     };
   }
+}
+
+function assertDeletionClient(actor: AuthenticatedUser) {
+  if (actor.role !== "client") throw new AuthenticationError("Only a client can delete their step history.", 403);
 }
 
 function assertReady(actor: AuthenticatedUser) {

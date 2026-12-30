@@ -44,6 +44,16 @@ export class PrivateRecordsError extends Error {
   }
 }
 
+/** `activity-data` keeps its old undated records readable but takes no new ones. */
+export class ActivityUploadClosedError extends Error {
+  readonly statusCode = 410;
+  readonly code = "activity-upload-closed";
+  constructor() {
+    super("This way of saving activity is closed. Update the app: daily steps are now saved with PUT /clients/:id/activity-days.");
+    this.name = "ActivityUploadClosedError";
+  }
+}
+
 export interface PrivateRecordsStore {
   readResource<T>(actor: AuthenticatedUser, target: HealthReadTarget,
     load: (transaction: Transaction) => Promise<{ data: T; recordIds?: readonly string[] }>, correlationId?: string): Promise<T>;

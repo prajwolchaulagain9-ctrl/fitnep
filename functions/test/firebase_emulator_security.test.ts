@@ -669,21 +669,34 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
     const dietitian = bearer(dietitianToken);
     const assignment = firestore.collection("client_assignments").doc("client-a");
     await assignment.set({ active: true, dietitian_id: "dietitian-1" });
+    // Old undated activity records stay readable, but nothing can add one (US47 Unit 2A).
     const activity = "/clients/client-a/records/activity-data";
+    const oldActivity = firestore.collection("client_records/client-a/activity-data");
     const progress = "/clients/client-a/records/progress-photos";
     const prefs = "/privacy/preferences";
     const sample = { steps: 1000, active_minutes: 30 };
     const photo = privatePhoto;
 
-    await request(api).post(activity).set(client).send(sample).expect(403);
+    const closed = async () => {
+      const refused = await request(api).post(activity).set(client).send(sample).expect(410);
+      assert.equal(refused.body.code, "activity-upload-closed");
+      assert.match(refused.body.error, /activity-days/);
+    };
+    await closed();
     await request(api).patch(prefs).set(client).send({ share_progress_photos: true }).expect(200);
-    await request(api).post(activity).set(client).send(sample).expect(403);
+    await closed();
+    for (const token of [dietitianToken, adminToken]) {
+      await request(api).post(activity).set(bearer(token)).send(sample).expect(403);
+    }
+    await request(api).post("/clients/client-b/records/activity-data").set(client).send(sample).expect(403);
     const created = await request(api).post(progress).set(client).type("png").send(photo).expect(201);
     const imagePath = `${progress}/${created.body.data.record.id}/photo`;
     await request(api).get(imagePath).set(dietitian).expect(200).expect("Content-Type", "image/png");
     await request(api).get(imagePath).set(bearer(adminToken)).expect(403);
     assert.equal(await writeSharing("client-a", clientToken, { share_activity_data: true }), 200);
-    await request(api).post(activity).set(client).send(sample).expect(201);
+    await closed();
+    assert.equal((await oldActivity.get()).size, 0);
+    await oldActivity.doc("old-record").set({ details: sample, recorded_at: Timestamp.now() });
     await request(api).get(activity).set(dietitian).expect(200);
     await assignment.update({ dietitian_id: "replacement" });
     await request(api).get(activity).set(dietitian).expect(403);
@@ -693,9 +706,9 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       share_activity_data: false,
       share_progress_photos: false,
     }), 200);
-    await request(api).post(activity).set(client).send(sample).expect(403);
+    await closed();
     await request(api).post(progress).set(client).type("png").send(photo).expect(403);
-    await request(api).get(activity).set(dietitian).expect(403);
+    assert.equal((await request(api).get(activity).set(dietitian).expect(403)).body.code, "activity-sharing-required");
     await request(api).get(imagePath).set(dietitian).expect(403);
     await request(api).get(imagePath).set(client).expect(200);
     const own = await request(api).get(activity).set(client).expect(200);
@@ -931,6 +944,13 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       ["meal-photos", privatePhoto], ["progress-photos", privatePhoto],
     ] as const) {
       const path = `/clients/client-a/records/${category}`;
+      if (category === "activity-data") {
+        // Closed to uploads (US47 Unit 2A): an old record is stored directly.
+        await firestore.doc("client_records/client-a/activity-data/old-activity")
+          .set({ details: body, recorded_at: Timestamp.now() });
+        paths.push(`${path}/old-activity`);
+        continue;
+      }
       const post = request(hostedApi).post(path).set(headers.clientA);
       const created = await (Buffer.isBuffer(body) ? post.type("png").send(body) : post.send(body)).expect(201);
       paths.push(`${path}/${created.body.data.record.id}`);
@@ -954,6 +974,12 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
           await request(api).get(path + "/photo").set(headers[actor]).expect(403);
           continue;
         }
+        if (path.includes("/activity-data/") && actor === "admin") {
+          // Activity is never open to admins, even on the team.
+          await request(api).get(path.slice(0, path.lastIndexOf("/"))).set(headers[actor]).expect(403);
+          await request(api).get(path).set(headers[actor]).expect(403);
+          continue;
+        }
         const list = await request(api).get(path.slice(0, path.lastIndexOf("/"))).set(headers[actor]).expect(200);
         assert.equal(list.headers["cache-control"], "no-store");
         assert.equal(list.body.data.records.length, 1);
@@ -962,7 +988,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
       }
     }
     const events = await firestore.collection("audit_events").where("action", "==", "health.read").get();
-    assert.equal(events.size, 28);
+    assert.equal(events.size, 26);
     for (const event of events.docs) {
       assert.equal(event.get("client_id"), "client-a");
       assert.equal(event.get("outcome"), "succeeded");

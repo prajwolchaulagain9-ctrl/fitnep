@@ -84,6 +84,13 @@ const endpoints: [string, RegExp, Permission][] = [
   ["POST", /^\/clients\/([^/]+)\/water-intake\/undo$/, "log_own_water_intake"],
   // The client's own goals, streak and badges.
   ["GET", /^\/clients\/([^/]+)\/engagement$/, "view_client_dashboard"],
+  // The client's own daily step goal; the handlers also check that it is theirs.
+  ["GET", /^\/clients\/([^/]+)\/step-goal$/, "view_own_client_records"],
+  ["PUT", /^\/clients\/([^/]+)\/step-goal$/, "collect_own_records"],
+  // Daily step history: only the client writes or deletes it. Reads also check the care team, consent and role.
+  ["GET", /^\/clients\/([^/]+)\/activity-days$/, "view_client_records"],
+  ["PUT", /^\/clients\/([^/]+)\/activity-days$/, "collect_own_records"],
+  ["DELETE", /^\/clients\/([^/]+)\/activity-days$/, "collect_own_records"],
   ["GET", /^\/dietitian\/assigned-clients\/([^/]+)\/water-target$/, "manage_client_water_targets"],
   ["PUT", /^\/dietitian\/assigned-clients\/([^/]+)\/water-target$/, "manage_client_water_targets"],
   ["GET", /^\/food-catalogue$/, "manage_diet_plans"],

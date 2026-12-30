@@ -35,6 +35,10 @@ export const auditActions = [
   "attendance_exception.created", "attendance_exception.revoked",
   // Water tracking and badges: identifiers only, never amounts.
   "water_target.updated", "water_intake.undone", "achievement.awarded", "achievement.reversed",
+  // The client's own step goal: identifiers and revision only, never the number.
+  "step_goal.updated",
+  // The client's daily step history: identifiers only, never dates or step counts.
+  "activity_days.updated", "activity_days.deleted",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

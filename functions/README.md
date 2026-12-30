@@ -420,15 +420,26 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   records it. A client needs a verified email. Staff, dietitian and admin
   accounts need no acceptance and get `accepted: true`.
 - `accept` needs `privacy_policy_accepted: true` and
-  `privacy_policy_version: "2"`. The app's form also sends `terms_accepted: true`,
+  `privacy_policy_version: "3"`. The app's form also sends `terms_accepted: true`,
   `terms_version: "1"` and `guardian_consent_confirmed: false`, all required when
   no `age` is sent. An `age` must be 1–120, and under 18 needs
   `guardian_consent_confirmed: true`. The server sets the timestamps. Accepting
   again changes nothing while the current version is accepted. If a date of birth
   saved later shows that the client is under 18, the backend requires the guardian
   confirmation and adds it to this record.
-- The current policy is version 2 and covers the explicitly assigned FitNEP
-  team. Version 1 acceptance must be renewed before team access is granted.
+- The current policy is version 3. It covers the explicitly assigned FitNEP team
+  and explains that daily steps are stored on the server even while activity sharing
+  is off, what sharing them shows and how they are deleted. Acceptance of version 1
+  or 2 no longer counts: every client accepts again, and their care team cannot open
+  their shared records until they do. Renewal replaces the old acceptance record, so
+  a client under 18 must confirm guardian permission again.
+- Do not release version 3 before the compatible backend and app are ready: the policy
+  promises that clients can delete their step history, and only the US47 Unit 2B app has
+  the button. Deploy the backend and the Firestore rules together with that app: older apps
+  cannot accept version 3 and may be blocked at the privacy step. Clients who decline must
+  be able to reach the deletion-only flow (below).
+- Restarting the local demo renews acceptance only for the built-in `demo-client`.
+  Other demo clients count as not having accepted the current policy.
   Returning clients with current acceptance continue directly. Keep
   `privacyPolicyVersion` the same in the app
   (`lib/model/shared/privacy_policy.dart`) and the backend
@@ -444,8 +455,9 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   categories are `nutrition-records`, `meal-photos`, `progress-photos`, and
   `activity-data`. GET lists up to 50 records and accepts the returned
   `next_cursor` as `after`. POST accepts a nutrition JSON record
-  (`food_name`, `calories`), an activity JSON record (`steps`,
-  `active_minutes`), or raw JPEG, PNG, or WebP photo bytes up to 512 KiB.
+  (`food_name`, `calories`) or raw JPEG, PNG, or WebP photo bytes up to 512 KiB.
+  POST to `activity-data` is closed (410 `activity-upload-closed`); its old undated
+  records stay readable, but never by admins.
   GET `/:recordId` returns one projected record. GET `/:recordId/photo` serves
   photo bytes. All three reads share the current assignment/consent guard and
   commit their metadata audit before returning content.
@@ -456,6 +468,84 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   must both permit internal access. Clients keep owner access after withdrawal.
   The [Day 2 handoff](../docs/sprint2-day2.md) describes the shared reader,
   private-file and future resource contracts and remaining hosted proof.
+
+### Daily step history (US47 Units 2A and 2B)
+
+`src/activity_days.ts` stores one step total per client and Nepal day in
+`client_activity_days/{clientId}/days/{YYYY-MM-DD}`. The parent document holds the
+`generation` and `deleted_at` of the last deletion; days of another generation are
+treated as deleted. The full rules are in
+[`docs/rbac.md`](../docs/rbac.md) (Daily step history).
+
+The client app reads, saves and deletes (`lib/repo/client/step_history_repository.dart`). The
+app has no history screen for dietitians and staff yet, although `GET` supports them.
+
+The Android app sends `PUT` with the totals it read from Health Connect
+(`lib/viewmodel/client/step_upload.dart`). Not yet tried on a phone.
+
+- Steps only, for today and up to 29 days before it, as whole totals of Nepal days. Never
+  activity minutes, never mock data, and a day without data is left out, not sent as 0.
+- One random `installation_id` per account and phone. It stays the same after disconnecting
+  and connecting again. `observed_at` is the time just before the phone was read.
+- All readable days once per Nepal day, in between only changed totals.
+- Only while the client has Health Connect connected and the app is in use, with sharing on or
+  off. There is no background sync and no iPhone support.
+- The app does not repeat a failed `PUT` by itself; the next reading sends the days again.
+
+| Route | Use |
+| --- | --- |
+| `GET /clients/:id/activity-days?from=&to=` | Up to 90 days, missing days as `steps: null`. The client always; the assigned dietitian and staff while `share_activity_data` is on; never admins. |
+| `PUT /clients/:id/activity-days` | The client's own whole-day totals, up to 31 days, whatever they share. |
+| `DELETE /clients/:id/activity-days` | Permanently deletes the client's own history. |
+
+```json
+{ "installation_id": "install_7f3a",
+  "days": [{ "date": "2026-12-28", "steps": 8150, "observed_at": "2026-12-28T18:20:00Z" }] }
+```
+
+- Repeated, older and corrected readings are safe to send. Several installations give the
+  highest total, never the sum.
+- 503 `activity-busy` means that updates collided; send the same request again.
+- With hosted sessions (`src/server.ts`), every client request needs the current policy
+  acceptance except this `DELETE`. It still needs an open session: a normal one, or the
+  deletion-only one below. `/sessions/start` and `/sessions/activity` need the current
+  policy.
+
+#### Deletion without accepting the policy
+
+Used by "Delete my stored step history" on the app's privacy screen
+(`lib/repo/authentication/step_history_deletion_service.dart`). Builds that use the Firebase
+emulators skip that screen, so they cannot fully show this flow. Hosted sessions only; the local
+demo and emulator servers without them have no such route (404) and accept the `DELETE`
+with the sign-in token alone.
+
+1. The client confirms. The server decides whether their sign-in is recent enough (15
+   minutes); if not, the app asks them to sign in again.
+2. `POST /sessions/step-history-deletion` with `Authorization: Bearer <ID token>` and an
+   empty JSON body:
+
+   ```json
+   { "data": { "uid": "...", "session_id": "...", "scope": "delete_step_history",
+     "expires_at": "2026-12-29T10:05:00.000Z" } }
+   ```
+
+3. `DELETE /clients/<own uid>/activity-days` with the same token and
+   `X-FitNEP-Deletion-Session: <session_id>`. Success:
+   `{ "data": { "deleted": true, "deleted_days": 12 } }`; 0 days is also a success.
+
+| Answer | Meaning for the app |
+| --- | --- |
+| Start: 401 `recent-sign-in-required` | Ask the client to sign in again, then start again. |
+| Start or delete: other 401 | The sign-in or the session ended. Sign in again. |
+| Start: 403 | Not available: the policy is already accepted (use the normal session), the account is inactive, locked or unverified, or it is not a client. |
+| Delete: 503 `activity-busy`, or no answer | Unfinished or unknown. Trying again is safe: the app shows "Not confirmed" and repeats both requests, and the server returns the same session while it is open. |
+
+- The app sends these two requests outside `ApiClient` and `HostedSessionService`, with
+  its own HTTP client: those start a
+  normal session first, which is refused here, and a refusal clears the saved session.
+- Never put the `session_id` in the normal session header, save it on the device or log it.
+- Afterwards the client stays on the privacy screen. Deleting accepts nothing.
+- Tests: `test/activity_days.test.ts` and `test/activity_days_emulator.test.ts`.
 
 ### Support Chat consent version
 

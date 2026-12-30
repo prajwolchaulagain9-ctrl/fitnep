@@ -17,6 +17,9 @@ export const healthSharingChoices = {
   "water-intake": "shareNutritionRecords",
   "water-target": "shareNutritionRecords",
   engagement: "shareNutritionRecords",
+  // Always read with ownerOnly: activity sharing never opens it to the care team.
+  "step-goal": "shareActivityData",
+  "activity-days": "shareActivityData",
   "bmi-check-ins": "shareNutritionRecords",
   messages: "shareNutritionRecords",
   intakes: "shareNutritionRecords",
@@ -31,9 +34,9 @@ export const healthSharingChoices = {
 export const staffOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
   new Set(["meal-photos", "meal-photo-reviews", "support-chat"]);
 
-/** These progress categories are private even for admins assigned to the team. */
+/** These progress and activity categories are private even for admins assigned to the team. */
 export const careTeamOnlyHealthCategories: ReadonlySet<keyof typeof healthSharingChoices> =
-  new Set(["meal-adherence-summary", "weight-history"]);
+  new Set(["meal-adherence-summary", "weight-history", "activity-days", "activity-data"]);
 
 export interface HealthReadTarget {
   clientId: string;

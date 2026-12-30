@@ -136,6 +136,13 @@ service cloud.firestore {
     match /client_water_targets/{document=**} {
       allow read, write: if false;
     }
+    // A client's own daily step goal and its history, read and set via the API.
+    match /client_step_goals/{document=**} {
+      allow read, write: if false;
+    }
+    match /client_activity_days/{document=**} {
+      allow read, write: if false;
+    }
     match /client_engagement/{document=**} {
       allow read, write: if false;
     }
@@ -236,6 +243,9 @@ service cloud.firestore {
     }
 
     match /platform_sessions/{document=**} {
+      allow read, write: if false;
+    }
+    match /platform_deletion_sessions/{document=**} {
       allow read, write: if false;
     }
     match /platform_auth_contexts/{document=**} {

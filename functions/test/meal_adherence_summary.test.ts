@@ -161,7 +161,8 @@ it("lets the client, assigned dietitian and assigned staff read adherence while 
     return { result, wasLoaded: () => loaded };
   };
   assert.equal(healthSharingChoices["meal-adherence-summary"], "shareMealAdherence");
-  assert.deepEqual([...careTeamOnlyHealthCategories], ["meal-adherence-summary", "weight-history"]);
+  assert.deepEqual([...careTeamOnlyHealthCategories],
+    ["meal-adherence-summary", "weight-history", "activity-days", "activity-data"]);
   assert.equal(healthSharingChoices["weight-history"], "shareNutritionRecords");
   for (const actor of [client, dietitian, staff]) assert.equal(await (await read(actor)).result, "counts");
   assert.deepEqual(events.map(event => [event.action, event.targetId, event.recordIds]),

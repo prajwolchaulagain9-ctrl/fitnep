@@ -29,6 +29,8 @@ import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight
 import { readClientEngagement } from "./client_engagement_read";
 import { isWaterDate, logWaterIntake, readWaterIntake, undoWaterIntake } from "./water_intake";
 import { readWaterTargetSettings, setWaterTarget } from "./water_targets";
+import { readStepGoal, setStepGoal } from "./step_goals";
+import { deleteActivityHistory, parseActivityRange, readActivityDays, saveActivityDays } from "./activity_days";
 import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence_summary";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
@@ -661,6 +663,37 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     const data = await readHealth(response, { clientId, category: "engagement", ownerOnly: true }, async transaction =>
       ({ data: await readClientEngagement(store().firestore, transaction, actor(response), clientId,
         response.locals.correlationId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // The client's own goal, whatever they share: the care team never reads or sets it.
+  router.get("/clients/:id/step-goal", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "step-goal", ownerOnly: true }, async transaction =>
+      ({ data: await readStepGoal(store().firestore, transaction, clientId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/clients/:id/step-goal", wrap(async (request, response) => {
+    const data = await setStepGoal(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // Daily step history. The client always reads their own; the assigned dietitian and staff only while it is shared.
+  router.get("/clients/:id/activity-days", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const now = Date.now();
+    const range = parseActivityRange(request.query, now);
+    const data = await readHealth(response, { clientId, category: "activity-days" }, async transaction =>
+      ({ data: await readActivityDays(store().firestore, transaction, clientId, range, now) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/clients/:id/activity-days", wrap(async (request, response) => {
+    const data = await saveActivityDays(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.delete("/clients/:id/activity-days", wrap(async (request, response) => {
+    const data = await deleteActivityHistory(store().firestore, actor(response), identifier(request.params.id),
+      response.locals.correlationId);
     response.set("Cache-Control", "no-store").json({ data });
   }));
   // The assigned dietitian sets the target and sees only the target, never the water the client logged.
