@@ -167,9 +167,10 @@ the policy.
 5. **Health Connect depends on version 3.** It is the wording that covers storing daily step
    totals, so do not release the integration to clients under an older policy. A client who
    has not accepted it cannot save steps. The integration did not change the wording.
-6. **Local demo:** a restart renews acceptance only for the built-in demo client. Other
-   demo clients count as not having accepted the current policy. Emulator and demo builds
-   skip the privacy step, so they cannot fully demonstrate the deletion-only flow.
+6. **Local demo:** a restart renews acceptance for the four built-in demo clients
+   (`demo_consent.ts`, 2026-12-30). A client registered in the demo has not accepted the policy
+   and cannot save steps or a step goal. Emulator and demo builds skip the privacy step, so they
+   cannot fully demonstrate the deletion-only flow.
 
 Remaining limitations:
 

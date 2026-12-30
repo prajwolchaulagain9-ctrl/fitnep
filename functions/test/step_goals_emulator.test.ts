@@ -6,6 +6,7 @@ import { Firestore, getFirestore } from "firebase-admin/firestore";
 import request from "supertest";
 
 import { createFitnepDependencies } from "../src/api_factory";
+import { acceptCurrentPolicyForDemoClient } from "../src/demo_consent";
 import { UserRole } from "../src/domain";
 import { createNotificationApp } from "../src/http_app";
 import { nepalCalendarDate } from "../src/nepal_time";
@@ -185,5 +186,22 @@ suite("A client's own daily step goal with Firestore transactions", () => {
     await read().expect(403);
     await save(7000, 2).expect(403);
     assert.equal((await db.doc("client_step_goals/client").get()).get("goal_steps"), 9000);
+  });
+
+  it("refuses an older policy version until it is accepted again, as the demo restart does for its clients", async () => {
+    for (const uid of ["client", "other-client"]) {
+      await db.doc(`privacy_acceptances/${uid}`).update({ policy_version: "2" });
+    }
+    // Reading still works, so the app shows the goal card and only saving fails.
+    await read().expect(200);
+    await save(6000, 0).expect(403);
+
+    await acceptCurrentPolicyForDemoClient(db, "client");
+    assert.equal((await save(6000, 0).expect(200)).body.data.goal_steps, 6000);
+    // It renews that client only, and gives no access to anyone else's goal.
+    const others = "/clients/other-client/step-goal";
+    await save(6000, 0, "other-client", others).expect(403);
+    await read("client", others).expect(403);
+    await save(6000, 0, "client", others).expect(403);
   });
 });

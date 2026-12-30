@@ -4,11 +4,12 @@ import { getAuth } from "firebase-admin/auth";
 import { DocumentData, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { createFitnepDependencies } from "./api_factory";
 import { ClientAssignmentAlreadyExistsError } from "./client_assignment_service";
+import { acceptCurrentPolicyForDemoClient } from "./demo_consent";
 import type { AuthenticatedUser, UserRole } from "./domain";
 import { enrollmentPrograms } from "./enrollment_programs";
 import { createNotificationApp } from "./http_app";
 import { saveOnboarding } from "./client_measurement_setup";
-import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "./privacy_policy_acceptance";
+import { privacyPolicyVersion } from "./privacy_policy_acceptance";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { parseRecord } from "./private_records";
 import { startWorkflowRecovery } from "./workflow_delivery";
@@ -99,12 +100,7 @@ async function seedNutrition(clientId: string, dietitian: AuthenticatedUser, sha
  * dietitian and the app cannot save an intake at all.
  */
 async function seedClientConsent(uid: string): Promise<void> {
-  await new FirestorePrivacyAcceptanceStore(db).recordForClient(uid, {
-    age: 21,
-    privacy_policy_accepted: true,
-    privacy_policy_version: privacyPolicyVersion,
-    guardian_consent_confirmed: false,
-  });
+  await acceptCurrentPolicyForDemoClient(db, uid);
   await new FirestorePrivacyPreferencesRepository(db).updateSharing(uid, {
     shareNutritionRecords: true,
     shareMealAdherence: true,
@@ -133,6 +129,7 @@ async function main() {
     // Use the demo client's verified checkout to exercise goal completion.
     if (durationMonths === null) continue;
     const client = await seedAccount(`demo-${id}-client`, "client", `Demo ${name} Client`);
+    await acceptCurrentPolicyForDemoClient(db, client.uid);
     const dietitian = await seedAccount(`demo-${id}-dietitian`, "dietitian", `Demo ${name} Dietitian`);
     await saveOnboarding(db, client, { status: "skipped" });
     const membership = await dependencies.packageService.select(

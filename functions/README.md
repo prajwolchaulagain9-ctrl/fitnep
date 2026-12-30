@@ -438,8 +438,9 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   the button. Deploy the backend and the Firestore rules together with that app: older apps
   cannot accept version 3 and may be blocked at the privacy step. Clients who decline must
   be able to reach the deletion-only flow (below).
-- Restarting the local demo renews acceptance only for the built-in `demo-client`.
-  Other demo clients count as not having accepted the current policy.
+- Restarting the local demo renews acceptance for its four built-in clients
+  (`src/demo_consent.ts`). Clients registered in the demo count as not having accepted the
+  current policy, because emulator builds skip the privacy step.
   Returning clients with current acceptance continue directly. Keep
   `privacyPolicyVersion` the same in the app
   (`lib/model/shared/privacy_policy.dart`) and the backend

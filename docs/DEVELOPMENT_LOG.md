@@ -2,6 +2,26 @@
 
 Newest entries first.
 
+## 2026-12-30 — US47: demo clients could not save step data
+
+Found by the owner while testing on a physical phone: saving a step goal and saving steps both
+showed "You do not have permission to access this feature."
+
+- **Cause:** both saves need the current privacy policy (version 3). The phone used
+  `demo-basic-client`, which had accepted version 2. A demo restart renewed only `demo-client`,
+  and emulator builds skip the privacy step, so the client was never asked. Roles, permissions
+  and Firestore rules were correct and are unchanged.
+- **Fix:** the demo server now renews the acceptance of all four built-in clients at startup
+  (`functions/src/demo_consent.ts`). It leaves their sharing choices alone. The server's checks
+  and the app are unchanged. Restart the demo to apply it.
+- **Tests:** two new regression tests, for the step goal and the step history. Step goal 6 of 6,
+  step history 25 of 25, security 26 of 26, roles 150 of 150 and backend unit tests 411 of 411
+  passed. A demo server on separate ports refused both saves before the restart and accepted them
+  after it, for all three affected clients.
+
+**Still open:** repeating the test on the phone after a demo restart. A client registered in an
+emulator build still cannot save step data.
+
 ## 2026-12-30 — US47: full validation before commit
 
 Requested by the owner. Checks all of US47 (step goal, step history, Health Connect and partial

@@ -8,6 +8,7 @@ import request from "supertest";
 import { nepalDayStart } from "../src/activity_days";
 import { createFitnepDependencies } from "../src/api_factory";
 import { FirestoreAuditWriter } from "../src/audit";
+import { acceptCurrentPolicyForDemoClient } from "../src/demo_consent";
 import { UserRole } from "../src/domain";
 import { createNotificationApp } from "../src/http_app";
 import { nepalCalendarDate } from "../src/nepal_time";
@@ -360,6 +361,27 @@ suite("A client's daily step history with Firestore transactions", () => {
     const generation = (await db.doc("client_activity_days/client").get()).get("generation");
     assert((await documents()).every(doc => doc.get("generation") === generation && doc.get("steps") === 7));
     assert.equal((await steps())[1], null);
+  });
+
+  it("saves again once an older policy version is renewed, without changing what is shared", async () => {
+    await share(false);
+    for (const uid of ["client", "other-client"]) {
+      await db.doc(`privacy_acceptances/${uid}`).update({ policy_version: "2" });
+    }
+    const sharing = (await db.doc("privacy_preferences/client").get()).data();
+    await read().expect(200);
+    await save([reading(ago(0), 3000)]).expect(403);
+
+    await acceptCurrentPolicyForDemoClient(db, "client");
+    await save([reading(ago(0), 3000)]).expect(200);
+    assert.deepEqual(await steps(ago(0)), [3000]);
+    assert.deepEqual((await db.doc("privacy_preferences/client").get()).data(), sharing);
+    for (const uid of careTeam) await read(uid).expect(403);
+    // Another client is neither renewed nor readable or writable.
+    const others = "/clients/other-client/activity-days";
+    await save([reading(ago(0), 3000)], "other-client", phone, others).expect(403);
+    await read("client", ago(0), ago(0), others).expect(403);
+    await save([reading(ago(0), 3000)], "client", phone, others).expect(403);
   });
 
   it("allows deletion without accepting a new policy", async () => {
