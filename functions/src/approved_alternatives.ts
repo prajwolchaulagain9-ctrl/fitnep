@@ -1,12 +1,9 @@
 import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { getCurrentAssignment } from "./account_service";
 import { customFoodCollection } from "./custom_foods";
-import { dietPlanChecks } from "./diet_plan_conflicts";
-import { catalogueFoodConflicts } from "./diet_plan_workflow";
 import { exchangeListCollection } from "./exchange_lists";
-import { parseIntake } from "./firestore_client_intake_repository";
 import { approvalScope, resolveFoodAlternativeApprovals } from "./food_alternative_approvals";
-import { alternativeFilter, alternativeSource } from "./food_alternatives";
+import { AlternativeRejection, alternativeSource, savedAlternativeFilter } from "./food_alternatives";
 import { aliases, catalogueFoodById, isCatalogueFoodId, isCustomFoodId, planFoodDetails } from "./food_catalogue";
 import type { FoodCatalogueEntry } from "./food_catalogue_seed";
 import { caloriesPerUnit, matchServing } from "./food_swap_serving";
@@ -22,11 +19,7 @@ export async function approvedAlternatives(db: Firestore, tx: Transaction, clien
     tx.get(approvalScope(db, owner).records.where("original_food_id", "==", source)),
     tx.get(exchangeListCollection(db, owner).where("status", "==", "active").select("owner_id", "items")),
   ]);
-  const raw = intake.data();
-  if (!raw || raw.status === "draft") return [];
-  const profile = parseIntake(client, raw);
-  const allowed = alternativeFilter(profile, raw.answers?.dietary_preference);
-  const checks = dietPlanChecks(profile);
+  const screen = savedAlternativeFilter(client, intake.data());
   const ids = new Set<string>();
   for (const pair of pairs.docs) {
     const id = pair.get("alternative_food_id");
@@ -49,12 +42,18 @@ export async function approvedAlternatives(db: Firestore, tx: Transaction, clien
   for (const [id, approval] of decisions) {
     if (!approval.approved) continue;
     const food = catalogueFoodById(id) ?? custom.get(id);
-    if (!food || !allowed(food)) continue;
+    if (!food) continue;
     const item = { food_id: id, amount: 1, ...planFoodDetails(food) };
-    if (catalogueFoodConflicts(item, checks, raw.allergies ?? raw.food_allergies).size) continue;
-    results.push({ assignment, approval, food, item });
+    results.push({ assignment, approval, food, item, rejection: screen(food) });
   }
   return results;
+}
+
+export function emptyAlternativeReason(count: number, rejections: readonly AlternativeRejection[]):
+  { empty_reason?: AlternativeRejection } {
+  if (count || !rejections.length) return {};
+  return { empty_reason: rejections.includes("restriction-information-required")
+    ? "restriction-information-required" : "restrictions-conflict" };
 }
 
 export async function discoverAlternatives(db: Firestore, tx: Transaction, client: string,
@@ -81,16 +80,21 @@ export async function discoverAlternatives(db: Firestore, tx: Transaction, clien
   // Discovery's legacy payload represents whole grams. A scheduled swap can
   // use other units and always matches the published nutrition snapshot.
   const original = amount === undefined ? null : { food_id: source, amount, ...planFoodDetails(planned) };
-  const foods = results.flatMap(({ food, item }) => {
+  const rejections: AlternativeRejection[] = [];
+  const foods = results.flatMap(({ food, item, rejection }) => {
     const rate = caloriesPerUnit(item);
     if (item.unit !== "g" || !Number.isFinite(rate) || rate <= 0) return [];
     const size = original ? matchServing(original, item, undefined, 0)?.replacement.amount
       : Math.round(food.standard_portion_size);
     if (size === undefined || size < 1 || size > 500) return [];
+    if (rejection) {
+      rejections.push(rejection);
+      return [];
+    }
     const { id, name, standard_portion_unit, standard_portion_size, calories_kcal, protein_g,
       carbohydrates_g, fat_g, allergen_tags, is_custom } = food;
     return [{ id, name, standard_portion_unit, standard_portion_size, calories_kcal, protein_g,
       carbohydrates_g, fat_g, allergen_tags, is_custom, aliases: aliases[id] ?? [], suggested_grams: size }];
   });
-  return { ...empty, foods };
+  return { ...empty, foods, ...emptyAlternativeReason(foods.length, rejections) };
 }

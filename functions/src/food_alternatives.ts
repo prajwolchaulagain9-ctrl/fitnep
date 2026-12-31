@@ -1,8 +1,11 @@
 import type { ClientIntakeRecord } from "./client_intake_service";
-import { dietPlanChecks } from "./diet_plan_conflicts";
+import { isObject } from "./client_intake_answers";
+import { intakeIsComplete } from "./client_intake_service";
+import { dietPlanAllergenKey } from "./diet_plan_conflicts";
+import { readableIntakeStatus } from "./firestore_client_intake_repository";
 import { aliases, normalizeFoodName, planFoodDietaryTag } from "./food_catalogue";
 import { foodCatalogueSeed, FoodCatalogueEntry } from "./food_catalogue_seed";
-import { foodsMatchingReportedAllergies } from "./plan_food_allergies";
+import { foodsMatchingReportedAllergies, reportedAllergenKey, typedAllergenMentions } from "./plan_food_allergies";
 
 // Separate dry weights from ready-to-eat portions. Mixed dishes with
 // incomplete ingredient lists cannot be screened as alternatives.
@@ -48,16 +51,14 @@ function names(food: FoodCatalogueEntry) {
 // Only accept restrictions that can be screened from catalogue metadata.
 // Nutrient limits and ambiguous prose need a dietitian's judgement.
 const exclusions: Record<string, RegExp> = {
-  gluten: /\b(wheat|barley|oatmeal|oats|bulgur)\b/,
-  lactose: /\bmilk\b/,
+  gluten: /\b(wheat|barley|oatmeal|oats?|bulgur)\b/,
   seafood: /\b(fish|prawn|rohu|salmon|trout|tuna)\b/,
   meat: /\b(chicken|turkey|goat|fish|prawn|rohu|salmon|trout|tuna)\b/,
   poultry: /\b(chicken|turkey)\b/,
   legumes: /\b(legumes|pulses|beans|peanuts|soy)\b/,
   beans: /\b(beans?|legumes|pulses|soy)\b/,
-  peas: /\b(peas|chickpeas)\b/,
+  peas: /\bpeas?\b/,
   rice: /\b(rice|chiura|bhat)\b/,
-  wheat: /\b(wheat|bulgur)\b/,
   corn: /\bmaize\b/,
   nuts: /\b(nut|nuts|peanuts|walnut|almonds|cashews|pistachios)\b/,
   pulses: /\b(legumes|pulses|beans|peanuts|soy)\b/,
@@ -65,17 +66,37 @@ const exclusions: Record<string, RegExp> = {
   rajma: /\b(kidney|rajma)\b/,
   chana: /\b(chana|chickpea|chickpeas)\b/,
   maize: /\b(maize|corn)\b/,
-  chilli: /\b(chilli|pepper)\b/,
+  chilli: /\b(chilli|khursani)\b/,
   seeds: /\b(seeds?|flaxseeds|sunflower)\b/,
 };
 
-function ingredients(food: FoodCatalogueEntry) {
-  return normalizeFoodName([food.id, ...names(food), ...food.allergen_tags].join(" "));
-}
-
 const knownTerms = new Set(foodCatalogueSeed.flatMap(food =>
   [...names(food), ...food.allergen_tags]));
-const dietTerms = new Set(["vegetarian", "vegan", "non vegetarian", "nonvegetarian"]);
+// These catalogue aliases name a specific allergen ingredient. Aliases for
+// dishes such as momos stay food-specific even when the dish carries that tag.
+const catalogueAllergenAliases = new Map(Object.entries({
+  "dudh-cow": "milk", "milk-buffalo": "milk", "dahi-plain": "milk",
+  "gahu-whole-flour": "wheat", "phapar-flour": "buckwheat",
+  "uwa-white-dry": "barley", "pearl-barley-cooked": "barley",
+  "oatmeal-dry": "oat", "oatmeal-cooked-water": "oat",
+  "chana-dal-dry": "chickpea", "chickpeas-boiled": "chickpea", "mung-dal-dry": "mung bean",
+  "lentils-dry": "lentil", "lentils-boiled": "lentil", "bhatmas-black-dry": "soy", "tofu-plain": "soy",
+  "egg-hard-boiled": "egg", "white-sesame-seeds": "sesame",
+}).flatMap(([id, key]) => (aliases[id] ?? []).map(alias => [normalizeFoodName(alias), key] as const)));
+
+// A declared catalogue ingredient can identify an allergen. Mixed recipes and
+// entries without allergen tags cannot establish what a custom food contains.
+const broadAllergens = new Set(["tree nut", "fish", "crustacean"]);
+const catalogueIngredientAllergens = new Map(foodCatalogueSeed.flatMap(food => {
+  if (food.id.startsWith("momo-")) return [];
+  const keys = food.allergen_tags.map(reportedAllergenKey).filter(key => key && !broadAllergens.has(key));
+  if (keys.length !== 1) return [];
+  const ingredientNames = [...names(food), normalizeFoodName(food.name.split(" (")[0]!),
+    normalizeFoodName(food.id), ...Object.keys(commonNames).filter(name => commonNames[name] === food.id)];
+  return ingredientNames.map(name => [name, keys[0]!] as const);
+}));
+const diets = new Set(["vegetarian", "vegan"]);
+const nonRestrictivePreferences = new Set(["non vegetarian", "nonvegetarian"]);
 const ingredientTerms = new Set(["chicken", "turkey", "goat", "apple", "banana", "mango",
   "orange", "guava", "papaya", "tomato", "potato", "carrot", "mushroom", "spinach",
   "broccoli", "cauliflower", "cabbage", "pumpkin", "cucumber", "quinoa", "tofu", "oats",
@@ -83,17 +104,73 @@ const ingredientTerms = new Set(["chicken", "turkey", "goat", "apple", "banana",
   "dairy", "lactose", "tree nuts", "tree nut", "shellfish", "soya", "soybeans", "eggs",
   "peanut", "groundnuts", "whey", "casein", "seafood", "pork", "beef"]);
 
-function restrictionTerms(intake: ClientIntakeRecord, preference: unknown) {
-  const values = intake.sections.flatMap(section => section.fields.filter(field =>
-    section.title === "Restrictions" || /^(dietary )?restrictions?$/i.test(field.label) ||
-    (/^(food|dietary) preferences?$/i.test(field.label) && /vegetarian|vegan/i.test(field.value)))
-    .map(field => field.value));
-  if (typeof preference === "string") values.push(preference);
-  return [...intake.allergies, ...values].flatMap(value => value.split(/[,;/\n]|\band\b/i))
-    .map(normalizeFoodName)
-    .map(term => term.replace(/^(no |avoid |allergic to |strict )/, "")
-      .replace(/ (free|allergy|intolerant|intolerance|diet)$/, ""))
-    .filter(term => term && !["none", "no restrictions", "no allergies", "nil", "restrictions", "allergies"].includes(term));
+export type AlternativeRejection = "restrictions-conflict" | "restriction-information-required";
+
+const splitTerms = (value: string) => value.split(/[,;/\n]|\band\b/i).map(normalizeFoodName).filter(Boolean);
+const noAllergies = new Set(["none", "nil", "no allergies", "no known allergies", "no food allergies"]);
+const noRestrictions = new Set(["none", "nil", "no restrictions", "no dietary restrictions"]);
+const informationRequired = "restriction-information-required";
+const cannotScreen = (): typeof informationRequired => informationRequired;
+
+function recordedTerms(value: unknown, emptyDeclarations: ReadonlySet<string>) {
+  const entries = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(entries) || entries.some(entry => typeof entry !== "string" || !splitTerms(entry).length)) {
+    return null;
+  }
+  return entries.flatMap(splitTerms).filter(term => !emptyDeclarations.has(term));
+}
+
+function preferenceDiet(term: string) {
+  const diet = term.replace(/ diet$/, "");
+  return diets.has(diet) ? [diet] : [];
+}
+
+function alternativeTerm(term: string) {
+  return term.replace(/^(no |avoid |allergic to |strict )/, "")
+    .replace(/ (free|allergy|intolerant|intolerance|diet)$/, "");
+}
+
+function allergenKey(term: string) {
+  return reportedAllergenKey(term) ?? catalogueAllergenAliases.get(normalizeFoodName(term)) ??
+    (dietPlanAllergenKey(term) === "milk" ? "milk" : undefined);
+}
+
+function knownTerm(term: string) {
+  return knownTerms.has(term) || ingredientTerms.has(term) || !!allergenKey(term) ||
+    Object.hasOwn(exclusions, term);
+}
+
+/** Only the current submitted intake can establish restrictions for a self-service swap. */
+export function savedAlternativeFilter(clientId: string, intake: Record<string, unknown> | undefined) {
+  if (!intake) return cannotScreen;
+  // The plan workflow also recognizes undated clinical records created before
+  // status was stored. They still need explicit allergy and restriction fields.
+  const legacy = intake.status == null && intake.answers === undefined && intake.submitted_at == null;
+  if (!intakeIsComplete(readableIntakeStatus(clientId, legacy ? { ...intake, status: "submitted" } : intake))) {
+    return cannotScreen;
+  }
+
+  const saved = intake.restrictions;
+  const fields = isObject(saved) ? saved : undefined;
+  if (fields && Object.keys(fields).some(key =>
+    !["dietary_restrictions", "restrictions", "food_preferences", "dietary_preferences"].includes(key))) {
+    return cannotScreen;
+  }
+  let restrictions = intake.dietary_restrictions;
+  if (fields) {
+    if (Object.hasOwn(fields, "dietary_restrictions")) restrictions = fields.dietary_restrictions;
+    else if (Object.hasOwn(fields, "restrictions")) restrictions = fields.restrictions;
+  } else if (saved !== undefined) {
+    restrictions = saved;
+  }
+  const allergies = intake.allergies === undefined ? intake.food_allergies : intake.allergies;
+  const answers = intake.answers;
+  if (answers !== undefined && !isObject(answers)) return cannotScreen;
+  const preference = answers ? answers.dietary_preference : intake.dietary_preference;
+  const responses = isObject(intake.responses) ? intake.responses : {};
+  const preferences = [responses.food_preferences ?? intake.food_preferences, fields?.food_preferences,
+    fields?.dietary_preferences, intake.dietary_preferences];
+  return alternativeFilter(allergies, restrictions, preference, preferences);
 }
 
 export function alternativeSource(name: string) {
@@ -102,23 +179,68 @@ export function alternativeSource(name: string) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-export function alternativeFilter(intake: ClientIntakeRecord, preference: unknown) {
-  const terms = restrictionTerms(intake, preference);
-  if (terms.some(term => !knownTerms.has(term) && !dietTerms.has(term) &&
-      !ingredientTerms.has(term) && !Object.hasOwn(exclusions, term))) return () => false;
+function alternativeFilter(rawAllergies: unknown, rawRestrictions: unknown,
+  preference: unknown, preferences: readonly unknown[] = []): (food: FoodCatalogueEntry) => AlternativeRejection | undefined {
+  const reportedAllergies = recordedTerms(rawAllergies, noAllergies);
+  const reportedRestrictions = recordedTerms(rawRestrictions, noRestrictions);
+  if (!reportedAllergies || !reportedRestrictions) return cannotScreen;
 
-  const check = dietPlanChecks(intake);
-  return (food: FoodCatalogueEntry) => {
-    const item = { food_id: food.id, name: food.name, unit: "g", amount: 100 };
-    const diet = planFoodDietaryTag(item);
-    if (diet && terms.includes("vegan")) return false;
-    if ((diet === "non_vegetarian" || food.id === "egg-hard-boiled") && terms.includes("vegetarian")) return false;
-    if (check({ name: food.name, portion: "100 g", dietary_tag: diet, allergen_tags: [...food.allergen_tags] }).size ||
-        foodsMatchingReportedAllergies([item], terms).length) return false;
-    const text = ingredients(food) + (groups["Prepared legumes"].includes(food.id) || groups["Dry pulses"].includes(food.id) ? " legumes" : "");
-    if (food.id === "dal-cooked" && terms.some(term => !dietTerms.has(term))) return false;
-    return !terms.some(term => exclusions[term]?.test(text) ||
-      (" " + text + " ").includes(" " + term + " "));
+  const allergies = reportedAllergies.map(alternativeTerm);
+  const restrictions = reportedRestrictions.map(alternativeTerm)
+    .filter(term => !nonRestrictivePreferences.has(term));
+  const selectedDiet = typeof preference === "string" ? normalizeFoodName(preference).replace(/ diet$/, "") : "";
+  if ((preference !== undefined && !diets.has(selectedDiet) && !nonRestrictivePreferences.has(selectedDiet)) ||
+      allergies.some(term => !knownTerm(term)) ||
+      restrictions.some(term => !knownTerm(term) && !diets.has(term))) return cannotScreen;
+
+  const dietTerms = new Set([
+    ...restrictions.filter(term => diets.has(term)),
+    ...preferenceDiet(selectedDiet),
+    ...preferences.flatMap(value => (recordedTerms(value, noRestrictions) ?? []).flatMap(preferenceDiet)),
+  ]);
+  const avoid = [...new Set([...allergies, ...restrictions.filter(term => !diets.has(term))])];
+  const allergenTerms: string[] = [];
+  const foodTerms: string[] = [];
+  for (const term of avoid) {
+    const key = allergenKey(term);
+    if (key) allergenTerms.push(key);
+    else foodTerms.push(term);
+  }
+
+  return (food) => {
+    if (!Array.isArray(food.allergen_tags) ||
+        food.allergen_tags.some(tag => typeof tag !== "string" || !normalizeFoodName(tag))) return informationRequired;
+
+    const declared = food.allergen_tags.map(normalizeFoodName);
+    const tags = declared.map(tag => allergenKey(tag) ?? catalogueIngredientAllergens.get(tag) ?? tag);
+    const item = { food_id: food.id, name: food.name, unit: food.standard_portion_unit,
+      amount: 1, allergen_tags: tags };
+    const diet = dietTerms.size ? planFoodDietaryTag(food.is_custom ? { ...item, name: "" } : item) : undefined;
+    if ((diet && dietTerms.has("vegan")) ||
+        (dietTerms.has("vegetarian") && (diet === "non_vegetarian" || tags.includes("egg"))) ||
+        foodsMatchingReportedAllergies([item], allergenTerms).length) return "restrictions-conflict";
+
+    const ingredients = [...declared, ...tags];
+    if (!food.is_custom) ingredients.push(normalizeFoodName(food.id), ...names(food));
+    if (groups["Prepared legumes"].includes(food.id) || groups["Dry pulses"].includes(food.id)) ingredients.push("legumes");
+    if (foodTerms.some(term => ingredients.some(entry => (Object.hasOwn(exclusions, term) && exclusions[term]!.test(entry)) ||
+        (` ${entry} `).includes(` ${term} `)))) return "restrictions-conflict";
+
+    // These recipes and custom entries do not have full ingredient or diet metadata.
+    // Custom allergen tags are a dietitian declaration, including an explicit empty list.
+    if (food.is_custom && (avoid.length || dietTerms.size)) {
+      const named = typedAllergenMentions({ ...item, source: "manual" });
+      // A generic tag (e.g. tree nut) or an allergen in the name without a
+      // matching tag leaves a specific allergy unresolved.
+      if (dietTerms.size || foodTerms.length || tags.some(tag => !allergenKey(tag)) ||
+          foodsMatchingReportedAllergies([{ ...item, allergen_tags: named }], allergenTerms).length ||
+          foodsMatchingReportedAllergies(allergenTerms.map(term => ({ ...item, allergen_tags: [term] })), tags).length) {
+        return informationRequired;
+      }
+    }
+    if (((avoid.length || dietTerms.size) && (food.id === "dal-cooked" || food.id.startsWith("momo-"))) ||
+        (foodTerms.includes("lactose") && tags.includes("milk"))) return informationRequired;
+    return undefined;
   };
 }
 
@@ -128,11 +250,13 @@ export function foodAlternatives(name: string, portion: unknown, intake?: Client
   const planned = alternativeSource(name);
   const group = Object.entries(groups).find(([, ids]) => planned && ids.includes(planned.id));
   if (!planned || !group) return empty;
-  const allowed = alternativeFilter(intake, preference);
+  const restrictions = intake.sections.flatMap(section => section.fields.filter(field =>
+    section.title === "Restrictions" || /^(dietary )?restrictions?$/i.test(field.label)).map(field => field.value));
+  const screen = alternativeFilter(intake.allergies, restrictions, preference);
   const grams = typeof portion === "string" ? Number(/^(\d+(?:\.\d+)?)\s*(?:g|grams?)$/i.exec(portion.trim())?.[1]) : NaN;
   const foods = foodCatalogueSeed.filter(food => {
     if (!group[1].includes(food.id) || food.id === planned.id) return false;
-    return allowed(food);
+    return screen(food) === undefined;
   }).flatMap(food => {
     const size = grams > 0 && grams <= 1000
       ? Math.max(1, Math.round(grams * planned.calories_kcal / food.calories_kcal))

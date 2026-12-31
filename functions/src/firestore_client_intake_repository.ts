@@ -583,7 +583,7 @@ export function parseIntake(
   };
 }
 
-function readableIntakeStatus(clientId: string, data: DocumentData | undefined) {
+export function readableIntakeStatus(clientId: string, data: DocumentData | undefined) {
   if (!data || (data.client_id !== undefined && data.client_id !== clientId)) return null;
   const recorded = recordedIntakeStatus(clientId, data);
   if (recorded !== null) return recorded;
