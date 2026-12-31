@@ -1,5 +1,5 @@
-import 'package:fitnep/model/authentication/privacy_preferences.dart';
-import 'package:fitnep/repo/authentication/privacy_preferences_repository.dart';
+import 'package:fitnep/authentication/models/privacy_preferences.dart';
+import 'package:fitnep/authentication/data/privacy_preferences_repository.dart';
 
 /// The activity-sharing choice without a server, for tests only.
 class ActivitySharingChoice implements PrivacyPreferencesRepository {

@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
+import 'package:fitnep/support_chat/data/support_chat_repository.dart';
 
 /// A text message as the API returns it. Fictional people only.
 Map<String, dynamic> chatText(

@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:fitnep/model/shared/nepal_time.dart';
-import 'package:fitnep/model/staff/staff_shift.dart';
-import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/shared/nepal_time.dart';
+import 'package:fitnep/staff/models/staff_shift.dart';
+import 'package:fitnep/shared/data/authorization_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `GET /staff/attendance` for the requested dates.

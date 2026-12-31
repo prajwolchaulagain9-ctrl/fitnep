@@ -357,29 +357,30 @@ Every test file runs in at least one of these commands (exact lists:
 
 | Command | What it runs | Emulators |
 |---|---|---|
-| `npm test` | Type check, test build, then every test that needs no emulator, including the notification, sign-in, hosted API, health privacy, client intake and package API tests | None |
-| `npm run test:emulator` | 21 emulator test files: security, roles and permissions, sessions, client care, diet plans, meal library, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
-| `npm run test:packages:emulator` | `package_emulator.test.ts` only: packages and payments | Auth, Firestore |
+| `npm test` | Type check, test build, then the 25 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks and the Support Chat limits | None |
+| `npm run test:emulator` | 19 emulator test files with 87 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
+| `npm run test:packages:emulator` | `package_emulator.test.ts` only: 3 tests for packages and payments | Auth, Firestore |
 
-`npm test` also loads most of the emulator test files, but their emulator suites
-are skipped there. `test:emulator` does not repeat the tests that need no
-emulator (except a few kept in the same files), so run `npm test` as well. CI
-runs all three.
+No test runs in two of these commands, so run all three. CI does. The suite was
+reduced on 2026-12-31 to the tests that protect security, payments, health data
+and the main workflows. Before adding one, check that no test covers the rule.
 
 Run the emulator tests from the repository root. They use only `demo-fitnep`,
-never the live project:
+never the live project. Java 21 is required. Stop the demo first: both use
+ports 9099 and 18080.
 
 ```powershell
-$env:JAVA_HOME = 'D:\studio\jbr'
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-$env:FITNEP_RUN_TRIGGER_TESTS = 'true'
-npm --prefix functions run build
-firebase emulators:exec --only auth,functions,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:emulator"
+npm --prefix functions run test:emulator:all
 ```
 
+This builds the backend, starts the Auth, Firestore and Functions emulators,
+turns on the trigger tests and runs `test:emulator`. If you call
+`emulators:exec` yourself, do the same: with only `auth,firestore` the
+password-reset test fails, because it calls `checkSession` on the Functions
+emulator (port 5001), and that emulator loads the last build in `functions/lib`.
+
 Without `FITNEP_RUN_TRIGGER_TESTS`, the workflow trigger tests are skipped. With
-it, two diet plan review tests in `rbac_emulator.test.ts` are skipped
-instead; run `test:rbac:emulator` without the variable for those.
+it, no test is skipped. The script also gives the backend 60 seconds to load.
 
 Run the package and payment tests:
 
@@ -469,7 +470,7 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   current policy, because emulator builds skip the privacy step.
   Returning clients with current acceptance continue directly. Keep
   `privacyPolicyVersion` the same in the app
-  (`lib/model/shared/privacy_policy.dart`) and the backend
+  (`lib/authentication/models/privacy_policy.dart`) and the backend
   (`src/privacy_policy_acceptance.ts`); Firestore rules hold no policy version.
   It is separate from `support_chat_consent_version` below.
 - `GET /privacy/preferences` returns the client's current choices.
@@ -504,11 +505,11 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
 treated as deleted. The full rules are in
 [`docs/rbac.md`](../docs/rbac.md) (Daily step history).
 
-The client app reads, saves and deletes (`lib/repo/client/step_history_repository.dart`). The
+The client app reads, saves and deletes (`lib/client/data/step_history_repository.dart`). The
 app has no history screen for dietitians and staff yet, although `GET` supports them.
 
 The Android app sends `PUT` with the totals it read from Health Connect
-(`lib/viewmodel/client/step_upload.dart`). Not yet tried on a phone.
+(`lib/client/providers/step_upload.dart`). Not yet tried on a phone.
 
 - Steps only, for today and up to 29 days before it, as whole totals of Nepal days. Never
   activity minutes, never mock data, and a day without data is left out, not sent as 0.
@@ -541,7 +542,7 @@ The Android app sends `PUT` with the totals it read from Health Connect
 #### Deletion without accepting the policy
 
 Used by "Delete my stored step history" on the app's privacy screen
-(`lib/repo/authentication/step_history_deletion_service.dart`). Builds that use the Firebase
+(`lib/authentication/data/step_history_deletion_service.dart`). Builds that use the Firebase
 emulators skip that screen, so they cannot fully show this flow. Hosted sessions only; the local
 demo and emulator servers without them have no such route (404) and accept the `DELETE`
 with the sign-in token alone.
@@ -572,14 +573,14 @@ with the sign-in token alone.
   normal session first, which is refused here, and a refusal clears the saved session.
 - Never put the `session_id` in the normal session header, save it on the device or log it.
 - Afterwards the client stays on the privacy screen. Deleting accepts nothing.
-- Tests: `test/activity_days.test.ts` and `test/activity_days_emulator.test.ts`.
+- Tests: `test/activity_days_emulator.test.ts`.
 
 ### Support Chat consent version
 
 `support_chat_consent_version` records which consent wording the client agreed to
 when they turned on `share_support_chat`. The wording in force is version **2**
 (`supportChatConsentVersion` in `src/privacy_preferences_repository.ts`; the app
-keeps the same number in `lib/model/shared/support_chat_text.dart`). It tells
+keeps the same number in `lib/support_chat/models/support_chat_text.dart`). It tells
 clients what their assigned dietitian sees when staff escalate a concern; the
 earlier wording said that dietitians do not read the chat.
 

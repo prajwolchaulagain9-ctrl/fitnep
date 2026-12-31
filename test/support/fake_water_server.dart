@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
-import 'package:fitnep/model/shared/nepal_time.dart';
-import 'package:fitnep/repo/authorization/authorization_repository.dart';
+import 'package:fitnep/shared/nepal_time.dart';
+import 'package:fitnep/shared/data/authorization_repository.dart';
 import 'package:flutter_test/flutter_test.dart' show Fake;
 
 /// Water and engagement answers in the shape of the real API, for tests only.

@@ -1,9 +1,9 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
-import 'package:fitnep/repo/notifications/reminder_preferences_repository.dart';
-import 'package:fitnep/repo/shared/firebase_providers.dart';
-import 'package:fitnep/view/notifications/widgets/notification_settings.dart';
-import 'package:fitnep/viewmodel/notifications/meal_reminder_sync.dart';
+import 'package:fitnep/notifications/data/reminder_preferences_repository.dart';
+import 'package:fitnep/shared/data/firebase_providers.dart';
+import 'package:fitnep/notifications/widgets/notification_settings.dart';
+import 'package:fitnep/notifications/providers/meal_reminder_sync.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +61,8 @@ Future<void> _tap(WidgetTester tester, String label) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // Both reminders are stored in one record, so saving one must not overwrite
+  // the other.
   testWidgets('Changing meal reminder time preserves the weight reminder', (
     tester,
   ) async {
@@ -79,6 +81,7 @@ void main() {
     expect(saved.weightEnabled, isTrue);
   });
 
+  // The same rule in the other direction.
   testWidgets('Toggling weight reminders leaves meal settings unchanged', (
     tester,
   ) async {

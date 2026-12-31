@@ -76,18 +76,18 @@ flutter:
   uses-material-design: true
 
   assets:
-    - lib/view/assets/icons/google_g.png
-    - lib/view/assets/images/fitnep_logo.png
-    - lib/view/assets/images/fitnep_logo_transparent.png
-    - lib/view/assets/images/himalaya_light.webp
-    - lib/view/assets/images/himalaya_dark.webp
-    - lib/view/assets/images/training.webp
-    - lib/view/assets/images/nutrition.webp
-    - lib/view/assets/fonts/Inter-LICENSE.txt
+    - assets/icons/google_g.png
+    - assets/images/fitnep_logo.png
+    - assets/images/fitnep_logo_transparent.png
+    - assets/images/himalaya_light.webp
+    - assets/images/himalaya_dark.webp
+    - assets/images/training.webp
+    - assets/images/nutrition.webp
+    - assets/fonts/Inter-LICENSE.txt
     - assets/images/dietitians/pratik_ojha.jpg
     - assets/images/dietitians/anjana_gautam.jpg
     - assets/images/dietitians/karuna_baruwal.jpg
   fonts:
     - family: Inter
       fonts:
-        - asset: lib/view/assets/fonts/Inter-Variable.ttf
+        - asset: assets/fonts/Inter-Variable.ttf

@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:fitnep/model/client/queued_weight_record.dart';
-import 'package:fitnep/model/client/weight_record.dart';
-import 'package:fitnep/repo/client/weight_queue_store.dart';
-import 'package:fitnep/repo/client/weight_repository.dart';
+import 'package:fitnep/client/models/queued_weight_record.dart';
+import 'package:fitnep/client/models/weight_record.dart';
+import 'package:fitnep/client/data/weight_queue_store.dart';
+import 'package:fitnep/client/data/weight_repository.dart';
 import 'package:flutter_test/flutter_test.dart' show Fake;
 
 /// A client-entered weight for one Nepal day, saved at [savedAt].

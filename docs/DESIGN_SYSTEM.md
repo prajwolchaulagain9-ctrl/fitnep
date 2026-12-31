@@ -6,11 +6,11 @@ what to use and when.
 
 | What | Where |
 | --- | --- |
-| Colours, text styles, control styles | `lib/view/theme/app_theme.dart` |
-| Spacing, corners, widths, sizes, motion | `lib/view/theme/app_tokens.dart` |
-| Shared components | `lib/widgets/ui/` (import `fitnep_ui.dart` only) |
-| Shared app widgets (top bars, tabs, dates, status colours) | `lib/view/shared/` |
-| Automatic checks | `test/widgets/design_system_test.dart` |
+| Colours, text styles, control styles | `lib/shared/theme/app_theme.dart` |
+| Spacing, corners, widths, sizes, motion | `lib/shared/theme/app_tokens.dart` |
+| Shared components | `lib/shared/widgets/ui/` (import `fitnep_ui.dart` only) |
+| Shared app widgets (top bars, tabs, status colours); date and money formats | `lib/shared/widgets/`; `lib/shared/formats.dart` |
+| Automatic checks | `test/shared/design_system_test.dart` |
 
 The check reads the source of every screen and fails when one goes around the
 system, for example with its own colour, corner or `Card`. Its message names
@@ -33,7 +33,7 @@ mode. A screen reads `Theme.of(context).colorScheme`. It never uses `AppColors`,
 | `neutral` | Drafts, switched off, not started |
 
 Which status has which tone is decided in one place,
-`lib/view/shared/status_badges.dart`. Never choose a status colour in a
+`lib/shared/widgets/status_badges.dart`. Never choose a status colour in a
 screen, and always show the label as well as the colour. Text must reach a
 contrast of 4.5:1 in both modes.
 
@@ -122,9 +122,9 @@ which never says anything about a status:
 - The tones above always carry their meaning. Selections and controls such as the
   play button of a voice message are sage; purple is for diet plans and
   other `review` content.
-- Light and dark values are separate. `light_theme_lock_test.dart` fails when a
-  dark mode change alters light mode; `dark_theme_test.dart` holds the dark
-  palette.
+- Light and dark values are separate. `theme_and_signin_boundary_test.dart`
+  checks the contrast of both. No test compares the exact light values, so check
+  light mode by eye after a dark mode change.
 
 **Text.** Inter, from `Theme.of(context).textTheme`. Never set `fontSize`.
 
@@ -245,7 +245,7 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - `formatWater` (ml or litres), `formatMoney`, `formatDate`, `formatTime`,
   `formatDateRange`, `formatDateTime`, `formatSeconds` ("12 min 5 s", exact) and
   `formatMeasurement` in
-  `lib/view/shared/formats.dart`.
+  `lib/shared/formats.dart`.
 - Icons are the `_rounded` version for actions and arrows and the `_outlined`
   version for objects. Refresh is always `Icons.refresh_rounded`.
 - Labels are in sentence case: "Try again", not "Try Again".
@@ -281,7 +281,7 @@ Error text comes from `friendlyErrorMessage(error, action: '…')`, never from
 - `FitAppBar` adds the back button (`TopBackButton`) as the last action when
   there is a page to go back to. Tab pages open with `context.go` and have
   none.
-- Admin management pages are listed in `lib/view/shared/role_menu.dart`
+- Admin management pages are listed in `lib/shared/widgets/role_menu.dart`
   with the permission each one needs.
 
 The roles differ in their tabs, pages and permissions, never in their look.
@@ -289,15 +289,15 @@ The roles differ in their tabs, pages and permissions, never in their look.
 ## Add a new screen
 
 1. Look for a page that already does something similar, and reuse its parts.
-2. Put the page in `lib/view/<feature>/pages/`, and its own widgets in
-   `lib/view/<feature>/widgets/`.
-3. Import `widgets/ui/fitnep_ui.dart`.
+2. Put the page in `lib/<feature>/screens/`, and its own widgets in
+   `lib/<feature>/widgets/`.
+3. Import `shared/widgets/ui/fitnep_ui.dart`.
 4. Add the route to `app_router.dart` inside `RouteAccessGate`, and its
    permission to `permissionForRoute`.
 5. Show loading, empty, error and content states.
 6. Check it at 320 px width with text at 200 %, in light and dark mode.
 7. Run `flutter analyze`, `dart format lib test` and
-   `flutter test test/widgets/design_system_test.dart`.
+   `flutter test test/shared/design_system_test.dart`.
 
 ```dart
 class NotesPage extends ConsumerWidget {
@@ -339,9 +339,9 @@ class NotesPage extends ConsumerWidget {
 
 Change the shared component when every screen should change. Add an option to
 it when one more screen needs a variation. Add a new component only when at
-least two screens need it. Put it in `lib/widgets/ui/`, export it from
-`fitnep_ui.dart`, test it in `test/widgets/fitnep_ui_test.dart` and add it to
-this page.
+least two screens need it. Put it in `lib/shared/widgets/ui/`, export it from
+`fitnep_ui.dart` and add it to this page. Test it in `test/shared/` when it has
+behaviour of its own.
 
 ## Do not duplicate
 
@@ -353,6 +353,6 @@ this page.
 - Sample data in `lib/`. It belongs in `test/support/`.
 
 The exceptions are listed, with the reason, in
-`test/widgets/design_system_test.dart`: the theme files, the shared components
+`test/shared/design_system_test.dart`: the theme files, the shared components
 themselves, the brand artwork, the white background of the payment QR code,
 and the floating search bar of the admin client list.

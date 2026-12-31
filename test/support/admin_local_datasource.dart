@@ -1,12 +1,11 @@
-import 'package:fitnep/model/admin/client_entity.dart';
-import 'package:fitnep/model/admin/audit_log_entity.dart';
+import 'package:fitnep/admin/models/client_entity.dart';
+import 'package:fitnep/admin/models/audit_log_entity.dart';
 
 import 'audit_log_model.dart';
 
-import 'package:fitnep/repo/admin/admin_datasource.dart';
+import 'package:fitnep/admin/data/admin_datasource.dart';
 
-/// In-memory datasource that simulates async API behaviour.
-/// Replace this with a real network datasource (Dio) when the backend is ready.
+/// In-memory stand-in for `AdminRemoteDatasource`, for tests only.
 class AdminLocalDatasource implements AdminDatasource {
   // Mutable in-memory store
   final List<ClientEntity> _clients = _buildInitialClients();

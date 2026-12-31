@@ -2,6 +2,67 @@
 
 Newest entries first.
 
+## 2026-12-31 — Test suite cut to 235 tests
+
+Team leader's decision: keep about 200 meaningful tests. Only tests, test scripts and
+documentation changed; no app or server code.
+
+| Suite | Before | After |
+|---|---|---|
+| Flutter (`test/`) | 1,818 | 112 |
+| Backend, no emulator | 348 | 25 |
+| Backend emulator | 389 | 87 |
+| Package emulator | 13 | 3 |
+| Integration (`integration_test/`) | 11 | 10 |
+| **Distinct tests** | **2,567** | **235** |
+
+- "Distinct" counts a test once when two commands run it. Two integration tests repeat
+  Flutter ones. One integration test needs the live Firebase project and was not run.
+- **Kept first:** sign-in, sessions, password recovery, roles, payments, privacy and sharing,
+  plan publishing, Support Chat access and deletion, shifts and attendance, reminders, and all
+  19 staff-weight tests. Security rules are mostly tested on the emulators, against the real
+  server code and Firestore rules.
+- **Merged:** 13 design rules and their exception checks are one test, and so are the 12
+  shared allergy cases.
+- **Less covered now:** Flutter line coverage fell from 88% to under half. Most narrow-screen,
+  dark mode, loading and error states, exact light colours, the older plan editors, plan
+  comparison, exchange lists, badges and calculations at edge values have few or no tests.
+  Check these by hand when they change.
+- **Final audit:** the first cut left 222 tests. 13 came back because nothing else tested their rule:
+  meal-photo privacy, chat retries, follow-up access, progress-photo consent, blocked results when
+  the audit log fails, staff deactivation, overlapping shifts, client flags, unsafe uploads (two),
+  expired signup codes, unverified emails and a failed meal save.
+- `test:emulator:all` always gives the backend 60 seconds to load. The two tests that were
+  skipped with triggers on are gone, and so is `test:meal-adherence:emulator`.
+
+## 2026-12-31 — Simple feature folders instead of MVVM
+
+Team leader's decision, requested by the owner. No behaviour change; US49 was not started.
+
+- **Why:** MVVM split every feature over four top-level folders and added rules the team does not
+  need. No other formal architecture replaces it.
+- **Folders:** `lib/model`, `lib/repo`, `lib/viewmodel`, `lib/view` and `lib/widgets` are gone. Code
+  is in one folder per role (`admin`, `client`, `dietitian`, `staff`) or feature (`nutrition`,
+  `packages`, `support_chat` and others), plus `shared` and `routes`. The mixed `authorization`
+  folder was divided over the features it served. Pictures and fonts moved from `lib/view/assets/`
+  to `assets/`. Entries below use the old paths. Guide: `lib/README.md`.
+- **Removed:** nine pass-through "use case" classes in eight files; their controllers now call the
+  repository directly. Useful repositories, services, models and Riverpod providers stay.
+- **Earlier audit of the same day:** its MVVM layer rules and `architecture_test.dart` are gone. Its
+  small shared files (weight validation, route session, theme button, temporary-password request)
+  stay, because several places or tests use them.
+- **Tests:** in `test/<feature>/`, without layer subfolders. The two architecture tests were removed;
+  no other test was removed or weakened. The 11 behaviour tests of the audit stay: payments,
+  temporary password, account access and care team, consultations, plan review and client
+  deactivation. The design check now covers screens and widgets in every feature folder.
+- **Results:** Flutter 1,818 passed (1,820 before; 1,807 before the audit); line coverage 88.2%, as
+  before. Backend unit 348 passed. Analysis, formatting, type check, backend build and app asset
+  bundle are clean. The emulator suites were not run again: in the backend only comments and one
+  file path in a unit test changed.
+
+**Still open:** not tried on a phone. Unused code such as the staff weight screens, and the largest
+screens, are separate tasks.
+
 ## 2026-12-31 — Support Chat: "Delete for me" on meal photos
 
 Requested by the owner. Since 2026-12-27, "Delete for me" on a meal photo hid it from everyone.

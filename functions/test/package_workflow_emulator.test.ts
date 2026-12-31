@@ -14,6 +14,7 @@ const enabled = process.env.FITNEP_RUN_TRIGGER_TESTS === "true" && process.env.F
     await db.collection("package_catalog").doc("trigger-package").set({ active: true, name: "Trigger fixture", price_npr: 1000, duration_days: 30, features: ["Nutrition support"] });
   });
   after(async () => { await deleteApp(app); });
+  // Paid days start when the payment was verified. A repeated request must not extend or restart them.
   it("waits for verification, activates the selected membership, and safely replays", async () => {
     const selected = await service.select("trigger-package-client", "trigger-package", "trigger-selection-0001");
     const payment = db.collection("payments").doc("package-trigger-payment");

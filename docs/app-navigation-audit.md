@@ -10,7 +10,7 @@ Unrelated work has been retained.
 | File or UI | Current status |
 | --- | --- |
 | `PrivacyPolicyPage.review` and its private acceptance screen in `privacy_policy_page.dart` | Legacy age/guardian review UI has no current caller. Normal signup and consent use explicit agreement and public policy links; the legacy implementation is retained. |
-| `staff_enter_weight_page.dart`, `staff_request_weight_update_page.dart` and their two controllers in `lib/viewmodel/staff/` | No route opens them and the weight workflow has no backend. Kept until the owner decides. |
+| `staff_enter_weight_page.dart`, `staff_request_weight_update_page.dart` and their two controllers in `lib/staff/providers/` | No route opens them and the weight workflow has no backend. Kept until the owner decides. |
 
 ## Public navigation
 
@@ -36,7 +36,7 @@ it deliberately has no independent route.
 
 | Page | Path | Entry |
 | --- | --- | --- |
-| Package selection (`lib/view/packages/pages/packages_page.dart`) | `/client/packages` | Client onboarding and My membership |
+| Package selection (`lib/packages/screens/packages_page.dart`) | `/client/packages` | Client onboarding and My membership |
 | Client Home | `/client/home` | Home tab, saved package selection, empty-catalog continue action |
 | Membership | `/client/membership` | Home and Profile |
 | Notifications | `/client/notifications`, `/notifications` | Home bell |

@@ -484,16 +484,15 @@ Cloudinary authenticated storage for supported private images when
 
 | Path | Purpose |
 | --- | --- |
-| `lib/model/` | Entities, data models, and validation |
-| `lib/view/` | Screens, feature widgets, routes, themes, and assets |
-| `lib/viewmodel/` | Riverpod providers, controllers, and UI state |
-| `lib/repo/` | Repositories, data sources, and shared API and Firebase clients |
-| `lib/widgets/` | Reusable UI components |
+| `lib/admin/`, `lib/client/`, `lib/dietitian/`, `lib/staff/` | What belongs to one role |
+| `lib/<feature>/` | Features several roles use, such as `nutrition/` and `support_chat/` |
+| `lib/shared/`, `lib/routes/` | Shared widgets, theme and API client; app routes |
+| `assets/` | Images, icons, and fonts |
 | `functions/src/` | Express routes, backend services, and Firebase Functions |
 | `firestore.rules`, `firestore.indexes.json` | Firestore permissions and query indexes |
-| `test/`, `integration_test/`, `functions/test/` | Flutter and backend tests |
+| `test/<feature>/`, `integration_test/`, `functions/test/` | Flutter and backend tests |
 
-Follow the existing MVVM feature subfolders when adding code.
+Put new code and its tests in the folder of their feature.
 [Flutter folder guide](lib/README.md)
 
 ## Checks and contributions

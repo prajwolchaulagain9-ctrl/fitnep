@@ -1,8 +1,19 @@
 # FitNEP project context
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
+
+## Code organisation (team decision, 2026-12-31)
+
+The Flutter code and its tests are grouped by feature, with one folder for each role. MVVM
+was removed and no other formal architecture replaces it. Folders and conventions:
+[lib/README.md](../lib/README.md). Sections below may describe earlier work with old folder
+names.
 
 ## US47: activity goals (in progress)
+
+**Test suite (2026-12-31):** cut from 2,567 to 235 distinct tests, on the team leader's
+decision. Older test counts and test file names in this document are history. Details and
+known gaps: `docs/DEVELOPMENT_LOG.md`.
 
 **Validation (2026-12-30):** all US47 work, merged with `development`, passed its automated
 checks, and a debug APK was built. Results: `docs/DEVELOPMENT_LOG.md`.
@@ -609,7 +620,7 @@ sender. The locked-state request never creates a conversation.
   (B4 adds `chat.message_sent` and `chat.read`).
 - No new permission in B3: the role rules are in the service; B4 added
   the route permission `use_support_chat` (mirrored in
-  `lib/model/authorization/role_permissions.dart`). Firestore rules
+  `lib/account/models/role_permissions.dart`). Firestore rules
   unchanged (B8).
 
 ### B4 (conversation and text-message API) summary
@@ -621,7 +632,7 @@ Firestore rules unchanged; the catch-all deny covers the new paths (B8).
 - Permission `use_support_chat`: a role permission for client and staff
   only when B4 was built; dietitians now hold it too, and the service limits
   them to an open escalation (`authorization_policy.ts`, mirrored in
-  `lib/model/authorization/role_permissions.dart`; not a per-account
+  `lib/account/models/role_permissions.dart`; not a per-account
   grant). Admins and unverified accounts get 403
   `permission-denied` before any route. Routes (`endpoint_access.ts`,
   `rbac_http.ts`):
@@ -817,16 +828,16 @@ Every role uses one theme, one set of components and one set of layouts.
 describe each phase as it was built; where they differ from that page, for
 example on the old side menu, that page is right.
 
-- Tokens: `lib/view/theme/app_tokens.dart` (spacing, corners, widths, sizes,
+- Tokens: `lib/shared/theme/app_tokens.dart` (spacing, corners, widths, sizes,
   motion) beside the colours and control styles in `app_theme.dart`.
-- Components: `lib/widgets/ui/`, including page frames (`FitPageList`,
+- Components: `lib/shared/widgets/ui/`, including page frames (`FitPageList`,
   `FitPageScroll`), `FitAppBar`, notices, details rows, dialogs, sheets and
-  messages. Shared app parts are in `lib/view/shared/`.
+  messages. Shared app parts are in `lib/shared/widgets/`.
 - Role workspaces share `RoleHomeScaffold`, `RoleGreeting` and
   `WorkspaceTabBar`. Tabs, pages and permissions are unchanged.
 - Admin management pages open from the admin Home, listed in `role_menu.dart`.
   The side menu and `RoleHomePage` are gone.
-- `test/widgets/design_system_test.dart` fails when a screen uses its own
+- `test/shared/design_system_test.dart` fails when a screen uses its own
   colours, corners, spacing, text sizes, cards, app bars, messages or sheets.
 - The admin sample data (`AdminLocalDatasource`) moved to `test/support/`,
   because only tests use it.
@@ -859,7 +870,7 @@ example on the old side menu, that page is right.
 
 ## Dietitian D1 (top bar and navigation) summary
 
-- `RoleDashboardAppBar` (`lib/view/shared/role_dashboard_app_bar.dart`):
+- `RoleDashboardAppBar` (`lib/shared/widgets/role_dashboard_app_bar.dart`):
   FitNep wordmark and the "Dietitian dashboard" title, a notifications bell
   with the unread count (`unreadNotificationCountProvider`; badge "99+"
   above 99; tooltip "Notifications, N unread") and a `ProfileAvatarButton`
@@ -1018,7 +1029,7 @@ History. The current Home is described in "US57 Dietitian Dashboard".
   it off stops new messages and removes support staff access, while the
   chat history is kept and stays readable by the client.
 - The wording (A1–A7; version 2 since 2026-12-24) is in
-  `lib/model/shared/support_chat_text.dart`
+  `lib/support_chat/models/support_chat_text.dart`
   (`SupportChatConsentText`); tests match it exactly.
 - Not part of Step 1: the chat screens, sending, meal-photo upload in chat,
   and the persistent "not an emergency service" notice. The owner approved
@@ -1307,13 +1318,13 @@ chosen food; the list portion is pre-filled and editable; one-step Undo
 until the next editor change; optional food group with "No group";
 replacement in the same position. No backend change.
 
-- Data: `lib/model/nutrition/exchange_list.dart` (`ExchangeList`,
+- Data: `lib/nutrition/models/exchange_list.dart` (`ExchangeList`,
   `ExchangeAlternative.toPlanFood`, `ExchangeUnitConflict`,
   `ExchangeListDraft`, `ExchangeListCollection`),
-  `lib/repo/nutrition/exchange_list_repository.dart`,
-  `lib/viewmodel/nutrition/exchange_lists.dart`
+  `lib/nutrition/data/exchange_list_repository.dart`,
+  `lib/nutrition/providers/exchange_lists.dart`
   (`exchangeListsProvider`), `exchangeListStatusTone`.
-- Screens (`lib/view/nutrition/pages/`): `ExchangeListsPage` at
+- Screens (`lib/nutrition/screens/`): `ExchangeListsPage` at
   `/dietitian/exchange-lists` (gate `manage_exchange_lists`, Home shortcut
   `dietitian_home_exchange_lists_shortcut`), `ExchangeListDetailsPage`
   (archive/restore with confirmation), `ExchangeListFormPage` (non-lazy,
@@ -1323,7 +1334,7 @@ replacement in the same position. No backend change.
   default false, so every US20 screen is unchanged); the exchange-list form
   turns it on, which shows "Measured in <unit>" instead of calories and
   macros. Custom-food handling is unchanged and shared.
-- Swap (`lib/view/nutrition/widgets/exchange_substitution.dart`):
+- Swap (`lib/nutrition/widgets/exchange_substitution.dart`):
   `DietPlanDaysEditor.onSwapFood` (button `plan_exchange_swap`), passed by
   `DietPlanEditor` only for day-wise plans and `manage_exchange_lists`.
   Steps: food in the meal → a different food from an active list holding
@@ -1512,8 +1523,8 @@ limited to the new shared template library.
 ### Verification (2026-12-18)
 
 - `flutter analyze --no-pub`: no issues. `dart format`: clean except two
-  untouched committed files (`test/widgets/app_startup_test.dart`,
-  `test/widgets/password_recovery_pages_test.dart`).
+  untouched committed files (`test/shared/app_startup_test.dart`,
+  `test/authentication/password_recovery_pages_test.dart`).
 - Flutter: 871 tests pass in 91 files (the two known hanging files
   excluded), including new builder, template, account-menu and back-button
   tests and the nine updated tests.
@@ -1603,7 +1614,7 @@ All of it is in `cac5dd2`, `65c41d1` and `04c8dfb`.
 ### Acknowledgement consolidation (2026-12-19)
 
 - The day-wise editor and flat plans use one set of rules, `PlanFoodReasons`
-  (`lib/model/nutrition/plan_food_reasons.dart`). Reasons are shared or removed
+  (`lib/nutrition/models/plan_food_reasons.dart`). Reasons are shared or removed
   only once a food's checks are confirmed: the intake has loaded and the food's
   allergen tags are known. While checks load or have failed, saved reasons stay
   on their own rows and are still sent.
@@ -1665,7 +1676,7 @@ Where:
   (`/care/clients/:id/records`), not on the plans-only page. Admins and
   clients never get it, and it sends no request for them.
 
-Weight chart (`lib/model/client/weight_progress.dart`, `TrendLineChart`):
+Weight chart (`lib/client/models/weight_progress.dart`, `TrendLineChart`):
 - Periods 7 days, 30 days and All time; a period of N days is today and the
   N − 1 Nepal calendar days before it. Changing the period never reloads.
 - Weights come only from submitted intake versions
@@ -1792,14 +1803,14 @@ Missing from the backend (each needs the owner's approval):
 ## Phase 5D (staff workspace) summary
 
 - `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in
-  `lib/view/staff/widgets/staff_bottom_navigation.dart`, built on
+  `lib/staff/widgets/staff_bottom_navigation.dart`, built on
   `FitTabBar`. Tabs: Home `/staff/home`, Clients `/care/clients`, Payments
   `/admin/package-approvals` (only when `AuthorizationService` grants
   `verify_payments`), Notifications `/notifications`, Profile
   `/account/profile`. The selected tab is matched by destination, so it
   stays right when Payments appears or disappears. Notifications shows
   the unread badge from `unreadNotificationCountProvider`.
-- `StaffHomePage` (`lib/view/staff/pages/staff_home_page.dart`):
+- `StaffHomePage` (`lib/staff/screens/staff_home_page.dart`):
   "Staff dashboard" title, greeting, unread-notifications tile, pending
   payments tile only with payment permission (the unpaged
   `paymentReviewQueueProvider(pending)`, summarised with
@@ -1817,7 +1828,7 @@ Missing from the backend (each needs the owner's approval):
 - **Fixed:** at 320 px with 2× text the Profile hub's "Payment
   verification" / "Audit log access" rows overflowed when the chip read
   "Not allowed" (pre-existing since 5B). The fix is in
-  `lib/view/authorization/pages/profile_page.dart` (owner-approved
+  `lib/account/screens/profile_page.dart` (owner-approved
   separately); the two Phase 5D layout tests now pass.
 - The app has no toggle for `audit_read` (the backend accepts it); audit
   combinations are covered by widget tests, not by an in-app switch.
@@ -1834,7 +1845,7 @@ Missing from the backend (each needs the owner's approval):
   (inactive account danger, switched-off package neutral, draft plan
   neutral, role chips brand); staff dashboard left for 5D; sentence-case
   wording.
-- Shared: `lib/view/shared/status_badges.dart` (one tone per status),
+- Shared: `lib/shared/widgets/status_badges.dart` (one tone per status),
   `FitTabBar` badge support, client bar rebuilt on `FitTabBar`,
   `ConsultationStatusChip` on `StatusChip`, `EmptyStateWidget` /
   `LoadingMessage` delegate to the `Fit*` states, `IntakePriorityCard`
@@ -1936,7 +1947,7 @@ Missing from the backend (each needs the owner's approval):
   list (it would need a new backend endpoint); D4 restyle
   `client_profile_page.dart` section by section.
 - Five admin tabs (`AdminTab` in
-  `lib/view/admin/widgets/admin_bottom_navigation.dart`): Home
+  `lib/admin/widgets/admin_bottom_navigation.dart`): Home
   `/admin/home`, Clients `/admin/clients`, Payments
   `/admin/package-approvals`, Notifications `/notifications`, Profile
   `/account/profile`. The router adds `AdminTabScaffold` for the admin role
@@ -1967,7 +1978,7 @@ Missing from the backend (each needs the owner's approval):
 ## Phase 3 (dietitian) summary
 
 - Five dietitian tabs (`DietitianTab` in
-  `lib/view/dietitian/widgets/dietitian_bottom_navigation.dart`): Home
+  `lib/dietitian/widgets/dietitian_bottom_navigation.dart`): Home
   `/dietitian/home`, Clients `/dietitian/assigned-clients`, Agenda
   `/dietitian/consultations`, Notifications `/notifications`, Profile
   `/account/profile`. The bar appears only for the dietitian role; staff
@@ -2054,7 +2065,7 @@ Missing from the backend (each needs the owner's approval):
 ## Verification (2026-12-08, US21 Phase 3 working tree)
 
 - `flutter analyze`: no issues. `flutter test`: 534 passed, 0 failed
-  (16 new in `test/features/nutrition/plan_meal_library_test.dart`;
+  (16 new in `test/nutrition/plan_meal_library_test.dart`;
   the existing plan-editor tests pass unchanged).
 - `dart format` check: 355 files, 0 changed. `git diff --check`: clean.
 - Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 3).
@@ -2062,7 +2073,7 @@ Missing from the backend (each needs the owner's approval):
 ## Verification (2026-12-08, US21 Phase 2 working tree)
 
 - `flutter analyze`: no issues. `flutter test`: 518 passed, 0 failed
-  (15 new in `test/features/nutrition/meal_library_test.dart`).
+  (15 new in `test/nutrition/meal_library_test.dart`).
 - `dart format` check: 352 files, 0 changed. `git diff --check`: clean.
 - Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 2).
 

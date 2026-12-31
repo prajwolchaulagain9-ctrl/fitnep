@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:fitnep/view/app.dart';
-import 'package:fitnep/view/routes/app_router.dart';
-import 'package:fitnep/repo/authentication/password_recovery_service.dart';
+import 'package:fitnep/app.dart';
+import 'package:fitnep/routes/app_router.dart';
+import 'package:fitnep/authentication/data/password_recovery_service.dart';
 import 'package:fitnep/firebase_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +14,9 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const enabled = bool.fromEnvironment('FITNEP_LIVE_RECOVERY_TEST');
   const nonce = String.fromEnvironment('FITNEP_TEST_NONCE');
+  // The only test that needs a real Firebase project and a delivered reset
+  // code. It is skipped without FITNEP_LIVE_RECOVERY_TEST and needs a helper on
+  // port 8765. The emulator tests cover the reset rules without either.
   testWidgets(
     'live recovery resets credentials and ends existing sessions',
     (tester) async {

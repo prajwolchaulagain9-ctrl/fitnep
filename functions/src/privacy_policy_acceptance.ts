@@ -5,7 +5,7 @@ import { normalizeUserRole } from "./domain";
 // Version 3 explains that daily steps are stored on the server even while sharing is
 // off, what sharing them shows, and how they are deleted. Earlier versions no longer
 // count: every client accepts again, and a minor's guardian confirms again. Keep it
-// the same as `privacyPolicyVersion` in lib/model/shared/privacy_policy.dart.
+// the same as `privacyPolicyVersion` in lib/authentication/models/privacy_policy.dart.
 export const privacyPolicyVersion = "3";
 
 export function hasValidPrivacyAcceptance(data: Record<string, unknown> | undefined): boolean {

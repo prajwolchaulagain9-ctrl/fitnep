@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:fitnep/viewmodel/client/health_connect_service.dart';
+import 'package:fitnep/client/data/health_connect_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

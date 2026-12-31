@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'repo/notifications/meal_reminder_delivery.dart';
-import 'view/app.dart';
-import 'viewmodel/theme/theme_mode_controller.dart';
+import 'notifications/data/meal_reminder_delivery.dart';
+import 'app.dart';
+import 'shared/theme/theme_mode_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

@@ -9,7 +9,7 @@ enum IconError: Error {
 }
 
 let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-// Match AppColors in lib/view/theme/app_theme.dart and the Android adaptive backgrounds.
+// Match AppColors in lib/shared/theme/app_theme.dart and the Android adaptive backgrounds.
 let graphite = CGColor(colorSpace: colorSpace, components: [37.0 / 255, 48.0 / 255, 44.0 / 255, 1])!
 let sage = (red: 131, green: 201, blue: 165)
 
@@ -17,7 +17,7 @@ let linen = CGColor(colorSpace: colorSpace, components: [233.0 / 255, 237.0 / 25
 let olive = (red: 82, green: 97, blue: 59)
 
 func launcherMark(ink: (red: Int, green: Int, blue: Int)) throws -> CGImage {
-    let source = URL(fileURLWithPath: "lib/view/assets/images/fitnep_logo.png")
+    let source = URL(fileURLWithPath: "assets/images/fitnep_logo.png")
     // The source badge has a 641 × 615 canvas. Crop to the yoga pose and arc.
     let symbolBounds = CGRect(x: 170, y: 49, width: 301, height: 341)
     guard let file = CGImageSourceCreateWithURL(source as CFURL, nil),

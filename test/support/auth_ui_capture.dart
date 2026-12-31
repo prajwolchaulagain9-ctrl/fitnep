@@ -41,7 +41,7 @@ Future<void> loadAuthCaptureFonts() async {
   await icons.load();
   final inter = FontLoader('Inter')
     ..addFont(
-      File('lib/view/assets/fonts/Inter-Variable.ttf')
+      File('assets/fonts/Inter-Variable.ttf')
           .readAsBytes()
           .then(ByteData.sublistView),
     );

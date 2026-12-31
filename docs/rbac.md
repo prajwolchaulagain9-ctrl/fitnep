@@ -51,7 +51,7 @@ current account again inside the transaction.
 ## Central policy and dashboards
 
 `functions/src/authorization_policy.ts` is the security policy.
-`lib/model/authorization/role_permissions.dart` is its presentation equivalent.
+`lib/account/models/role_permissions.dart` is its presentation equivalent.
 A test compares the two permission maps. `AuthorizationService.hasPermission`
 controls menus/actions, and `permissionForRoute` supplies reusable route guards.
 
@@ -288,7 +288,7 @@ Chat records, and Firestore rules deny direct access to `conversations` and
 - `share_support_chat` is off by default; a missing value reads as off.
 - The wording in force is version 2: `supportChatConsentVersion` in
   `functions/src/privacy_preferences_repository.ts` and in
-  `lib/model/shared/support_chat_text.dart`. An app test compares the two. Raise
+  `lib/support_chat/models/support_chat_text.dart`. An app test compares the two. Raise
   both when the wording changes what is shared or with whom.
 - Agreeing means `PATCH /privacy/preferences` with `share_support_chat: true` and
   `support_chat_consent_version: 2`. Any other version, or a version without
@@ -866,20 +866,20 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `functions/src/rbac_http.ts`
 - `functions/test/rbac_emulator.test.ts`
 - `functions/test/rbac_policy.test.ts`
-- `lib/viewmodel/authorization/authorization_refresh.dart`
-- `lib/model/authorization/role_permissions.dart`
-- `lib/repo/admin/admin_datasource.dart`
-- `lib/repo/admin/admin_remote_datasource.dart`
-- `lib/repo/authorization/authorization_repository.dart`
-- `lib/model/authorization/account.dart`
-- `lib/viewmodel/authorization/account_session.dart`
-- `lib/view/authorization/pages/assigned_clients_page.dart`
-- `lib/view/authorization/pages/client_records_page.dart`
-- `lib/view/authorization/pages/profile_page.dart`
-- `lib/view/authorization/pages/user_management_page.dart`
+- `lib/account/providers/authorization_refresh.dart`
+- `lib/account/models/role_permissions.dart`
+- `lib/admin/data/admin_datasource.dart`
+- `lib/admin/data/admin_remote_datasource.dart`
+- `lib/shared/data/authorization_repository.dart`
+- `lib/account/models/account.dart`
+- `lib/account/providers/account_session.dart`
+- `lib/shared/screens/assigned_clients_page.dart`
+- `lib/shared/screens/client_records_page.dart`
+- `lib/account/screens/profile_page.dart`
+- `lib/admin/screens/user_management_page.dart`
 - `test/support/denied_permission_repository.dart`
 - `test/support/empty_notifications.dart`
-- `test/widgets/role_authorization_test.dart`
+- `test/account/role_authorization_test.dart`
 - `docs/rbac.md`
 
 ## Modified files (43)
@@ -906,27 +906,26 @@ and device sign-in validation remain deployment steps, not emulator results.
 - `functions/test/auth-emulator.test.cjs`
 - `functions/test/notification_security.test.ts`
 - `functions/test/package_emulator.test.ts`
-- `lib/view/routes/app_router.dart`
-- `lib/view/routes/app_routes.dart`
-- `lib/view/routes/route_access_gate.dart`
-- `lib/repo/shared/api_client.dart`
-- `lib/repo/shared/api_client_provider.dart`
+- `lib/routes/app_router.dart`
+- `lib/routes/app_routes.dart`
+- `lib/routes/route_access_gate.dart`
+- `lib/shared/data/api_client.dart`
+- `lib/shared/data/api_client_provider.dart`
 - `test/support/admin_local_datasource.dart` (sample data for tests only)
-- `lib/model/admin/client_model.dart`
-- `lib/repo/admin/admin_repository_impl.dart`
-- `lib/model/admin/audit_log_entity.dart`
-- `lib/model/admin/client_entity.dart`
-- `lib/viewmodel/admin/client_list_controller.dart`
-- `lib/viewmodel/admin/client_profile_controller.dart`
-- `lib/view/admin/pages/audit_log_page.dart`
-- `lib/view/admin/pages/client_profile_page.dart`
-- `lib/view/admin/widgets/audit_log_tile.dart`
-- `lib/view/authentication/widgets/password_reset_session_observer.dart`
-- `lib/view/client/pages/client_home_page.dart`
-- `test/app/routes/app_router_notification_test.dart`
-- `test/features/admin/view/pages/client_list_page_test.dart`
-- `test/widgets/authentication_flow_test.dart`
-- `test/widgets/signup_flow_test.dart`
+- `lib/admin/models/client_model.dart`
+- `lib/admin/data/admin_repository_impl.dart`
+- `lib/admin/models/audit_log_entity.dart`
+- `lib/admin/models/client_entity.dart`
+- `lib/admin/providers/client_list_controller.dart`
+- `lib/admin/providers/client_profile_controller.dart`
+- `lib/admin/screens/audit_log_page.dart`
+- `lib/admin/screens/client_profile_page.dart`
+- `lib/admin/widgets/audit_log_tile.dart`
+- `lib/authentication/widgets/password_reset_session_observer.dart`
+- `lib/client/screens/client_home_page.dart`
+- `test/routes/app_router_notification_test.dart`
+- `test/authentication/authentication_flow_test.dart`
+- `test/authentication/signup_flow_test.dart`
 
 Generated build output and the ignored local emulator configuration are outside
 this source/test/documentation manifest.

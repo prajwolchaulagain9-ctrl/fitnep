@@ -2,7 +2,7 @@ import { normalizeFoodName, PlanFoodItem, planFoodAllergenTags } from "./food_ca
 
 // Ingredient names from catalogue tags and common wording in intake answers.
 // Parity requirement: the Flutter builder mirrors this table, `categories` and
-// the matching below in lib/model/nutrition/day_plan_food_checks.dart, so its
+// the matching below in lib/nutrition/models/day_plan_food_checks.dart, so its
 // conflict IDs equal the server's. Change both together.
 // https://www.fda.gov/food/buy-store-serve-safe-food/food-allergies-what-you-need-know
 const names = [

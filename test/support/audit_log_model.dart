@@ -1,4 +1,4 @@
-import 'package:fitnep/model/admin/audit_log_entity.dart';
+import 'package:fitnep/admin/models/audit_log_entity.dart';
 
 class AuditLogModel extends AuditLogEntity {
   const AuditLogModel({
