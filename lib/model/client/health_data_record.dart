@@ -86,6 +86,29 @@ class HealthDataRecord {
   /// "HEALTH CONNECT" for real device data.
   String get sourceDisplayLabel => isMock ? 'MOCK DATA' : 'HEALTH CONNECT';
 
+  /// The UTC aggregation date key (YYYYMMDD) derived from [recordedAt].
+  ///
+  /// Used as part of the deterministic Firestore document ID so that
+  /// re-synchronizing the same period overwrites the existing document
+  /// instead of creating a duplicate.
+  String get syncDateKey {
+    final utc = recordedAt.toUtc();
+    return '${utc.year}${utc.month.toString().padLeft(2, '0')}${utc.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Generates a deterministic synchronization key for this record.
+  ///
+  /// Format: `{uid}_{syncDateKey}_{source}`
+  ///
+  /// The key combines the authenticated user ID, the UTC aggregation date,
+  /// and the data source. This ensures:
+  /// - Re-syncing the same period writes to the same Firestore document
+  ///   (idempotent, no duplicates).
+  /// - Records from different sources (e.g., HEALTH_CONNECT vs MOCK_FIXTURE)
+  ///   on the same day are preserved as separate documents.
+  /// - Records from different days are preserved as separate documents.
+  String syncKey(String uid) => '${uid}_${syncDateKey}_$source';
+
   Map<String, dynamic> toJson() => {
     'steps': steps,
     'active_minutes': activeMinutes,

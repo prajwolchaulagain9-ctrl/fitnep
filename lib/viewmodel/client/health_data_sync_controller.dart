@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -176,11 +177,12 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
       final firestore = ref.read(firestoreProvider);
       final batch = firestore.batch();
       for (final record in result.records) {
+        final docId = record.syncKey(user.uid);
         final docRef = firestore
             .collection('client_records')
             .doc(user.uid)
             .collection('activity-data')
-            .doc();
+            .doc(docId);
         batch.set(docRef, {
           'steps': record.steps,
           'active_minutes': record.activeMinutes,
@@ -189,7 +191,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
           'recorded_at': record.recordedAt,
           'source': record.source,
           'is_mock': record.isMock,
-        });
+        }, SetOptions(merge: true));
       }
       await batch.commit();
 
