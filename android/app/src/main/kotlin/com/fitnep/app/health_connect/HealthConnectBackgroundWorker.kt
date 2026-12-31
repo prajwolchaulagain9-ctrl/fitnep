@@ -119,7 +119,7 @@ class HealthConnectBackgroundWorker(
             readAllData(healthConnectClient)
         } catch (e: Exception) {
             Log.e(TAG, "doWork → Health Connect read failed", e)
-            return Result.success()
+            return Result.retry()
         }
 
         // 7. Write to Firestore with deterministic document IDs (Phase 3)
@@ -132,14 +132,14 @@ class HealthConnectBackgroundWorker(
             Log.d(TAG, "doWork → empty read, no records to write")
         } else if (written == 0) {
             Log.e(TAG, "doWork → batch write had no effect")
-            return Result.failure()
+            return Result.retry()
         }
 
         try {
             batch.commit()
         } catch (e: Exception) {
             Log.e(TAG, "doWork → Firestore batch commit failed", e)
-            return Result.failure()
+            return Result.retry()
         }
 
         // 8. Update last successful sync timestamp (Phase 4)
@@ -158,7 +158,7 @@ class HealthConnectBackgroundWorker(
             )
         } catch (e: Exception) {
             Log.e(TAG, "doWork → failed to write sync timestamp", e)
-            return Result.failure()
+            return Result.retry()
         }
 
         Log.d(TAG, "doWork → background sync completed successfully, $written record(s) written")
@@ -296,7 +296,7 @@ class HealthConnectBackgroundWorker(
                 "active_minutes" to activeMinutes,
                 "distance_meters" to distanceMeters,
                 "active_calories_kcal" to activeCaloriesKcal,
-                "recorded_at" to now,
+                "recorded_at" to now.toString(),
                 "source" to "HEALTH_CONNECT",
                 "is_mock" to false,
             ) as Map<String, Any>,

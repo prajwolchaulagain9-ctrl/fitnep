@@ -142,8 +142,8 @@ class MainActivity : FlutterActivity() {
             )
             .build()
         WorkManager.getInstance(this)
-            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.REPLACE, workRequest)
-        Log.d(TAG, "scheduleBackgroundSync → work enqueued")
+            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, workRequest)
+        Log.d(TAG, "scheduleBackgroundSync → work enqueued (KEEP policy)")
     }
 
     private fun cancelBackgroundSync() {
