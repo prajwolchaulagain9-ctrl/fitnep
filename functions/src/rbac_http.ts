@@ -41,7 +41,7 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
-import { foodAlternatives } from "./food_alternatives";
+import { discoverAlternatives } from "./approved_alternatives";
 import { listApprovalConfiguration, listApprovalHistory, listClientApprovalHistory, readClientApprovalDecisions,
   setApprovalStatus } from "./food_alternative_approvals";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
@@ -607,15 +607,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.post("/food-alternatives", wrap(async (request, response) => {
     const clientId = actor(response).uid;
-    const { name, portion } = body(request);
+    const { name, portion, food_id } = body(request);
     if (typeof name !== "string" || !name.trim() || name.length > 300) {
       throw new AccountInputError("Choose a planned food.");
     }
     const data = await readHealth(response, { clientId, category: "intakes", ownerOnly: true }, async transaction => {
-      const snapshot = await transaction.get(store().firestore.doc(`client_intakes/${clientId}`));
-      const raw = snapshot.data();
-      const intake = raw && raw.status !== "draft" ? parseIntake(clientId, raw) : undefined;
-      return { data: foodAlternatives(name, portion, intake, raw?.answers?.dietary_preference) };
+      return { data: await discoverAlternatives(store().firestore, transaction, clientId, name, portion, food_id) };
     });
     response.json({ data });
   }));
