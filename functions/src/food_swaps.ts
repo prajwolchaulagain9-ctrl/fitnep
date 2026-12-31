@@ -3,9 +3,7 @@ import { createHash } from "node:crypto";
 import { FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError } from "./account_service";
 import { isCataloguePlanDays } from "./diet_plan_days";
-import { dietPlanChecks } from "./diet_plan_conflicts";
-import { catalogueFoodConflicts } from "./diet_plan_workflow";
-import { parseIntake } from "./firestore_client_intake_repository";
+import { approvedAlternatives } from "./approved_alternatives";
 import type { PlanFoodItem } from "./food_catalogue";
 import type { DatedPlan, ScheduledMealIdentity } from "./client_daily_meals";
 
@@ -41,43 +39,30 @@ export async function foodSwap(db: Firestore, tx: Transaction, client: string, d
   }
   const ref = swaps(db, client, day).doc(key + "-" + index);
   const version = db.doc(`diet_plans/${identity.plan_id}/versions/${identity.plan_version}`);
-  const [saved, current, intake] = await Promise.all([
-    tx.get(version), tx.get(ref), tx.get(db.doc("client_intakes/" + client)),
-  ]);
-  const owner = saved.get("dietitian_id");
-  if (saved.get("client_id") !== client || saved.get("status") !== "published" ||
-      typeof owner !== "string" || !owner || !intake.exists || intake.get("status") === "draft") {
+  const [saved, current] = await Promise.all([tx.get(version), tx.get(ref)]);
+  if (saved.get("client_id") !== client || saved.get("status") !== "published") {
     if (input.action === "preview") return { options: [] };
     throw unavailable();
   }
-  const checks = dietPlanChecks(parseIntake(client, intake.data()!));
-  const lists = await tx.get(db.collection(`users/${owner}/exchange_lists`).where("status", "==", "active"));
   const original: PlanFoodItem = current.get("replacement") ?? planned;
   const options = [];
-  const seen = new Set<string>();
-  for (const list of lists.docs) {
-    const foods = list.get("items") as PlanFoodItem[];
-    // Approval stays anchored to the published food even after another swap.
-    if (list.get("owner_id") !== owner || !Array.isArray(foods) ||
-        !foods.some(food => food.food_id === planned.food_id)) continue;
-    for (const food of foods) {
-      if (seen.has(food.food_id) || food.food_id === original.food_id) continue;
-      const match = matchServing(planned, food);
-      const candidate = food.food_id === planned.food_id
-        ? { ...planned, kcal: caloriesPerUnit(planned) * planned.amount } : match?.replacement;
-      if (!candidate || catalogueFoodConflicts(candidate, checks, intake.get("allergies") ?? intake.get("food_allergies")).size) continue;
-      seen.add(food.food_id);
-      const token = digest([identity, index, current.get("event_id") ?? null, list.id, list.get("revision"), candidate]);
-      if (input.action === "confirm" && input.token === token) {
-        const event = ref.collection("history").doc();
-        const record = { ...identity, client_id: client, day: day.day, index, original, replacement: candidate,
-          list_id: list.id, event_id: event.id, confirmed_at: FieldValue.serverTimestamp() };
-        tx.create(event, record);
-        tx.set(ref, record);
-        return { confirmed: true };
-      }
-      options.push({ token, replacement: candidate });
+  // Repeated swaps stay anchored to the published food and calorie target.
+  const choices = await approvedAlternatives(db, tx, client, planned.food_id);
+  for (const { owner, approval, item } of choices) {
+    if (item.food_id === original.food_id) continue;
+    const candidate = matchServing(planned, item)?.replacement;
+    if (!candidate) continue;
+    const token = digest([identity, index, current.get("event_id") ?? null, owner, approval, candidate]);
+    if (input.action === "confirm" && input.token === token) {
+      const event = ref.collection("history").doc();
+      const record = { ...identity, client_id: client, day: day.day, index, original, replacement: candidate,
+        dietitian_id: owner, approval_id: approval.individualApprovalId, list_ids: approval.exchangeListIds,
+        list_id: approval.exchangeListIds[0] ?? null, event_id: event.id, confirmed_at: FieldValue.serverTimestamp() };
+      tx.create(event, record);
+      tx.set(ref, record);
+      return { confirmed: true };
     }
+    options.push({ token, replacement: candidate });
   }
   if (input.action !== "preview") throw unavailable();
   return { original: { ...original, kcal: caloriesPerUnit(original) * original.amount! }, options };
