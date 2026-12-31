@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,7 +22,8 @@ import '../viewmodel/authorization/account_session.dart';
 import '../viewmodel/client/offline_published_plan.dart';
 import '../viewmodel/client/meal_photo_queue_controller.dart';
 import '../viewmodel/client/weight_queue_controller.dart';
-import '../viewmodel/client/client_health_data.dart';
+import '../viewmodel/client/client_health_data.dart'
+    show scheduleBackgroundSync, cancelBackgroundSync, healthDataSyncProvider;
 import '../viewmodel/theme/theme_mode_controller.dart';
 import '../viewmodel/shared/connection_status.dart';
 import 'shared/connection_banner.dart';
@@ -45,6 +47,12 @@ class FitNepApp extends ConsumerWidget {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _messengerKey.currentState?.showMessage(next.noticeMessage!);
         });
+      }
+    });
+    ref.listen(authenticationStateProvider, (previous, next) {
+      // Cancel background activity synchronization when the user signs out.
+      if (previous?.value != null && next.value == null) {
+        unawaited(cancelBackgroundSync());
       }
     });
     ref.listen(connectionStatusProvider, (previous, next) {
@@ -77,6 +85,10 @@ class FitNepApp extends ConsumerWidget {
         ref.watch(mealPhotoQueueSyncProvider(user.uid));
         ref.watch(weightQueueSyncProvider(user.uid));
         ref.watch(healthDataSyncProvider(user.uid));
+        // Schedule periodic background activity synchronization for
+        // authenticated clients. The work runs every 15 minutes with a
+        // network constraint and is canceled on sign-out.
+        unawaited(scheduleBackgroundSync(user.uid));
       }
     }
     final router = ref.watch(appRouterProvider);

@@ -76,4 +76,7 @@ flutter {
 dependencies {
     implementation("androidx.health:health-connect-client:1.0.0-alpha03")
     implementation("androidx.activity:activity:1.8.2")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation("com.google.firebase:firebase-auth:25.0.0")
+    implementation("com.google.firebase:firebase-firestore:27.2.0")
 }

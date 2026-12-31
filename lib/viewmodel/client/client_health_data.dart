@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -362,3 +363,60 @@ final healthDataRecordsResilientProvider =
 
   return current;
 });
+
+/// Method channel for scheduling background activity synchronization work.
+///
+/// Communicates with the native Android side to enqueue/cancel WorkManager
+/// periodic work and to read/write the `shareActivityData` preference in
+/// Android SharedPreferences (used by the background worker).
+final _activitySyncWorkerChannel = MethodChannel('fitnep/activity_sync_worker');
+
+/// Whether background activity synchronization work is scheduled.
+///
+/// This provider does not persist across app restarts; scheduling is
+/// re-established in `FitNepApp.build` whenever a signed-in client is
+/// detected.
+final backgroundSyncScheduledProvider = Provider<bool>((ref) {
+  // Initial value is false; scheduling happens imperatively via
+  // [scheduleBackgroundSync] / [cancelBackgroundSync].
+  return false;
+});
+
+/// Schedules periodic background activity synchronization work.
+///
+/// Requires a [uid] matching the authenticated client. The work runs every
+/// 15 minutes (minimum WorkManager periodic interval) with a network
+/// constraint.
+Future<void> scheduleBackgroundSync(String uid) async {
+  await _activitySyncWorkerChannel.invokeMethod(
+    'scheduleBackgroundSync',
+    <String, dynamic>{'uid': uid},
+  );
+}
+
+/// Cancels all periodic background activity synchronization work.
+Future<void> cancelBackgroundSync() async {
+  await _activitySyncWorkerChannel.invokeMethod('cancelBackgroundSync');
+}
+
+/// Reads the `shareActivityData` preference from Android SharedPreferences.
+///
+/// This is used by the background worker to verify that sharing remains
+/// enabled during every execution.
+Future<bool> getShareActivityData() async {
+  final result = await _activitySyncWorkerChannel.invokeMethod<bool>(
+    'getShareActivityData',
+  );
+  return result ?? false;
+}
+
+/// Writes the `shareActivityData` preference to Android SharedPreferences.
+///
+/// Called from the UI when the client changes their activity-data sharing
+/// choice, so the background worker can read it during execution.
+Future<void> setShareActivityData(bool enabled) async {
+  await _activitySyncWorkerChannel.invokeMethod(
+    'setShareActivityData',
+    <String, dynamic>{'enabled': enabled},
+  );
+}

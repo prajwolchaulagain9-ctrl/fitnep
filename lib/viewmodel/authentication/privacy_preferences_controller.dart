@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../view/routes/route_access_gate.dart';
@@ -34,6 +35,12 @@ class PrivacyPreferencesController extends AsyncNotifier<PrivacyPreferences> {
   Future<PrivacyPreferences> build() async {
     final repository = ref.watch(privacyPreferencesRepositoryProvider);
     final preferences = await repository.loadPreferences();
+    // Persist the activity-data sharing preference locally so the background
+    // worker can read it during every execution.
+    await _activitySyncWorkerChannel.invokeMethod(
+      'setShareActivityData',
+      <String, dynamic>{'enabled': preferences.shareActivityData},
+    );
     if (preferences.shareMealPhotos &&
         ref.mounted &&
         identical(ref.read(privacyPreferencesRepositoryProvider), repository)) {
@@ -52,6 +59,14 @@ class PrivacyPreferencesController extends AsyncNotifier<PrivacyPreferences> {
           saved.shareMealPhotos) {
         _resumeMealPhotoUploads();
       }
+      // Persist the activity-data sharing preference locally so the background
+      // worker can read it during every execution.
+      if (category == PrivacySharingCategory.activityData) {
+        await _activitySyncWorkerChannel.invokeMethod(
+          'setShareActivityData',
+          <String, dynamic>{'enabled': saved.shareActivityData},
+        );
+      }
     }
   }
 
@@ -68,3 +83,7 @@ class PrivacyPreferencesController extends AsyncNotifier<PrivacyPreferences> {
     );
   }
 }
+
+/// Method channel for persisting the activity-data sharing preference to
+/// Android SharedPreferences, where the background worker can read it.
+final _activitySyncWorkerChannel = MethodChannel('fitnep/activity_sync_worker');

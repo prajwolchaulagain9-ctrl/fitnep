@@ -4,15 +4,24 @@ import android.Manifest
 import android.app.Activity
 import android.app.UiModeManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import androidx.work.Configuration
 import com.fitnep.app.health_connect.HealthConnectPlugin
+import com.fitnep.app.health_connect.HealthConnectBackgroundWorker
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import androidx.work.WorkManager
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequest
+import androidx.work.NetworkType
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
     private var mealPermissionResult: MethodChannel.Result? = null
@@ -20,6 +29,14 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         HealthConnectPlugin.registerWith(this, flutterEngine)
+
+        // Initialize WorkManager for background activity synchronization
+        WorkManager.initialize(
+            this,
+            Configuration.Builder()
+                .setMinimumLoggingLevel(android.util.Log.DEBUG)
+                .build()
+        )
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitnep/launcher_icon")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setMode") {
@@ -78,6 +95,61 @@ class MainActivity : FlutterActivity() {
                     result.error("meal-reminders-unavailable", error.message, null)
                 }
             }
+
+        // Activity sync worker channel for background synchronization scheduling
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WORKER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "scheduleBackgroundSync" -> {
+                        val uid = call.argument<String>("uid") ?: run {
+                            result.error("missing_uid", "UID is required", null)
+                            return@setMethodCallHandler
+                        }
+                        scheduleBackgroundSync(uid)
+                        result.success(null)
+                    }
+                    "cancelBackgroundSync" -> {
+                        cancelBackgroundSync()
+                        result.success(null)
+                    }
+                    "getShareActivityData" -> {
+                        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        val enabled = prefs.getBoolean(KEY_SHARE_ACTIVITY_DATA, false)
+                        result.success(enabled)
+                    }
+                    "setShareActivityData" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        prefs.edit().putBoolean(KEY_SHARE_ACTIVITY_DATA, enabled).apply()
+                        Log.d(TAG, "share_activity_data set to $enabled")
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun scheduleBackgroundSync(uid: String) {
+        Log.d(TAG, "scheduleBackgroundSync → scheduling periodic work for uid=$uid")
+        val workRequest = PeriodicWorkRequest.Builder(
+            HealthConnectBackgroundWorker::class.java,
+            15, TimeUnit.MINUTES
+        )
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+            )
+            .build()
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.REPLACE, workRequest)
+        Log.d(TAG, "scheduleBackgroundSync → work enqueued")
+    }
+
+    private fun cancelBackgroundSync() {
+        Log.d(TAG, "cancelBackgroundSync → canceling periodic work")
+        WorkManager.getInstance(this).cancelUniqueWork(WORK_NAME)
+        Log.d(TAG, "cancelBackgroundSync → work canceled")
     }
 
     private fun reminderAccess(weight: Boolean): String {
@@ -169,5 +241,10 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val MEAL_PERMISSION_REQUEST = 6105
         const val NOTIFICATION_PERMISSION_REQUESTED = "asked_meal_notification_permission"
+        const val TAG = "MainActivity"
+        const val WORKER_CHANNEL = "fitnep/activity_sync_worker"
+        const val WORK_NAME = "fitnep_background_activity_sync"
+        const val PREFS_NAME = "fitnep_sync_prefs"
+        const val KEY_SHARE_ACTIVITY_DATA = "share_activity_data"
     }
 }
