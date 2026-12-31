@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/health_data_record.dart';
 import '../../model/shared/app_config.dart';
 import '../../repo/client/health_data_repository.dart';
+import '../../repo/shared/firebase_providers.dart';
 import '../authentication/authentication_controller.dart'
     show authenticationStateProvider;
 import '../authentication/privacy_preferences_controller.dart'
@@ -257,4 +259,26 @@ final healthDataSyncProvider = Provider.autoDispose.family<void, String>((
     active = false;
     lifecycle.dispose();
   });
+});
+
+/// Streams the last successful activity synchronization timestamp for [uid].
+///
+/// Reads from the `activity_sync_state/metadata` document written by
+/// `healthDataSyncController.sync()` after a successful real-data sync.
+/// Returns `null` when no successful synchronization has occurred yet.
+final healthDataLastSyncProvider =
+    StreamProvider.family<DateTime?, String>((ref, uid) {
+  final firestore = ref.watch(firestoreProvider);
+  return firestore
+      .collection('client_records')
+      .doc(uid)
+      .collection('activity_sync_state')
+      .doc('metadata')
+      .snapshots()
+      .map((snapshot) {
+        if (!snapshot.exists) return null;
+        final timestamp = snapshot.get('last_successful_sync');
+        if (timestamp == null) return null;
+        return timestamp is Timestamp ? timestamp.toDate() : null;
+      });
 });

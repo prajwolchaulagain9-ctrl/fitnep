@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../model/client/health_data_record.dart';
 import '../../../repo/shared/friendly_error.dart';
+import '../../../viewmodel/authentication/authentication_controller.dart'
+    show authenticationStateProvider;
 import '../../../viewmodel/client/client_health_data.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
@@ -25,6 +28,11 @@ class ClientHealthDataPage extends ConsumerWidget {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status == HealthConnectStatus.granted;
     final today = ref.watch(healthDataTodayProvider);
+    final authState = ref.watch(authenticationStateProvider);
+    final uid = authState.asData?.value?.uid;
+    final lastSync = uid != null && connected
+        ? ref.watch(healthDataLastSyncProvider(uid))
+        : null;
     final todayDesc = today.when(
       data: (d) =>
           'steps=${d.totalSteps} minutes=${d.totalActiveMinutes} hasData=${d.hasData} source=${d.sourceDisplayLabel}',
@@ -98,6 +106,36 @@ class ClientHealthDataPage extends ConsumerWidget {
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
+                          if (lastSync != null)
+                            lastSync.when(
+                              data: (lastSyncTime) => Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xxs,
+                                ),
+                                child: Text(
+                                  lastSyncTime == null
+                                      ? 'Not synchronized yet'
+                                      : 'Last synced: ${DateFormat.yMd().add_jm().format(lastSyncTime.toLocal())}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color:
+                                        theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              loading: () => Padding(
+                                padding: const EdgeInsets.only(
+                                  top: AppSpacing.xxs,
+                                ),
+                                child: Text(
+                                  'Last synced: Checking…',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color:
+                                        theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              error: (error, stackTrace) => const SizedBox.shrink(),
+                            ),
                         ],
                       ),
                     ),

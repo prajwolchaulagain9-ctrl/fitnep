@@ -1,4 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart' show SetOptions;
+import 'package:cloud_firestore/cloud_firestore.dart'
+    show FieldValue, SetOptions;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,18 +25,23 @@ const _hcSyncTag = 'HealthConnectSync';
 /// UI can reflect ongoing work without interrupting the currently visible data.
 ///
 /// [lastError] holds the most recent synchronization failure message, if any.
+///
+/// [lastSuccessfulSync] holds the time of the last successful synchronization,
+/// so the UI can display when activity data was last synchronized to Firestore.
 class HealthDataSyncStatus {
   const HealthDataSyncStatus({
     required this.paused,
     required this.pendingTasks,
     this.isSyncing = false,
     this.lastError,
+    this.lastSuccessfulSync,
   });
 
   final bool paused;
   final Set<String> pendingTasks;
   final bool isSyncing;
   final String? lastError;
+  final DateTime? lastSuccessfulSync;
 }
 
 /// Controls whether health-data reads are allowed.
@@ -56,6 +62,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
       pendingTasks: state.pendingTasks,
       isSyncing: state.isSyncing,
       lastError: state.lastError,
+      lastSuccessfulSync: state.lastSuccessfulSync,
     );
   }
 
@@ -67,6 +74,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
       pendingTasks: state.pendingTasks,
       isSyncing: state.isSyncing,
       lastError: state.lastError,
+      lastSuccessfulSync: state.lastSuccessfulSync,
     );
   }
 
@@ -105,7 +113,10 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
   }
 
   /// Marks a synchronization task as completed successfully.
-  void completeSync(String taskId) {
+  ///
+  /// When [lastSuccessfulSync] is provided, it updates the in-memory status
+  /// so the UI can reflect the latest successful sync time immediately.
+  void completeSync(String taskId, {DateTime? lastSuccessfulSync}) {
     final updated = Set<String>.from(state.pendingTasks)..remove(taskId);
     debugPrint('$_hcSyncTag · completeSync → $taskId (remaining=${updated.length})');
     state = HealthDataSyncStatus(
@@ -113,6 +124,7 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
       pendingTasks: updated,
       isSyncing: updated.isNotEmpty,
       lastError: null,
+      lastSuccessfulSync: lastSuccessfulSync ?? state.lastSuccessfulSync,
     );
   }
 
@@ -195,9 +207,23 @@ class _HealthDataSyncController extends Notifier<HealthDataSyncStatus> {
       }
       await batch.commit();
 
+      // Persist the last successful sync timestamp for the authenticated client.
+      // Written only for real (non-mock) successful synchronizations, after all
+      // activity records have been committed. Future background sync uses the
+      // same path, so the timestamp stays consistent across both.
+      await firestore
+          .collection('client_records')
+          .doc(user.uid)
+          .collection('activity_sync_state')
+          .doc('metadata')
+          .set({
+        'uid': user.uid,
+        'last_successful_sync': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
       debugPrint(
           '$_hcSyncTag · sync → wrote ${result.records.length} activity records to Firestore');
-      completeSync(taskId);
+      completeSync(taskId, lastSuccessfulSync: DateTime.now());
     } on Exception catch (e) {
       failSync(taskId, e.toString());
     }

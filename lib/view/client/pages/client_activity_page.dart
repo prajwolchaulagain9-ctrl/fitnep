@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 
 import '../../../model/client/health_data_record.dart';
 import '../../../viewmodel/client/client_health_data.dart';
+import '../../../viewmodel/authentication/authentication_controller.dart'
+    show authenticationStateProvider;
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// A dedicated screen that shows the client's daily activity: steps, distance,
@@ -17,6 +19,8 @@ class ClientActivityPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final today = ref.watch(healthDataTodayProvider);
+    final authState = ref.watch(authenticationStateProvider);
+    final uid = authState.asData?.value?.uid;
 
     return Scaffold(
       appBar: FitAppBar(
@@ -37,6 +41,11 @@ class ClientActivityPage extends ConsumerWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           _DataSourceBanner(today: today),
+          const SizedBox(height: AppSpacing.md),
+          if (uid != null)
+            _LastSyncBanner(
+              lastSync: ref.watch(healthDataLastSyncProvider(uid)),
+            ),
           const SizedBox(height: AppSpacing.section),
           _MetricGrid(today: today),
           const SizedBox(height: AppSpacing.section),
@@ -76,6 +85,43 @@ class _DataSourceBanner extends ConsumerWidget {
         title: 'Could not load data source',
         message: error.toString(),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
+      ),
+    );
+  }
+}
+
+/// A banner showing the time of the last successful activity synchronization.
+class _LastSyncBanner extends ConsumerWidget {
+  const _LastSyncBanner({required this.lastSync});
+
+  final AsyncValue<DateTime?> lastSync;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return lastSync.when(
+      data: (lastSyncTime) => FitNotice(
+        title: lastSyncTime == null
+            ? 'Not synchronized yet'
+            : 'Last synchronized',
+        message: lastSyncTime == null
+            ? 'Activity data will be synchronized when you open FitNep.'
+            : DateFormat.yMd().add_jm().format(lastSyncTime.toLocal()),
+        tone: lastSyncTime == null ? FitTone.warning : FitTone.info,
+        icon: lastSyncTime == null
+            ? Icons.cloud_off_rounded
+            : Icons.schedule_rounded,
+      ),
+      loading: () => const FitNotice(
+        title: 'Last synchronized',
+        message: 'Checking…',
+        tone: FitTone.neutral,
+        icon: Icons.schedule_rounded,
+      ),
+      error: (error, stackTrace) => const FitNotice(
+        title: 'Last synchronized',
+        message: 'Could not load sync time.',
+        tone: FitTone.danger,
+        icon: Icons.error_outline_rounded,
       ),
     );
   }
