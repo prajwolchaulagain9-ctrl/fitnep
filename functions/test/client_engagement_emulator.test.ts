@@ -277,7 +277,14 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     assert.equal((await db.collection("client_water_targets/client/history").get()).size, 2);
     const audits = await db.collection("audit_events").where("action", "==", "water_target.updated").get();
     assert.deepEqual(audits.docs.map(event => event.get("actor_id")), ["dietitian", "dietitian"]);
-    assert.doesNotMatch(JSON.stringify(audits.docs.map(event => event.data())), /2600|2800/);
+    // Generated IDs and timestamp digits can coincidentally contain a target amount.
+    for (const event of audits.docs) {
+      const { id, correlation_id, occurred_at, ...payload } = event.data();
+      assert.equal(id, event.id);
+      assert.match(correlation_id, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i);
+      assert.ok(occurred_at instanceof Timestamp);
+      assert.doesNotMatch(JSON.stringify(payload), /2600|2800/);
+    }
     // Without nutrition sharing, or once reassigned, the dietitian loses both.
     await setSharing(false);
     await read("dietitian").expect(403);
