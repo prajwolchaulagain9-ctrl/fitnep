@@ -1,9 +1,15 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/health_data_record.dart';
 import '../../model/shared/app_config.dart';
 import '../../repo/client/health_data_repository.dart';
+import '../authentication/authentication_controller.dart'
+    show authenticationStateProvider;
+import '../authentication/privacy_preferences_controller.dart'
+    show privacyPreferencesControllerProvider;
 import 'health_connect_service.dart'
     show HealthConnectService, HealthConnectStatus;
 export 'health_connect_service.dart' show HealthConnectStatus;
@@ -184,4 +190,71 @@ final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
       '$_hcConnTag · healthDataTodayProvider → records result: hasData=${result.hasData} '
       'recordCount=${result.records.length} hasError=${result.hasError} error=${result.error}');
   return HealthDataToday.fromRecords(result.records);
+});
+
+/// Synchronizes activity data from Health Connect to Firestore when the app
+/// opens and when it returns to the foreground.
+///
+/// Only syncs when all of the following hold:
+/// - [uid] matches the currently authenticated client's UID.
+/// - Health data is connected (not paused in [healthDataSyncControllerProvider]).
+/// - [shareActivityData] privacy preference is enabled.
+///
+/// Multiple simultaneous synchronization operations are prevented by the
+/// controller's [isSyncing] flag. Rapid repeated synchronization during
+/// lifecycle changes is avoided with a 30-second debounce.
+///
+/// Existing activity screen data remains visible while synchronization runs;
+/// no providers are invalidated during the sync.
+final healthDataSyncProvider = Provider.autoDispose.family<void, String>((
+  ref,
+  uid,
+) {
+  final syncController = ref.read(healthDataSyncControllerProvider.notifier);
+  var active = true;
+  DateTime? lastSyncAt;
+
+  Future<void> sync() async {
+    if (!active || !ref.mounted) return;
+
+    // Avoid unnecessary repeated synchronization during rapid lifecycle changes.
+    final now = DateTime.now();
+    if (lastSyncAt != null &&
+        now.difference(lastSyncAt!) < const Duration(seconds: 30)) {
+      debugPrint('$_hcConnTag · sync → skipped (recent sync within 30s)');
+      return;
+    }
+    lastSyncAt = now;
+
+    // Only sync for the authenticated client whose UID matches.
+    final authState = ref.read(authenticationStateProvider);
+    if (authState.asData?.value?.uid != uid) {
+      debugPrint('$_hcConnTag · sync → not authenticated as $uid');
+      return;
+    }
+
+    // Only sync when the client has enabled activity-data sharing.
+    try {
+      final prefs = await ref.read(privacyPreferencesControllerProvider.future);
+      if (!prefs.shareActivityData) {
+        debugPrint('$_hcConnTag · sync → shareActivityData disabled');
+        return;
+      }
+    } catch (e) {
+      debugPrint('$_hcConnTag · sync → could not read privacy preferences: $e');
+      return;
+    }
+
+    await syncController.sync();
+  }
+
+  // Synchronize when the app opens (first watch of this provider).
+  scheduleMicrotask(sync);
+
+  // Synchronize when the app returns to the foreground.
+  final lifecycle = AppLifecycleListener(onResume: sync);
+  ref.onDispose(() {
+    active = false;
+    lifecycle.dispose();
+  });
 });
