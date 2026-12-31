@@ -282,3 +282,62 @@ final healthDataLastSyncProvider =
         return timestamp is Timestamp ? timestamp.toDate() : null;
       });
 });
+
+/// Holds the last successfully loaded activity records so they can be
+/// displayed when a subsequent Health Connect read fails.
+///
+/// [HealthDataResult] instances with data and no error are cached. Results
+/// with errors or no data never replace a cached result, so previous activity
+/// data is never lost by a failed refresh.
+class HealthDataCache extends Notifier<HealthDataResult?> {
+  @override
+  HealthDataResult? build() => null;
+
+  /// Stores [result] only when it contains data and no error.
+  void update(HealthDataResult result) {
+    if (!result.hasError && result.hasData) {
+      state = result;
+    }
+  }
+
+  /// Clears the cached result (for example, when the client disconnects).
+  void clear() {
+    state = null;
+  }
+}
+
+/// Cache of the last successful activity records read from Health Connect.
+final healthDataCacheProvider =
+    NotifierProvider<HealthDataCache, HealthDataResult?>(
+  HealthDataCache.new,
+);
+
+/// Reads activity data from Health Connect, falling back to the last
+/// successfully cached result when the read fails.
+///
+/// When [healthDataRecordsProvider] succeeds, its result is cached and
+/// returned. When it fails but a cached result exists, the cached records are
+/// returned with [HealthDataResult.hasError] set to true and [error] carrying
+/// the failure message, so the UI can display previous data alongside a retry
+/// option. When there is no cache, the error result is returned unchanged.
+final healthDataRecordsResilientProvider =
+    FutureProvider<HealthDataResult>((ref) async {
+  final current = await ref.watch(healthDataRecordsProvider.future);
+
+  if (!current.hasError) {
+    ref.read(healthDataCacheProvider.notifier).update(current);
+    return current;
+  }
+
+  final cache = ref.read(healthDataCacheProvider);
+  if (cache != null && cache.hasData) {
+    return HealthDataResult(
+      records: cache.records,
+      hasError: true,
+      error: current.error,
+      isLoading: false,
+    );
+  }
+
+  return current;
+});

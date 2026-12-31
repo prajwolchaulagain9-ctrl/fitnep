@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../model/client/health_data_record.dart';
-import '../../../viewmodel/client/client_health_data.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart'
     show authenticationStateProvider;
+import '../../../viewmodel/client/client_health_data.dart';
+import '../../../viewmodel/client/health_data_sync_controller.dart'
+    show healthDataSyncControllerProvider;
 import '../../../widgets/ui/fitnep_ui.dart';
 
 /// A dedicated screen that shows the client's daily activity: steps, distance,
@@ -21,6 +23,7 @@ class ClientActivityPage extends ConsumerWidget {
     final today = ref.watch(healthDataTodayProvider);
     final authState = ref.watch(authenticationStateProvider);
     final uid = authState.asData?.value?.uid;
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
 
     return Scaffold(
       appBar: FitAppBar(
@@ -40,14 +43,30 @@ class ClientActivityPage extends ConsumerWidget {
                 'from your device.',
           ),
           const SizedBox(height: AppSpacing.md),
-          _DataSourceBanner(today: today),
+          _DataSourceBanner(
+            today: today,
+            syncError: syncStatus.lastError,
+            onRetry: syncStatus.isSyncing
+                ? null
+                : () => ref
+                    .read(healthDataSyncControllerProvider.notifier)
+                    .sync(),
+          ),
           const SizedBox(height: AppSpacing.md),
           if (uid != null)
             _LastSyncBanner(
               lastSync: ref.watch(healthDataLastSyncProvider(uid)),
             ),
           const SizedBox(height: AppSpacing.section),
-          _MetricGrid(today: today),
+          _MetricGrid(
+            today: today,
+            syncError: syncStatus.lastError,
+            onRetry: syncStatus.isSyncing
+                ? null
+                : () => ref
+                    .read(healthDataSyncControllerProvider.notifier)
+                    .sync(),
+          ),
           const SizedBox(height: AppSpacing.section),
           _RecordsSection(),
         ],
@@ -59,9 +78,15 @@ class ClientActivityPage extends ConsumerWidget {
 /// A banner that identifies whether the displayed data comes from Health
 /// Connect or from demo fixtures.
 class _DataSourceBanner extends ConsumerWidget {
-  const _DataSourceBanner({required this.today});
+  const _DataSourceBanner({
+    required this.today,
+    this.syncError,
+    this.onRetry,
+  });
 
   final AsyncValue<HealthDataToday> today;
+  final String? syncError;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -83,8 +108,8 @@ class _DataSourceBanner extends ConsumerWidget {
       loading: () => const FitLoadingState(label: 'Loading…'),
       error: (error, _) => FitInlineError(
         title: 'Could not load data source',
-        message: error.toString(),
-        onRetry: () => ref.invalidate(healthDataRecordsProvider),
+        message: syncError ?? error.toString(),
+        onRetry: onRetry,
       ),
     );
   }
@@ -129,9 +154,15 @@ class _LastSyncBanner extends ConsumerWidget {
 
 /// A 2x2 grid of the four daily activity measurements.
 class _MetricGrid extends ConsumerWidget {
-  const _MetricGrid({required this.today});
+  const _MetricGrid({
+    required this.today,
+    this.syncError,
+    this.onRetry,
+  });
 
   final AsyncValue<HealthDataToday> today;
+  final String? syncError;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -224,8 +255,8 @@ class _MetricGrid extends ConsumerWidget {
       ),
       error: (error, _) => FitInlineError(
         title: 'Could not load activity data',
-        message: error.toString(),
-        onRetry: () => ref.invalidate(healthDataRecordsProvider),
+        message: syncError ?? error.toString(),
+        onRetry: onRetry,
       ),
     );
   }
@@ -382,15 +413,39 @@ class _RecordsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final records = ref.watch(healthDataRecordsProvider);
+    final records = ref.watch(healthDataRecordsResilientProvider);
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
     return records.when(
       data: (result) {
-        if (result.isLoading || result.hasError || !result.hasData) {
-          return const SizedBox.shrink();
+        if (result.isLoading) {
+          return const FitLoadingState(label: 'Loading health data…');
+        }
+        if (!result.hasData) {
+          return FitInlineError(
+            title: 'Could not load activity data',
+            message: result.error ?? 'An unexpected error occurred.',
+            onRetry: syncStatus.isSyncing
+                ? null
+                : () => ref
+                    .read(healthDataSyncControllerProvider.notifier)
+                    .sync(),
+          );
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (result.hasError)
+              FitInlineError(
+                title: 'Could not refresh activity data',
+                message:
+                    'Showing previously saved records. ${result.error ?? ''}',
+                onRetry: syncStatus.isSyncing
+                    ? null
+                    : () => ref
+                        .read(healthDataSyncControllerProvider.notifier)
+                        .sync(),
+              ),
+            const SizedBox(height: AppSpacing.md),
             SectionHeader(
               title: 'Recent activity',
               subtitle: 'Each record is labelled with its source.',
@@ -408,15 +463,24 @@ class _RecordsSection extends ConsumerWidget {
                     ),
                   ),
                   const Divider(height: 1),
-                  for (final record in result.records) _RecordTile(record: record),
+                  for (final record in result.records)
+                    _RecordTile(record: record),
                 ],
               ),
             ),
           ],
         );
       },
-      loading: () => const SizedBox.shrink(),
-      error: (error, _) => const SizedBox.shrink(),
+      loading: () => const FitLoadingState(label: 'Loading health data…'),
+      error: (error, _) => FitInlineError(
+        title: 'Could not load activity data',
+        message: error.toString(),
+        onRetry: syncStatus.isSyncing
+            ? null
+            : () => ref
+                .read(healthDataSyncControllerProvider.notifier)
+                .sync(),
+      ),
     );
   }
 }

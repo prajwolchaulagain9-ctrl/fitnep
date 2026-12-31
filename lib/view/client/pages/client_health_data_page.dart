@@ -8,6 +8,8 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart'
     show authenticationStateProvider;
 import '../../../viewmodel/client/client_health_data.dart';
+import '../../../viewmodel/client/health_data_sync_controller.dart'
+    show healthDataSyncControllerProvider;
 import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
@@ -49,6 +51,7 @@ class ClientHealthDataPage extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(healthDataRecordsProvider);
           await ref.read(healthDataRecordsProvider.future);
+          await ref.read(healthDataSyncControllerProvider.notifier).sync();
         },
         children: [
           const SizedBox(height: AppSpacing.lg),
@@ -295,6 +298,7 @@ class _StepsTodayCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
     return today.when(
       data: (todayData) => _MetricCard(
         icon: Icons.directions_walk_rounded,
@@ -322,6 +326,11 @@ class _StepsTodayCard extends ConsumerWidget {
         tone: FitTone.danger,
         isMock: false,
         error: friendlyErrorMessage(error, action: 'load your steps'),
+        onRetry: syncStatus.isSyncing
+            ? null
+            : () => ref
+                .read(healthDataSyncControllerProvider.notifier)
+                .sync(),
       ),
     );
   }
@@ -336,6 +345,7 @@ class _ActivityMinutesTodayCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
     return today.when(
       data: (todayData) => _MetricCard(
         icon: Icons.fitness_center_rounded,
@@ -365,6 +375,11 @@ class _ActivityMinutesTodayCard extends ConsumerWidget {
         tone: FitTone.danger,
         isMock: false,
         error: friendlyErrorMessage(error, action: 'load your active minutes'),
+        onRetry: syncStatus.isSyncing
+            ? null
+            : () => ref
+                .read(healthDataSyncControllerProvider.notifier)
+                .sync(),
       ),
     );
   }
@@ -380,6 +395,7 @@ class _MetricCard extends StatelessWidget {
     required this.tone,
     this.isMock = false,
     this.error,
+    this.onRetry,
   });
 
   final IconData icon;
@@ -389,6 +405,7 @@ class _MetricCard extends StatelessWidget {
   final FitTone tone;
   final bool isMock;
   final String? error;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -408,11 +425,27 @@ class _MetricCard extends StatelessWidget {
                     Text(label, style: theme.textTheme.titleMedium),
                     const SizedBox(height: AppSpacing.xxs),
                     if (error != null)
-                      Text(
-                        error!,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            error!,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                          if (onRetry != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.xxs,
+                              ),
+                              child: TextButton.icon(
+                                onPressed: onRetry,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('Retry'),
+                              ),
+                            ),
+                        ],
                       )
                     else
                       Row(
@@ -488,48 +521,73 @@ class _RecordsSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final records = ref.watch(healthDataRecordsProvider);
+    final records = ref.watch(healthDataRecordsResilientProvider);
+    final syncStatus = ref.watch(healthDataSyncControllerProvider);
     return records.when(
       data: (result) {
         if (result.isLoading) {
           return const FitLoadingState(label: 'Loading health data…');
         }
-        if (result.hasError) {
+        if (!result.hasData) {
           return FitInlineError(
             title: 'Could not load health data',
             message: result.error ?? 'An unexpected error occurred.',
-            onRetry: () => ref.invalidate(healthDataRecordsProvider),
+            onRetry: syncStatus.isSyncing
+                ? null
+                : () => ref
+                    .read(healthDataSyncControllerProvider.notifier)
+                    .sync(),
           );
         }
-        if (!result.hasData) {
-          return FitEmptyState(
-            icon: Icons.info_outline_rounded,
-            title: 'No health data yet',
-            message: 'Connect your phone to see steps and activity minutes.',
-          );
-        }
-        return FitCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: AppLayout.cardPadding,
-                child: Text(
-                  'Recent activity',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (result.hasError)
+              FitInlineError(
+                title: 'Could not refresh health data',
+                message:
+                    'Showing previously saved records. ${result.error ?? ''}',
+                onRetry: syncStatus.isSyncing
+                    ? null
+                    : () => ref
+                        .read(healthDataSyncControllerProvider.notifier)
+                        .sync(),
               ),
-              const Divider(height: 1),
-              for (final record in result.records) _RecordTile(record: record),
-            ],
-          ),
+            const SizedBox(height: AppSpacing.md),
+            SectionHeader(
+              title: 'Recent activity',
+              subtitle: 'Each record is labelled with its source.',
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FitCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: AppLayout.cardPadding,
+                    child: Text(
+                      'Recent activity',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  for (final record in result.records)
+                    _RecordTile(record: record),
+                ],
+              ),
+            ),
+          ],
         );
       },
       loading: () => const FitLoadingState(label: 'Loading health data…'),
       error: (error, _) => FitInlineError(
         title: 'Could not load health data',
-        message: friendlyErrorMessage(error, action: 'load your health data'),
-        onRetry: () => ref.invalidate(healthDataRecordsProvider),
+        message: error.toString(),
+        onRetry: syncStatus.isSyncing
+            ? null
+            : () => ref
+                .read(healthDataSyncControllerProvider.notifier)
+                .sync(),
       ),
     );
   }
