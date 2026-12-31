@@ -167,6 +167,101 @@ class HealthConnectService {
     }
   }
 
+  /// Whether background read of Health Connect data is supported on this
+  /// device.
+  ///
+  /// Returns true when the installed Health Connect app supports the
+  /// `FEATURE_READ_HEALTH_DATA_IN_BACKGROUND` feature. Returns false when
+  /// Health Connect is unavailable, the feature is not supported, or the
+  /// platform call fails.
+  Future<bool> isBackgroundReadSupported() async {
+    if (!_supported) return false;
+    debugPrint('$_hcTag · isBackgroundReadSupported → calling native');
+    try {
+      final supported =
+          await _channel.invokeMethod<bool>('isBackgroundReadSupported') == true;
+      debugPrint('$_hcTag · isBackgroundReadSupported → native response: $supported');
+      return supported;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · isBackgroundReadSupported → PlatformException: ${e.message}');
+      return false;
+    }
+  }
+
+  /// The current background-read permission status for Health Connect data.
+  ///
+  /// Returns a map with `granted` and `denied` lists. Background reads require
+  /// both the `READ_HEALTH_DATA_IN_BACKGROUND` manifest permission and the
+  /// Health Connect background-read permission granted through the system.
+  Future<Map<String, List<String>>> getBackgroundReadPermissionStatus() async {
+    if (!_supported) return {'granted': <String>[], 'denied': <String>[]};
+    debugPrint('$_hcTag · getBackgroundReadPermissionStatus → calling native');
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getBackgroundReadPermissionStatus',
+      );
+      if (result == null) {
+        return {'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+      }
+      final granted =
+          (result['granted'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      final denied =
+          (result['denied'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      debugPrint(
+        '$_hcTag · getBackgroundReadPermissionStatus → native response: granted=$granted denied=$denied',
+      );
+      return {'granted': granted, 'denied': denied};
+    } on MissingPluginException {
+      return {'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · getBackgroundReadPermissionStatus → PlatformException: ${e.message}');
+      return {'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+    }
+  }
+
+  /// Requests Health Connect background-read permission.
+  ///
+  /// Returns a map with `outcome`, `granted`, and `denied`. The system
+  /// permission dialog is shown to the user; this method only returns after
+  /// the user responds. Background read permission requires the
+  /// `READ_HEALTH_DATA_IN_BACKGROUND` manifest permission to be declared.
+  Future<Map<String, List<String>>> requestBackgroundReadPermission() async {
+    if (!_supported) return {'outcome': ['denied'], 'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+    debugPrint('$_hcTag · requestBackgroundReadPermission → calling native');
+    try {
+      final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'requestBackgroundReadPermission',
+      );
+      final outcome = result?['outcome'] as String?;
+      final granted =
+          (result?['granted'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      final denied =
+          (result?['denied'] as List<dynamic>?)?.cast<String>().toList() ??
+              <String>[];
+      debugPrint(
+        '$_hcTag · requestBackgroundReadPermission → native response: outcome=$outcome granted=$granted denied=$denied',
+      );
+      switch (outcome) {
+        case 'granted':
+          return {'outcome': ['granted'], 'granted': granted, 'denied': denied};
+        case 'denied':
+          return {'outcome': ['denied'], 'granted': granted, 'denied': denied};
+        default:
+          return {'outcome': ['notRequested'], 'granted': granted, 'denied': denied};
+      }
+    } on MissingPluginException {
+      return {'outcome': ['denied'], 'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+    } on PlatformException catch (e) {
+      debugPrint('$_hcTag · requestBackgroundReadPermission → PlatformException: ${e.message}');
+      return {'outcome': ['denied'], 'granted': <String>[], 'denied': <String>['READ_HEALTH_DATA_IN_BACKGROUND']};
+    }
+  }
+
   /// Reads today's step count from Health Connect.
   Future<Map<String, dynamic>?> readSteps() async {
     debugPrint('$_hcTag · readSteps → calling native');

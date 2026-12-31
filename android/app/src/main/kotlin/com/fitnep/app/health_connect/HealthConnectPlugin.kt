@@ -3,9 +3,15 @@ package com.fitnep.app.health_connect
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.Permission
@@ -215,6 +221,75 @@ class HealthConnectPlugin private constructor(
             }
             "revokePermissions" -> {
                 result.success(false)
+            }
+            "isBackgroundReadSupported" -> {
+                try {
+                    context.packageManager.getPermissionInfo("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND", 0)
+                    result.success(true)
+                } catch (e: PackageManager.NameNotFoundException) {
+                    result.success(false)
+                }
+            }
+            "getBackgroundReadPermissionStatus" -> {
+                try {
+                    val perm = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+                    val granted = ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+                    result.success(mapOf(
+                        "granted" to if (granted) listOf(perm) else emptyList(),
+                        "denied" to if (granted) emptyList() else listOf(perm)
+                    ))
+                } catch (e: Exception) {
+                    Log.e(TAG, "getBackgroundReadPermissionStatus failed", e)
+                    result.success(mapOf(
+                        "granted" to emptyList<String>(),
+                        "denied" to listOf("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND")
+                    ))
+                }
+            }
+            "requestBackgroundReadPermission" -> {
+                try {
+                    val perm = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+                    if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
+                        result.success(mapOf(
+                            "outcome" to listOf("granted"),
+                            "granted" to listOf(perm),
+                            "denied" to emptyList<String>()
+                        ))
+                    } else {
+                        // Direct the user to app settings where they can grant
+                        // the READ_HEALTH_DATA_IN_BACKGROUND permission.
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null))
+                        if (activity is ComponentActivity) {
+                            val launcher = (activity as ComponentActivity).registerForActivityResult(
+                                ActivityResultContracts.StartActivityForResult()
+                            ) { result: ActivityResult ->
+                                val grantedNow = ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+                                pendingResult?.success(mapOf(
+                                    "outcome" to listOf(if (grantedNow) "granted" else "denied"),
+                                    "granted" to if (grantedNow) listOf(perm) else emptyList<String>(),
+                                    "denied" to if (grantedNow) emptyList<String>() else listOf(perm)
+                                ))
+                                pendingResult = null
+                            }
+                            pendingResult = result
+                            launcher.launch(intent)
+                        } else {
+                            result.success(mapOf(
+                                "outcome" to listOf("denied"),
+                                "granted" to emptyList<String>(),
+                                "denied" to listOf(perm)
+                            ))
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "requestBackgroundReadPermission failed", e)
+                    result.success(mapOf(
+                        "outcome" to listOf("denied"),
+                        "granted" to emptyList<String>(),
+                        "denied" to listOf("android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND")
+                    ))
+                }
             }
             else -> {
                 result.notImplemented()

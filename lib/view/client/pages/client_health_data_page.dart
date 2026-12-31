@@ -8,6 +8,8 @@ import '../../../repo/shared/friendly_error.dart';
 import '../../../viewmodel/authentication/authentication_controller.dart'
     show authenticationStateProvider;
 import '../../../viewmodel/client/client_health_data.dart';
+import '../../../viewmodel/client/health_connect_service.dart'
+    show HealthConnectService;
 import '../../../viewmodel/client/health_data_sync_controller.dart'
     show healthDataSyncControllerProvider;
 import '../../../widgets/ui/fitnep_ui.dart';
@@ -35,6 +37,8 @@ class ClientHealthDataPage extends ConsumerWidget {
     final lastSync = uid != null && connected
         ? ref.watch(healthDataLastSyncProvider(uid))
         : null;
+    final backgroundReadSupported = ref.watch(healthConnectBackgroundReadSupportedProvider);
+    final backgroundReadPermission = ref.watch(healthConnectBackgroundReadPermissionProvider);
     final todayDesc = today.when(
       data: (d) =>
           'steps=${d.totalSteps} minutes=${d.totalActiveMinutes} hasData=${d.hasData} source=${d.sourceDisplayLabel}',
@@ -155,6 +159,16 @@ class ClientHealthDataPage extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: AppSpacing.section),
+          _BackgroundSyncStatusBanner(
+            supported: backgroundReadSupported,
+            permission: backgroundReadPermission,
+            onRequestPermission: () async {
+              final service = HealthConnectService();
+              await service.requestBackgroundReadPermission();
+              ref.invalidate(healthConnectBackgroundReadPermissionProvider);
+            },
           ),
           const SizedBox(height: AppSpacing.section),
           _RecordsSection(),
@@ -658,6 +672,84 @@ class _RecordTile extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A banner showing whether background Health Connect reads are supported
+/// and whether background-read permission is granted.
+class _BackgroundSyncStatusBanner extends ConsumerWidget {
+  const _BackgroundSyncStatusBanner({
+    required this.supported,
+    required this.permission,
+    required this.onRequestPermission,
+  });
+
+  final AsyncValue<bool> supported;
+  final AsyncValue<Map<String, List<String>>> permission;
+  final VoidCallback onRequestPermission;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return supported.when(
+      data: (isSupported) => permission.when(
+        data: (perm) => _buildPermissionUI(context, isSupported, perm),
+        loading: () => const FitNotice(
+          title: 'Background sync',
+          message: 'Checking permission…',
+          tone: FitTone.neutral,
+          icon: Icons.schedule_rounded,
+        ),
+        error: (Object e, StackTrace s) => _buildPermissionUI(context, isSupported, {'granted': <String>[], 'denied': <String>[]}),
+      ),
+      loading: () => const FitNotice(
+        title: 'Background sync',
+        message: 'Checking support…',
+        tone: FitTone.neutral,
+        icon: Icons.schedule_rounded,
+      ),
+      error: (Object e, StackTrace s) => _buildPermissionUI(context, false, {'granted': <String>[], 'denied': <String>[]}),
+    );
+  }
+
+  Widget _buildPermissionUI(BuildContext context, bool isSupported, Map<String, List<String>> perm) {
+    final granted = perm['granted'] ?? <String>[];
+
+    if (!isSupported) {
+      return FitNotice(
+        title: 'Background sync not supported',
+        message:
+            'This device or Health Connect version does not support '
+            'reading activity data in the background. Foreground sync still '
+            'works when you open the app.',
+        tone: FitTone.warning,
+        icon: Icons.cancel_rounded,
+      );
+    }
+
+    if (granted.isNotEmpty) {
+      return FitNotice(
+        title: 'Background sync enabled',
+        message:
+            'Activity data is synchronized in the background when the device '
+            'allows it.',
+        tone: FitTone.success,
+        icon: Icons.cloud_sync_rounded,
+      );
+    }
+
+    return FitNotice(
+      title: 'Background sync permission needed',
+      message:
+          'Background activity synchronization is supported but not granted. '
+          'Grant it to keep your records up to date when the app is closed.',
+      tone: FitTone.info,
+      icon: Icons.schedule_rounded,
+      action: TextButton.icon(
+        onPressed: onRequestPermission,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Request permission'),
       ),
     );
   }

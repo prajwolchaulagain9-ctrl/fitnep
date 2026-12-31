@@ -283,6 +283,27 @@ final healthDataLastSyncProvider =
       });
 });
 
+/// Whether background reads are supported by the installed Health Connect
+/// version on this device.
+///
+/// Returns `false` when Health Connect is unavailable, the feature is not
+/// supported, or the platform call fails.
+final healthConnectBackgroundReadSupportedProvider =
+    FutureProvider<bool>((ref) async {
+  final service = HealthConnectService();
+  return service.isBackgroundReadSupported();
+});
+
+/// The current background-read permission status for Health Connect data.
+///
+/// Returns a map with `granted` and `denied` lists of permission
+/// descriptions. When `granted` is non-empty, background reads are permitted.
+final healthConnectBackgroundReadPermissionProvider =
+    FutureProvider<Map<String, List<String>>>((ref) async {
+  final service = HealthConnectService();
+  return service.getBackgroundReadPermissionStatus();
+});
+
 /// Holds the last successfully loaded activity records so they can be
 /// displayed when a subsequent Health Connect read fails.
 ///
