@@ -5,6 +5,7 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:fitnep/constants/app_assets.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/widgets/fitnep_wordmark.dart';
 import 'package:flutter/material.dart';
@@ -12,8 +13,11 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _logoWidth = 180.0;
-const _logoHeight = 173.0;
+const _logoWidth = 148.0;
+const _logoHeight = 124.0;
+const _captureHeight = 144.0;
+// The visible artwork starts below the top of the Flutter widget.
+const _logoTop = 14.0;
 const _androidSplashSize = 288.0;
 const _androidDensities = {
   'mdpi': 1.0,
@@ -47,8 +51,10 @@ void main() {
                 key: captureKey,
                 child: const SizedBox(
                   width: _logoWidth,
-                  height: _logoHeight,
-                  child: Center(child: FitNepWordmark(width: _logoWidth)),
+                  height: _captureHeight,
+                  child: Center(
+                    child: FitNepWordmark.transparent(width: _logoWidth),
+                  ),
                 ),
               ),
             ),
@@ -57,7 +63,7 @@ void main() {
       );
       await tester.runAsync(() async {
         await precacheImage(
-          const AssetImage(FitNepWordmark.assetPath),
+          const AssetImage(AppAssets.transparentWordmark),
           tester.element(find.byType(FitNepWordmark)),
         );
       });
@@ -76,7 +82,7 @@ void main() {
             final directory =
                 'android/app/src/main/res/drawable$appearance-$density';
             await _writePng(logo, '$directory/fitnep_splash.png', scale);
-            // Android 12 and later mask the icon around its center.
+            // Android 12+ masks a background-free 288 dp icon to a 192 dp circle.
             await _writePng(
               logo,
               '$directory/fitnep_splash_android12.png',
@@ -111,11 +117,17 @@ Future<void> _writePng(
   final height = ((canvasSize ?? _logoHeight) * scale).round();
   final logoWidth = (_logoWidth * scale).roundToDouble();
   final logoHeight = (_logoHeight * scale).roundToDouble();
+  final captureScale = logo.height / _captureHeight;
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
   canvas.drawImageRect(
     logo,
-    Rect.fromLTWH(0, 0, logo.width.toDouble(), logo.height.toDouble()),
+    Rect.fromLTWH(
+      0,
+      _logoTop * captureScale,
+      logo.width.toDouble(),
+      _logoHeight * captureScale,
+    ),
     Rect.fromLTWH(
       (width - logoWidth) / 2,
       (height - logoHeight) / 2,
