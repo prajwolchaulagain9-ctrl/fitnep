@@ -48,15 +48,17 @@ export async function foodSwap(db: Firestore, tx: Transaction, client: string, d
   const options = [];
   // Repeated swaps stay anchored to the published food and calorie target.
   const choices = await approvedAlternatives(db, tx, client, planned.food_id);
-  for (const { owner, approval, item } of choices) {
+  for (const { assignment, approval, item } of choices) {
     if (item.food_id === original.food_id) continue;
     const candidate = matchServing(planned, item)?.replacement;
     if (!candidate) continue;
-    const token = digest([identity, index, current.get("event_id") ?? null, owner, approval, candidate]);
+    const { team, data } = assignment;
+    const token = digest([identity, index, current.get("event_id") ?? null, team.dietitianId,
+      data.version ?? null, data.assigned_at ?? null, approval, candidate]);
     if (input.action === "confirm" && input.token === token) {
       const event = ref.collection("history").doc();
       const record = { ...identity, client_id: client, day: day.day, index, original, replacement: candidate,
-        dietitian_id: owner, approval_id: approval.individualApprovalId, list_ids: approval.exchangeListIds,
+        dietitian_id: team.dietitianId, approval_id: approval.individualApprovalId, list_ids: approval.exchangeListIds,
         list_id: approval.exchangeListIds[0] ?? null, event_id: event.id, confirmed_at: FieldValue.serverTimestamp() };
       tx.create(event, record);
       tx.set(ref, record);

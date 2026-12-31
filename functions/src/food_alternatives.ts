@@ -98,7 +98,8 @@ function restrictionTerms(intake: ClientIntakeRecord, preference: unknown) {
 
 export function alternativeSource(name: string) {
   const key = normalizeFoodName(name);
-  return foodCatalogueSeed.find(food => food.id === commonNames[key] || names(food).includes(key));
+  const matches = foodCatalogueSeed.filter(food => food.id === commonNames[key] || names(food).includes(key));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function alternativeFilter(intake: ClientIntakeRecord, preference: unknown) {

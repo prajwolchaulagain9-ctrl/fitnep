@@ -61,7 +61,7 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
     setState(() => saving = true);
     try {
       await request(selected!.token);
-      if (mounted) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
         messenger.showMessage(

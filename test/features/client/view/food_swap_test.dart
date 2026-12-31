@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fitnep/model/client/client_meals.dart';
 import 'package:fitnep/repo/authorization/authorization_repository.dart';
 import 'package:fitnep/view/client/widgets/food_swap_sheet.dart';
@@ -46,6 +48,7 @@ const schedule = <String, dynamic>{
 
 class _Api extends Fake implements AuthorizationRepository {
   final calls = <Map<String, dynamic>>[];
+  Completer<Map<String, dynamic>>? confirmation;
   @override
   Future<Map<String, dynamic>> request(
     String path, {
@@ -54,19 +57,44 @@ class _Api extends Fake implements AuthorizationRepository {
     Map<String, dynamic>? query,
     Map<String, dynamic>? extra,
   }) async {
+    expect(path, 'clients/client/daily-meals/swaps');
+    expect(method, 'POST');
     calls.add(data!);
-    return data['action'] == 'confirm'
-        ? {'confirmed': true}
-        : {
-            'original': rice,
-            'options': [
-              {'token': 'approved', 'replacement': quinoa},
-            ],
-          };
+    if (data['action'] == 'confirm') {
+      if (confirmation case final pending?) return pending.future;
+      return {'confirmed': true};
+    }
+    return {
+      'original': rice,
+      'options': [
+        {'token': 'approved', 'replacement': quinoa},
+      ],
+    };
   }
 }
 
 void main() {
+  Future<void> openSwap(WidgetTester tester, _Api api) async {
+    final day = clientMealDayFromJson(schedule)!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: FoodSwapButton(
+              clientId: 'client',
+              day: day,
+              meal: day.meals.first,
+              index: 0,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Swap food'));
+    await tester.pumpAndSettle();
+  }
+
   test('the daily view changes only the selected meal and keeps the published plan', () {
     final day = clientMealDayFromJson({
       ...schedule,
@@ -74,7 +102,11 @@ void main() {
         {'meal_key': 'meal-0', 'index': 0, 'replacement': quinoa},
       ],
     })!;
-    expect(day.meals.first.foods.single, (name: 'Quinoa', portion: '215 g'));
+    expect(day.meals.first.foods.single, (
+      name: 'Quinoa',
+      portion: '215 g',
+      foodId: 'quinoa-cooked',
+    ));
     expect(day.meals.last.foods.single.name, 'Bhat');
     expect(day.version, 2);
     expect(
@@ -87,24 +119,7 @@ void main() {
     'review compares both servings and sends only the selected token on confirmation',
     (tester) async {
       final api = _Api();
-      final day = clientMealDayFromJson(schedule)!;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [authorizationRepositoryProvider.overrideWithValue(api)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: FoodSwapButton(
-                clientId: 'client',
-                day: day,
-                meal: day.meals.first,
-                index: 0,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('Swap food'));
-      await tester.pumpAndSettle();
+      await openSwap(tester, api);
       expect(find.text('Confirm swap'), findsNothing);
       await tester.tap(find.text('Quinoa'));
       await tester.pumpAndSettle();
@@ -112,8 +127,13 @@ void main() {
       expect(find.text('215 g'), findsOneWidget);
       expect(find.text('258.0 kcal'), findsNWidgets(2));
       expect(api.calls.single['action'], 'preview');
+      final pending = api.confirmation = Completer();
       await tester.tap(find.text('Confirm swap'));
       await tester.pumpAndSettle();
+      final saving = find.widgetWithText(FilledButton, 'Saving…');
+      expect(tester.widget<FilledButton>(saving).onPressed, isNull);
+      await tester.tap(saving, warnIfMissed: false);
+      expect(api.calls, hasLength(2));
       expect(api.calls.last, {
         'action': 'confirm',
         'token': 'approved',
@@ -123,7 +143,37 @@ void main() {
         'plan_version': 2,
         'plan_id': 'plan-1',
       });
+      pending.completeError(StateError('Approval changed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm swap'), findsNothing);
+      api.confirmation = null;
+      await tester.tap(find.text('Reload options'));
+      await tester.pumpAndSettle();
+      expect(api.calls.last['action'], 'preview');
+      await tester.tap(find.text('Quinoa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm swap'));
+      await tester.pumpAndSettle();
       expect(find.text('Review swap'), findsNothing);
     },
   );
+
+  testWidgets('confirmation completing during dismissal leaves meals open', (
+    tester,
+  ) async {
+    final pending = Completer<Map<String, dynamic>>();
+    final api = _Api()..confirmation = pending;
+    await openSwap(tester, api);
+    await tester.tap(find.text('Quinoa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm swap'));
+    await tester.pump();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    pending.complete({'confirmed': true});
+    await tester.pumpAndSettle();
+    expect(find.byType(FoodSwapButton), findsOneWidget);
+    expect(find.text('Review swap'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

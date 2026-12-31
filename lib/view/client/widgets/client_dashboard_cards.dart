@@ -536,7 +536,11 @@ class _MealDetails extends StatelessWidget {
                       index: index,
                     )
                   else
-                    FoodAlternativesButton(food.name, food.portion),
+                    FoodAlternativesButton(
+                      food.name,
+                      food.portion,
+                      foodId: food.foodId,
+                    ),
                 ],
                 if (note case final value? when value.isNotEmpty)
                   Text('Note: $value', style: theme.textTheme.bodySmall),
@@ -713,7 +717,11 @@ class _MealTrackingSheetState extends State<_MealTrackingSheet> {
                   Text(
                     '${food.name} · ${food.portion ?? 'Portion not specified'}',
                   ),
-                  FoodAlternativesButton(food.name, food.portion),
+                  FoodAlternativesButton(
+                    food.name,
+                    food.portion,
+                    foodId: food.foodId,
+                  ),
                 ],
               const Divider(height: 1),
               Wrap(

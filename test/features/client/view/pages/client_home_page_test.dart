@@ -27,6 +27,7 @@ import 'package:fitnep/repo/authentication/registration_privacy.dart';
 import 'package:fitnep/view/client/pages/client_home_page.dart';
 import 'package:fitnep/view/client/pages/client_meals_page.dart';
 import 'package:fitnep/view/client/widgets/client_bottom_navigation.dart';
+import 'package:fitnep/view/client/widgets/food_alternatives.dart';
 import 'package:fitnep/view/theme/app_theme.dart';
 import 'package:fitnep/repo/health_assessment/client_intake_remote_datasource.dart';
 import 'package:fitnep/repo/health_assessment/intake_workspace_repository.dart';
@@ -631,7 +632,9 @@ void main() {
                     'title': 'Meal $number',
                     'items': [
                       {
-                        'food_id': 'oats',
+                        'food_id': number == 6
+                            ? 'custom-${'a' * 64}'
+                            : 'oatmeal-dry',
                         'name': 'Oats',
                         'amount': number * 10,
                         'unit': 'g',
@@ -727,6 +730,19 @@ void main() {
       await tester.ensureVisible(markLastMeal);
       expect(find.text('Meal 6').hitTestable(), findsOneWidget);
       expect(find.text('Oats \u00b7 60 g'), findsOneWidget);
+      final lastMeal = find.byKey(const ValueKey('meal_card_meal-5'));
+      await tester.ensureVisible(lastMeal);
+      await tester.tap(lastMeal);
+      await tester.pumpAndSettle();
+      final alternatives = tester.widget<FoodAlternativesButton>(
+        find.byType(FoodAlternativesButton),
+      );
+      expect(alternatives.name, 'Oats');
+      expect(alternatives.foodId, 'custom-${'a' * 64}');
+      await tester.tap(find.byTooltip('Close meal details'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(markLastMeal);
       await tester.tap(markLastMeal);
       await tester.pumpAndSettle();
       final followed = find.byKey(const ValueKey('meal_status_followed'));

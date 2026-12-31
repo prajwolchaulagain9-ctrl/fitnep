@@ -28,6 +28,7 @@ export async function listCustomFoods(db: Firestore, uid: string): Promise<FoodC
 
 export async function customFoodsForPlan(db: Firestore, transaction: Transaction, uid: string,
   selections: readonly PlanFoodSelection[], previous: readonly PlanFoodItem[],
+  { activeOnly = false } = {},
 ): Promise<ReadonlyMap<string, PlanFoodDetails>> {
   const foods = new Map<string, PlanFoodDetails>();
   const saved = new Set(previous.filter(item => item.nutrition).map(item => item.food_id));
@@ -38,7 +39,8 @@ export async function customFoodsForPlan(db: Firestore, transaction: Transaction
   const refs = ids.map(id => customFoodCollection(db, uid).doc(id));
   for (const snapshot of await transaction.getAll(...refs)) {
     const food = snapshot.data() as FoodCatalogueEntry | undefined;
-    if (!food) continue;
+    const status = snapshot.get("status");
+    if (!food || (activeOnly && status !== undefined && status !== "active")) continue;
     foods.set(snapshot.id, planFoodDetails(food));
   }
   return foods;

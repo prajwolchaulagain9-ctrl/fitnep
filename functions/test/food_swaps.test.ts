@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
-import { resolvePlanFoodItems } from "../src/food_catalogue";
+import { customFoodCollection } from "../src/custom_foods";
+import { planFoodDetails, resolvePlanFoodItems } from "../src/food_catalogue";
 import { approvalRecordId, approvalScope, ApprovalRelationship } from "../src/food_alternative_approvals";
 import { discoverAlternatives } from "../src/approved_alternatives";
 import { dailyReplacements, foodSwap } from "../src/food_swaps";
@@ -14,6 +15,7 @@ const quinoa = food("quinoa-cooked");
 
 it("revalidates approval, scopes changes, and preserves both servings in history",
   { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST!, /^(localhost|127\.0\.0\.1):\d+$/);
     const app = initializeApp({ projectId: "demo-fitnep" }, "swap-test");
     try {
       const db = getFirestore(app);
@@ -49,8 +51,8 @@ it("revalidates approval, scopes changes, and preserves both servings in history
       const identity = { plan_id: plan.id, plan_version: 1, meal_key: "meal-0", scheduled_date: day.scheduled_date };
       const run = (token?: string) => db.runTransaction(tx => foodSwap(db, tx, client, day, identity,
         { index: 0, action: token ? "confirm" : "preview", token }));
-      const discover = () => db.runTransaction(tx =>
-        discoverAlternatives(db, tx, client, rice.name, "200 g", rice.food_id));
+      const discover = (foodId: unknown = rice.food_id, portion: unknown = "200 g") => db.runTransaction(tx =>
+        discoverAlternatives(db, tx, client, rice.name, portion, foodId));
       assert.deepEqual((await run()).options, []);
       assert.deepEqual((await discover()).foods, []);
       const pair = await save({ kind: "food_approval", original_food_id: rice.food_id,
@@ -65,6 +67,22 @@ it("revalidates approval, scopes changes, and preserves both servings in history
       await assert.rejects(run(direct.options![0]!.token));
       await save({ kind: "exchange_list_approval", exchange_list_id: approved.id });
       assert.deepEqual((await discover()).foods.map(food => food.id), [quinoa.food_id]);
+      assert.deepEqual((await discover("missing-id")).foods, []);
+      assert.deepEqual((await discover(null)).foods, []);
+      assert.deepEqual((await discover(rice.food_id, "0 g")).foods, []);
+      assert.deepEqual((await discover(rice.food_id, "1.4 g")).foods, []);
+      assert.deepEqual((await discover(rice.food_id, "200 ml")).foods, []);
+      assert.equal((await discover(rice.food_id, "1 bowl")).foods[0]?.suggested_grams, 100);
+      const custom = { id: "custom-" + "a".repeat(64), name: rice.name, is_custom: true,
+        standard_portion_size: 1, standard_portion_unit: "serving", calories_kcal: 120,
+        protein_g: 4, carbohydrates_g: 22, fat_g: 2, allergen_tags: [] };
+      const customRef = customFoodCollection(db, owner).doc(custom.id);
+      await customRef.set(custom);
+      await save({ kind: "food_approval", original_food_id: custom.id, alternative_food_id: quinoa.food_id });
+      assert.equal((await discover(custom.id, "2 servings")).foods[0]?.suggested_grams, 200);
+      await customRef.update({ status: "archived" });
+      assert.deepEqual((await discover(custom.id, "2 servings")).foods, []);
+      await customRef.update({ status: "active" });
       const preview = await run();
       assert.equal(preview.options?.length, 1);
       const token = preview.options![0]!.token;
@@ -89,6 +107,21 @@ it("revalidates approval, scopes changes, and preserves both servings in history
       assert.equal(history.size, 1);
       assert.equal(history.docs[0]!.get("original.food_id"), rice.food_id);
       assert.equal(history.docs[0]!.get("replacement.food_id"), quinoa.food_id);
+
+      // The whole-gram discovery API omits non-gram replacements. Scheduled
+      // preview uses their actual unit and still targets the published 258 kcal.
+      await save({ kind: "food_approval", original_food_id: rice.food_id, alternative_food_id: custom.id });
+      assert.deepEqual((await discover()).foods.map(food => food.id), [quinoa.food_id]);
+      const repeat = (await run()).options![0]!;
+      assert.deepEqual(repeat.replacement, { food_id: custom.id, amount: 2.15, kcal: 258, ...planFoodDetails(custom) });
+      await db.doc("client_assignments/" + client).update({ version: 2 });
+      await assert.rejects(run(repeat.token), /no longer available/);
+      await run((await run()).options![0]!.token);
+      const repeatedHistory = await parent!.collection("items/meal-0-0/history").where("replacement.food_id", "==", custom.id).get();
+      assert.equal(repeatedHistory.size, 1);
+      assert.equal(repeatedHistory.docs[0]!.get("original.food_id"), quinoa.food_id);
+      assert.equal((await read())[0]?.replacement.food_id, custom.id);
+      assert.deepEqual((await version.get()).get("days"), snapshot.days);
     } finally {
       await deleteApp(app);
     }

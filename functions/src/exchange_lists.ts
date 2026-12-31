@@ -227,7 +227,7 @@ export async function createExchangeList(
     // Names, units, nutrition and allergen tags come from the catalogue or
     // the caller's own custom foods; anything else is refused.
     const items = resolvePlanFoodItems(content.items,
-      await customFoodsForPlan(db, transaction, actor.uid, content.items, []));
+      await customFoodsForPlan(db, transaction, actor.uid, content.items, [], { activeOnly: true }));
     const now = FieldValue.serverTimestamp();
     transaction.create(ref, {
       owner_id: actor.uid, name: content.name, description: content.description,
@@ -256,7 +256,7 @@ export async function updateExchangeList(
     if (current.revision !== revision) throw new AccountInputError(changedMessage);
     const previous = (current.items ?? []) as PlanFoodItem[];
     const items = resolvePlanFoodItems(content.items,
-      await customFoodsForPlan(db, transaction, actor.uid, content.items, previous), previous);
+      await customFoodsForPlan(db, transaction, actor.uid, content.items, previous, { activeOnly: true }), previous);
     const next = revision + 1;
     transaction.update(ref, {
       name: content.name, description: content.description, food_group: content.food_group, items,

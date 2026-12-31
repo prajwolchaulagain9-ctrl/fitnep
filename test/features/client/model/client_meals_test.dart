@@ -92,8 +92,8 @@ void main() {
     expect(meal.name, 'Lunch');
     expect(meal.time, isNull);
     expect(meal.foods, [
-      (name: 'Rice', portion: '150 g'),
-      (name: 'Dal', portion: '1 bowl'),
+      (name: 'Rice', portion: '150 g', foodId: 'rice'),
+      (name: 'Dal', portion: '1 bowl', foodId: 'dal'),
     ]);
   });
 
@@ -127,11 +127,15 @@ void main() {
 
     final firstDay = _readPlan(plan, 1).meals.single;
     expect(firstDay.key, 'meal-0');
-    expect(firstDay.foods.single, (name: 'Rice', portion: null));
+    expect(firstDay.foods.single, (name: 'Rice', portion: null, foodId: null));
     final secondDay = _readPlan(plan, 2).meals.single;
     expect(secondDay.key, 'slot-snack');
     expect(secondDay.name, 'Snack');
-    expect(secondDay.foods.single, (name: 'Milk', portion: '200 ml'));
+    expect(secondDay.foods.single, (
+      name: 'Milk',
+      portion: '200 ml',
+      foodId: 'milk',
+    ));
   });
 }
 
