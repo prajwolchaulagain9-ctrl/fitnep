@@ -319,13 +319,10 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
       text = await _editMessageDialog(context, message.text!);
       if (text == null) return;
     } else {
-      final everyone = action == _MessageAction.deleteForEveryone;
       final confirmed = await confirmAction(
         context,
-        title: everyone ? 'Delete for everyone?' : 'Delete for me?',
-        message: everyone
-            ? 'This removes the message from the conversation for everyone.'
-            : 'This removes the message from your chat only.',
+        title: 'Delete for me?',
+        message: 'This removes the message from your chat only.',
         confirmLabel: action.label,
         destructive: true,
       );
@@ -339,11 +336,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
             widget.clientId,
             viewerId: widget.viewerId,
             messageId: message.id,
-            action: switch (action) {
-              _MessageAction.edit => 'edit',
-              _MessageAction.deleteForEveryone => 'delete',
-              _ => 'hide',
-            },
+            action: action == _MessageAction.edit ? 'edit' : 'hide',
             text: text,
           );
       if (mounted) await _controller.refresh(hideOnFailure: true);
@@ -353,7 +346,7 @@ class _SupportChatThreadViewState extends ConsumerState<SupportChatThreadView> {
         friendlyErrorMessage(error, action: 'update this message'),
         tone: FitTone.danger,
       );
-      // A receipt can arrive while the confirmation is open.
+      // The message can change while the dialog is open.
       await _refresh(quiet: true);
     }
   }
@@ -1474,9 +1467,6 @@ class _Bubble extends StatelessWidget {
                 _MessageAction.edit: () => change(_MessageAction.edit),
               _MessageAction.deleteForMe: () =>
                   change(_MessageAction.deleteForMe),
-              if (own && !seen)
-                _MessageAction.deleteForEveryone: () =>
-                    change(_MessageAction.deleteForEveryone),
             },
           }),
         );
@@ -1656,11 +1646,6 @@ enum _MessageAction {
   info('Message info', Icons.info_outline_rounded),
   edit('Edit message', Icons.edit_outlined),
   deleteForMe('Delete for me', Icons.visibility_off_outlined, FitTone.danger),
-  deleteForEveryone(
-    'Delete for everyone',
-    Icons.delete_outline_rounded,
-    FitTone.danger,
-  ),
   select('Select text', Icons.text_fields_rounded),
   attachment('Open attachment', Icons.attach_file_rounded),
   mealPhoto('Open meal photo', Icons.photo_outlined),

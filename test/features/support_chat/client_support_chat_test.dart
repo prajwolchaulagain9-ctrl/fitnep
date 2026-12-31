@@ -711,7 +711,7 @@ void main() {
   );
 
   testWidgets(
-    'a recently sent unseen message can be edited or deleted for everyone',
+    'a recently sent unseen message can be edited or deleted for me only',
     (tester) async {
       final server = _clientServer()
         ..pages = {
@@ -730,7 +730,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Edit message'), findsOneWidget);
       expect(find.text('Delete for me'), findsOneWidget);
-      expect(find.text('Delete for everyone'), findsOneWidget);
+      expect(find.text('Delete for everyone'), findsNothing);
       await tester.tap(find.text('Edit message'));
       await tester.pumpAndSettle();
       expect(
@@ -755,11 +755,14 @@ void main() {
 
       await tester.longPress(find.text('An edited message'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete for everyone'));
+      expect(find.text('Delete for everyone'), findsNothing);
+      await tester.tap(find.text('Delete for me'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Delete for everyone'),
+      expect(
+        find.text('This removes the message from your chat only.'),
+        findsOneWidget,
       );
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete for me'));
       await tester.pumpAndSettle();
       expect(find.text('An edited message'), findsNothing);
       final updates = server.requests.where(
@@ -767,7 +770,7 @@ void main() {
       );
       expect(updates.map((request) => request.data), [
         {'action': 'edit', 'text': 'An edited message'},
-        {'action': 'delete'},
+        {'action': 'hide'},
       ]);
     },
   );
@@ -980,6 +983,32 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('View meal photo'), findsNWidgets(2));
+  });
+
+  testWidgets('a meal photo is deleted for me only, and the others stay', (
+    tester,
+  ) async {
+    final server = _clientServer()
+      ..pages = {
+        null: ([chatPhoto('photo-1'), chatPhoto('photo-2')], null),
+      };
+    await _open(tester, server);
+    // The chat is built from the newest message up.
+    await tester.longPress(find.text('View meal photo').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete for everyone'), findsNothing);
+    await tester.tap(find.text('Delete for me'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete for me'));
+    await tester.pumpAndSettle();
+    final change = server.requests.singleWhere(
+      (request) => request.method == 'PATCH',
+    );
+    expect(change.path, endsWith('/messages/message-of-photo-2'));
+    expect(change.data, {'action': 'hide'});
+    await tester.tap(find.text('View meal photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('photo photo-1'), findsOneWidget);
   });
 
   testWidgets('Staff Support reuses saved chat and queues text offline', (
