@@ -343,7 +343,7 @@ void main() {
       await tester.dragFrom(tester.getCenter(lastIcon), const Offset(280, 0));
       await tester.pumpAndSettle();
       await tapVisible(find.byKey(const Key('welcome_skip_button')));
-      expect(find.text('Create your account'), findsOneWidget);
+      expect(find.byType(LoginPage), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       useReducedMotion(tester);
