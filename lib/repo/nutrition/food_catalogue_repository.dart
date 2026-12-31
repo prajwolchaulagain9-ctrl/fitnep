@@ -19,11 +19,15 @@ class FoodCatalogueRepository {
 
   final AuthorizationRepository _api;
 
-  Future<FoodAlternatives> alternatives(String name, String? portion) async {
+  Future<FoodAlternatives> alternatives(
+    String name,
+    String? portion, {
+    String? foodId,
+  }) async {
     final data = await _api.request(
       'food-alternatives',
       method: 'POST',
-      data: {'name': name, 'portion': ?portion},
+      data: {'name': name, 'portion': ?portion, 'food_id': ?foodId},
     );
     final foods = (data['foods'] as List).map((json) {
       final item = _parseFood(json);

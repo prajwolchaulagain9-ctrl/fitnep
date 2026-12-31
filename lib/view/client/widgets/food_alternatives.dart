@@ -8,10 +8,16 @@ import '../../../widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 
 class FoodAlternativesButton extends StatelessWidget {
-  const FoodAlternativesButton(this.name, this.portion, {super.key});
+  const FoodAlternativesButton(
+    this.name,
+    this.portion, {
+    this.foodId,
+    super.key,
+  });
 
   final String name;
   final String? portion;
+  final String? foodId;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -21,16 +27,17 @@ class FoodAlternativesButton extends StatelessWidget {
       label: const Text('Find alternatives'),
       onPressed: () => showFitSheet<void>(
         context,
-        builder: (_) => _AlternativesSheet(name, portion),
+        builder: (_) => _AlternativesSheet(name, portion, foodId),
       ),
     ),
   );
 }
 
 class _AlternativesSheet extends ConsumerStatefulWidget {
-  const _AlternativesSheet(this.name, this.portion);
+  const _AlternativesSheet(this.name, this.portion, this.foodId);
   final String name;
   final String? portion;
+  final String? foodId;
 
   @override
   ConsumerState<_AlternativesSheet> createState() => _AlternativesSheetState();
@@ -42,7 +49,7 @@ class _AlternativesSheetState extends ConsumerState<_AlternativesSheet> {
 
   Future<FoodAlternatives> load() => ref
       .read(foodCatalogueRepositoryProvider)
-      .alternatives(widget.name, widget.portion);
+      .alternatives(widget.name, widget.portion, foodId: widget.foodId);
 
   @override
   Widget build(BuildContext context) {

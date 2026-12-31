@@ -21,7 +21,11 @@ class _Api extends Fake implements AuthorizationRepository {
   }) async {
     expect(path, 'food-alternatives');
     expect(method, 'POST');
-    expect(data, {'name': 'Rice', 'portion': '200 g'});
+    expect(data, {
+      'name': 'Rice',
+      'portion': '200 g',
+      if (!empty) 'food_id': 'bhat-cooked',
+    });
     return {
       'group': 'Cooked grains',
       'foods': [
@@ -51,8 +55,13 @@ void main() {
       routes: [
         GoRoute(
           path: '/',
-          builder: (_, _) =>
-              const Scaffold(body: FoodAlternativesButton('Rice', '200 g')),
+          builder: (_, _) => Scaffold(
+            body: FoodAlternativesButton(
+              'Rice',
+              '200 g',
+              foodId: empty ? null : 'bhat-cooked',
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.clientStaffSupport,
