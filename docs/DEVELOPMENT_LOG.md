@@ -2,6 +2,48 @@
 
 Newest entries first.
 
+## 2026-12-31 — Support Chat: "Delete for me" on meal photos
+
+Requested by the owner. Since 2026-12-27, "Delete for me" on a meal photo hid it from everyone.
+
+- **Cause:** a stored photo message had to have exactly the photo fields, plus an optional read
+  receipt. "Delete for me" adds `hidden_for`, so the whole message counted as damaged.
+- **Fix (server only):** `toSupportChatPhotoMessage` also accepts `hidden_for` and the first
+  version's `hidden_by_sender`, each only with a valid value. Any other field still makes the
+  message invalid. `visibleSupportChatMessage` decides who it is hidden from, as for text and
+  attachments. The app needed no change.
+- **Photos hidden earlier** are visible to the others again and stay hidden from whoever hid them.
+  No stored data is changed.
+- **Tests:** three new backend tests and one app test, and the attachment test also covers staff.
+  Flutter 1,807 passed; backend unit 348 passed; `test:emulator` 387 passed and 2 skipped (both
+  passed in a separate run without triggers); packages 13 passed. Analysis, formatting, type check
+  and build are clean.
+
+**Still open:** not tested on a phone or deployed.
+
+## 2026-12-31 — Support Chat: no deletion for everyone
+
+Owner decision of 2026-12-24, confirmed 2026-12-28. The chat update of 2026-12-27 had brought
+"Delete for everyone" back.
+
+- **Server:** the message route refuses the `delete` action for every role, before reading or
+  writing anything: 400 for clients and staff, 403 for dietitians and admins. No message changes
+  and no deletion is audited.
+- **App:** the option, its confirmation and its request are gone.
+- **Unchanged:** "Delete for me", editing for five minutes, clear, archive, mute, routes, Firestore
+  rules and stored data. Messages deleted for everyone earlier stay hidden, and their audit
+  entries can still be read.
+- **Tests:** three new backend tests (refusal for every role without an emulator; attachments and
+  meal photos; messages deleted since 2026-12-27 stay hidden), three updated. Flutter 1,806 passed;
+  backend unit 347 passed; `test:emulator` 385 passed and 2 skipped (both passed in a separate
+  run without triggers); packages 13 passed. Analysis, formatting, type check and build are clean.
+
+**Still open:**
+
+- "Delete for me" on a meal-photo message hid it from everyone. Fixed the same day; see the entry
+  above.
+- Not tested on a phone or deployed. Deploy the backend before the app.
+
 ## 2026-12-30 — US47: demo clients could not save step data
 
 Found by the owner while testing on a physical phone: saving a step goal and saving steps both

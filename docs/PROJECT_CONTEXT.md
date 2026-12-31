@@ -1046,7 +1046,9 @@ server. Full rules, errors, audit events and limitations: `docs/rbac.md`,
 - The dietitian opens concerns from "Escalated requests" (answer and resolve) or
   "Staff support history" (read-only, with search; in Tools on the dietitian Home).
   The first opening marks the concern "In progress" and notifies the client.
-- Messages cannot be deleted by anyone, in the app or through the server.
+- Nobody can delete a message for everyone, in the app or through the server.
+  Clients and staff can edit their own text for five minutes and use "Delete for
+  me", which hides a message, meal photos included, from their own view only.
 - The client is notified of every escalation and opens "Shared with your
   dietitian" in the chat to read the reason and what the dietitian can see.
 - Resolving ends the dietitian's access and leaves the conversation page.

@@ -331,13 +331,19 @@ word and date. It gives no access beyond the open escalation.
 ### Managing messages
 
 In Support Chat, clients and assigned staff can long-press a message to open its
-actions. The sender can edit text for five minutes from the server's send time
-or delete a message for everyone until a recipient's read receipt is recorded.
-Anyone with access to the message can delete it from their own view at any time.
+actions. The sender can edit text for five minutes from the server's send time.
+"Delete for me" hides a message from the caller's own view only, at any time.
+No role can delete a message for everyone, read or unread, in the app or through
+the server (owner decision 2026-12-24, confirmed 2026-12-28). This also covers
+attachments and meal photos. The `delete` action is refused before anything is
+read or written: 400 for clients and staff, 403 for dietitians and admins.
+Messages deleted for everyone before this change stay hidden.
+Hiding never changes the message or the meal-photo record itself, and a meal
+photo stays visible to everyone else who may see it.
 Staff inbox archive, mute and clear settings are personal. Clear chat hides all
 earlier messages for the caller and leaves later messages visible.
 
-The server checks permissions and receipts in the same transaction as the
+The server checks permissions and the edit time in the same transaction as the
 change. It keeps the original message and sequence for auditing and retries.
 Audit entries record identifiers and the action, without message content.
 Legacy delete routes still return 404 and Firestore rules deny direct writes.
