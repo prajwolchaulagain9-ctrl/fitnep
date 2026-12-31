@@ -65,6 +65,7 @@ import '../dietitian/pages/pending_intake_reviews_page.dart';
 import '../dietitian/pages/dietitian_support_conversation_page.dart';
 import '../dietitian/widgets/dietitian_bottom_navigation.dart';
 import '../nutrition/pages/exchange_lists_page.dart';
+import '../nutrition/pages/manage_food_alternatives_page.dart';
 import '../nutrition/pages/plan_templates_page.dart';
 import '../nutrition/pages/meal_library_page.dart';
 import '../staff/pages/staff_attendance_page.dart';
@@ -638,6 +639,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               state.uri.queryParameters[AppRoutes.reviewPlanQuery],
             )),
             clientId: state.pathParameters['id']!,
+            clientName: state.extra is String ? state.extra as String : null,
             reviewPlanId: state.uri.queryParameters[AppRoutes.reviewPlanQuery],
           ),
         ),
@@ -714,7 +716,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // Dietitian only; the backend also scopes every request to the
           // signed-in dietitian's own lists.
           requiredPermission: permissionForRoute(state.uri.path)!,
-          builder: (_) => const ExchangeListsPage(),
+          builder: (_) => ExchangeListsPage(
+            destination: state.extra is AlternativeDestination
+                ? state.extra as AlternativeDestination
+                : null,
+          ),
         ),
       ),
       GoRoute(

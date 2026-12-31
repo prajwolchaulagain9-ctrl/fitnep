@@ -53,12 +53,14 @@ import '../../client/widgets/saved_plan_fallback.dart';
 class ClientRecordsPage extends ConsumerStatefulWidget {
   const ClientRecordsPage({
     required this.clientId,
+    this.clientName,
     this.initialCategory,
     bool plansOnly = false,
     this.reviewPlanId,
     super.key,
   }) : plansOnly = plansOnly || reviewPlanId != null;
   final String clientId;
+  final String? clientName;
   final String? initialCategory;
   final bool plansOnly;
 
@@ -390,6 +392,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
       context: context,
       builder: (_) => DietPlanEditor(
         clientId: widget.clientId,
+        clientName: widget.clientName ?? plan?['client_name'] as String?,
         viewerId: viewer.uid,
         plan: plan,
         revisionContext: revisionContext,
@@ -442,6 +445,7 @@ class _ClientRecordsPageState extends ConsumerState<ClientRecordsPage> {
         fullscreenDialog: true,
         builder: (_) => DietPlanBuilderPage(
           clientId: widget.clientId,
+          clientName: widget.clientName ?? plan?['client_name'] as String?,
           viewerId: viewer.uid,
           plan: plan,
           revisionContext: revisionContext,

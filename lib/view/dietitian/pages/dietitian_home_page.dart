@@ -527,8 +527,8 @@ class _Tools extends ConsumerWidget {
         FitActionCard(
           key: const Key('dietitian_home_exchange_lists_shortcut'),
           icon: Icons.swap_horiz_rounded,
-          title: 'Exchange lists',
-          subtitle: 'Food alternatives you choose',
+          title: 'Food Alternatives',
+          subtitle: 'Manage exchange lists and approved swaps',
           onTap: () => context.push(AppRoutes.dietitianExchangeLists),
         ),
         FitActionCard(

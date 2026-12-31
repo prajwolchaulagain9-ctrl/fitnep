@@ -1,3 +1,5 @@
+import 'manage_food_alternatives_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -57,6 +59,11 @@ class _ExchangeListFormPageState extends ConsumerState<ExchangeListFormPage> {
         builder: (_) => FoodCataloguePicker(
           savedFoods: {for (final food in _foods) food.foodId: food},
           replacing: replacing,
+          onManageAlternatives: (food) => openFoodAlternativeManagement(
+            context,
+            foodId: food.id,
+            food: food,
+          ),
           allowScheduling: false,
           // F2: exchange lists never show nutrition.
           hideNutrition: true,

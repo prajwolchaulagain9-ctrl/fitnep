@@ -70,7 +70,8 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
   /// Starts a new draft for the chosen client in the Diet Plan Builder,
   /// blank or from a shared template, like "New diet plan" on the records
   /// page. The builder checks foods against this client's intake.
-  Future<void> _openEditor(String clientId) async {
+  Future<void> _openEditor(AssignedClient client) async {
+    final clientId = client.id;
     final start = await choosePlanStart(
       context,
       templatesAllowed: AuthorizationService(FitNepRole.dietitian)
@@ -83,6 +84,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
         fullscreenDialog: true,
         builder: (_) => DietPlanBuilderPage(
           clientId: clientId,
+          clientName: client.fullName,
           viewerId: widget.viewerId,
           title: template?.title ?? '',
           description: template?.description ?? '',
@@ -195,7 +197,7 @@ class _NewFifteenDayPlanPageState extends ConsumerState<NewFifteenDayPlanPage> {
           Text(selected.email, style: theme.textTheme.bodySmall),
           const SizedBox(height: AppSpacing.lg),
           FilledButton.icon(
-            onPressed: () => _openEditor(selected.id),
+            onPressed: () => _openEditor(selected),
             icon: const Icon(Icons.edit_calendar_outlined),
             label: const Text('Continue to editor'),
           ),

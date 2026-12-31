@@ -20,6 +20,10 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
     this.allowScheduling = true,
     this.allowPreparation = false,
     this.hideNutrition = false,
+    this.selectFoodOnly = false,
+    this.excludedFoodId,
+    this.onManageAlternatives,
+    this.initialFoods,
     super.key,
   });
 
@@ -35,6 +39,12 @@ class FoodCataloguePicker extends ConsumerStatefulWidget {
   /// (US21 exchange lists, which never show nutrition). Off everywhere else.
   final bool hideNutrition;
 
+  /// Returns a catalogue entry without asking for a diet-plan quantity.
+  final bool selectFoodOnly;
+  final String? excludedFoodId;
+  final ValueChanged<FoodCatalogueItem>? onManageAlternatives;
+  final Iterable<FoodCatalogueItem>? initialFoods;
+
   @override
   ConsumerState<FoodCataloguePicker> createState() =>
       _FoodCataloguePickerState();
@@ -49,7 +59,7 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
   @override
   void initState() {
     super.initState();
-    _results = ref.read(foodCatalogueRepositoryProvider).search('');
+    _results = _findFoods();
   }
 
   @override
@@ -59,11 +69,19 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
     super.dispose();
   }
 
+  Future<List<FoodCatalogueItem>> _findFoods() {
+    final starting = widget.initialFoods;
+    if (_query.text.trim().isEmpty && starting != null) {
+      return Future.value(starting.toList());
+    }
+    return ref.read(foodCatalogueRepositoryProvider).search(_query.text);
+  }
+
   void _search() {
     _debounce?.cancel();
     setState(() {
       _pendingSearch = false;
-      _results = ref.read(foodCatalogueRepositoryProvider).search(_query.text);
+      _results = _findFoods();
     });
   }
 
@@ -75,6 +93,10 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
 
   Future<void> _choose(FoodCatalogueItem food) async {
     FocusScope.of(context).unfocus();
+    if (widget.selectFoodOnly) {
+      Navigator.of(context).pop(food);
+      return;
+    }
     final saved = widget.savedFoods[food.id];
     final unit = saved?.unit ?? food.standardPortionUnit;
     final current = unit == food.standardPortionUnit ? food.nutrition : null;
@@ -164,11 +186,12 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
                               ),
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Add a custom food',
-                            onPressed: _createCustom,
-                            icon: const Icon(Icons.add_rounded),
-                          ),
+                          if (!widget.selectFoodOnly)
+                            IconButton(
+                              tooltip: 'Add a custom food',
+                              onPressed: _createCustom,
+                              icon: const Icon(Icons.add_rounded),
+                            ),
                           IconButton(
                             tooltip: 'Close catalogue',
                             onPressed: () => Navigator.of(context).pop(),
@@ -219,18 +242,22 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
         ),
       );
     }
-    final foods = snapshot.data ?? const <FoodCatalogueItem>[];
+    final foods = (snapshot.data ?? const <FoodCatalogueItem>[])
+        .where((food) => food.id != widget.excludedFoodId)
+        .toList();
     if (foods.isEmpty) {
       return SliverToBoxAdapter(
         child: FitEmptyState(
           icon: Icons.search_off_rounded,
           title: 'No foods found',
           message: 'Try another name or spelling.',
-          action: OutlinedButton.icon(
-            onPressed: _createCustom,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add custom food'),
-          ),
+          action: widget.selectFoodOnly
+              ? null
+              : OutlinedButton.icon(
+                  onPressed: _createCustom,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add custom food'),
+                ),
         ),
       );
     }
@@ -242,6 +269,13 @@ class _FoodCataloguePickerState extends ConsumerState<FoodCataloguePicker> {
         food: foods[index],
         hideNutrition: widget.hideNutrition,
         onTap: () => _choose(foods[index]),
+        selectFoodOnly: widget.selectFoodOnly,
+        onManage: widget.onManageAlternatives == null
+            ? null
+            : () {
+                FocusScope.of(context).unfocus();
+                widget.onManageAlternatives!(foods[index]);
+              },
       ),
     );
   }
@@ -252,11 +286,15 @@ class _FoodResult extends StatelessWidget {
     required this.food,
     required this.onTap,
     this.hideNutrition = false,
+    this.selectFoodOnly = false,
+    this.onManage,
   });
 
   final FoodCatalogueItem food;
   final VoidCallback onTap;
   final bool hideNutrition;
+  final bool selectFoodOnly;
+  final VoidCallback? onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -298,10 +336,23 @@ class _FoodResult extends StatelessWidget {
         if (food.allergenTags.isNotEmpty)
           Text('Allergens: ${food.allergenTags.join(', ')}'),
       ],
-      trailing: Icon(
-        Icons.add_circle_outline_rounded,
-        color: theme.colorScheme.primary,
-      ),
+      trailing: onManage != null
+          ? PopupMenuButton<String>(
+              tooltip: 'Actions for ${food.name}',
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'manage',
+                  child: Text('Manage alternatives'),
+                ),
+              ],
+              onSelected: (_) => onManage!(),
+            )
+          : Icon(
+              selectFoodOnly
+                  ? Icons.chevron_right_rounded
+                  : Icons.add_circle_outline_rounded,
+              color: theme.colorScheme.primary,
+            ),
       onTap: onTap,
     );
   }
@@ -524,3 +575,16 @@ class _FoodAmountDialogState extends State<_FoodAmountDialog> {
     );
   }
 }
+
+Future<FoodCatalogueItem?> pickAlternativeCatalogueFood(
+  BuildContext context, {
+  String? excludedFoodId,
+  Iterable<FoodCatalogueItem>? initialFoods,
+}) => showDialog<FoodCatalogueItem>(
+  context: context,
+  builder: (_) => FoodCataloguePicker(
+    selectFoodOnly: true,
+    excludedFoodId: excludedFoodId,
+    initialFoods: initialFoods,
+  ),
+);

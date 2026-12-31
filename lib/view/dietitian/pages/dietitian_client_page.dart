@@ -1,3 +1,5 @@
+import '../../../viewmodel/nutrition/food_alternative_history.dart';
+import '../../nutrition/pages/manage_food_alternatives_page.dart';
 import '../../follow_ups.dart';
 
 import 'package:flutter/material.dart';
@@ -99,6 +101,22 @@ class DietitianClientPage extends ConsumerWidget {
               onPressed: openIntake,
               icon: const Icon(Icons.assignment_outlined),
               label: const Text('Open full intake form'),
+            ),
+            const SizedBox(height: AppSpacing.section),
+            OutlinedButton.icon(
+              onPressed: () {
+                final AlternativeDestination destination = (
+                  tab: AlternativeTab.approvals,
+                  client: (id: clientId, name: record.title),
+                  filters: emptyApprovalHistoryFilters,
+                );
+                context.push(
+                  AppRoutes.dietitianExchangeLists,
+                  extra: destination,
+                );
+              },
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: const Text('Food alternatives'),
             ),
             const SizedBox(height: AppSpacing.section),
             AddFollowUp(clientId),

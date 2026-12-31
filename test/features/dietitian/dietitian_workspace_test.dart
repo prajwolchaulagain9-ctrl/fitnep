@@ -456,6 +456,29 @@ void main() {
     expect(api.paths, contains('clients/client-1/diet-plans'));
   });
 
+  testWidgets(
+    'client Food alternatives opens approvals and the matching history context',
+    (tester) async {
+      final api = _ClientApprovalApi();
+      await _pumpRouter(tester, api, '/dietitian/assigned-clients/client-1');
+      final action = find.text('Food alternatives');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Food Alternatives'), findsOneWidget);
+      expect(find.text('Asha Sharma'), findsOneWidget);
+      expect(find.text('Add approval'), findsOneWidget);
+      expect(api.approvalClient, 'client-1');
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Include general changes'), findsOneWidget);
+      expect(api.historyClient, 'client-1');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(DietitianClientPage), findsOneWidget);
+    },
+  );
+
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('dietitian screens fit 320px at 2x text ($mode)', (
       tester,
@@ -1501,4 +1524,43 @@ Future<GoRouter> _pumpRouter(
     await tester.pump(const Duration(milliseconds: 100));
   }
   return router;
+}
+
+class _ClientApprovalApi extends DietitianApi {
+  String? approvalClient;
+  String? historyClient;
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? query,
+    Map<String, dynamic>? extra,
+  }) async {
+    switch (path) {
+      case 'food-alternative-approvals':
+        approvalClient = query?['client_id'] as String? ?? approvalClient;
+        return {'approvals': [], 'next_cursor': null};
+      case 'food-alternative-approvals/client-history':
+        historyClient = query?['client_id'] as String?;
+        return {'entries': [], 'next_cursor': null};
+      case 'food-catalogue':
+        return {'foods': []};
+      case 'exchange-lists':
+        return {
+          'lists': [],
+          'counts': {'active': 0, 'archived': 0},
+          'limits': {'active_max': 100, 'archived_max': 100},
+        };
+      default:
+        return super.request(
+          path,
+          method: method,
+          data: data,
+          query: query,
+          extra: extra,
+        );
+    }
+  }
 }
