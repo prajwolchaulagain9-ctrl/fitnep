@@ -78,6 +78,7 @@ const endpoints: [string, RegExp, Permission][] = [
   ["GET", /^\/clients\/([^/]+)\/profile$/, "view_assigned_clients"],
   ["GET", /^\/clients\/([^/]+)\/diet-plans$/, "view_own_diet_plans"],
   ["GET", /^\/clients\/([^/]+)\/daily-meals$/, "view_own_diet_plans"],
+  ["POST", /^\/clients\/([^/]+)\/daily-meals\/swaps$/, "collect_own_records"],
   ["PUT", /^\/clients\/([^/]+)\/daily-meals$/, "collect_own_records"],
   ["GET", /^\/clients\/([^/]+)\/water-intake$/, "view_own_water_intake"],
   ["POST", /^\/clients\/([^/]+)\/water-intake$/, "log_own_water_intake"],
