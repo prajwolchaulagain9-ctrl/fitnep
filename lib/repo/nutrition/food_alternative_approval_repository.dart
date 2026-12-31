@@ -68,6 +68,44 @@ class FoodAlternativeApprovalRepository {
     FoodAlternativeApprovalHistoryEntry.fromJson,
   );
 
+  /// A combined timeline for a currently assigned client. Dates are inclusive
+  /// Nepal calendar dates. Continue while nextCursor is present, even on empty
+  /// pages. Use a fresh cursor whenever the client or a filter changes.
+  Future<FoodAlternativeApprovalPage<FoodAlternativeClientHistoryEntry>>
+  clientHistory({
+    required String clientId,
+    bool includeGeneralChanges = false,
+    String? foodId,
+    String? exchangeListId,
+    FoodAlternativeApprovalAction? action,
+    FoodAlternativeClientHistoryEventType? eventType,
+    String? from,
+    String? through,
+    String? after,
+  }) => _readPage(
+    '${AppConstants.foodAlternativeApprovalsEndpoint}/client-history',
+    {
+      'client_id': clientId,
+      if (includeGeneralChanges) 'include_general_changes': 'true',
+      'food_id': ?foodId,
+      'exchange_list_id': ?exchangeListId,
+      'action': ?action?.apiName,
+      'event_type': ?eventType?.apiName,
+      'from': ?from,
+      'through': ?through,
+      'after': ?after,
+    },
+    'entries',
+    (json) {
+      final entry = FoodAlternativeClientHistoryEntry.fromJson(json);
+      final entryClient = entry.relationship.clientId;
+      if (entryClient != null && entryClient != clientId) {
+        throw const FormatException('Unexpected client history relationship.');
+      }
+      return entry;
+    },
+  );
+
   /// Use revision zero for the first approval and the saved revision to reactivate.
   /// Omit [audience] to preserve the saved audience.
   /// Use [reselectedClientIds] for clients explicitly picked in a selected-only

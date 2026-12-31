@@ -415,10 +415,7 @@ class FoodAlternativeApprovalHistoryEntry {
     Map<String, dynamic> json,
   ) {
     final relationship = FoodAlternativeRelationship.fromJson(json);
-    final action = FoodAlternativeApprovalAction.values.firstWhere(
-      (action) => action.apiName == json['action'],
-      orElse: () => throw const FormatException('Invalid approval action.'),
-    );
+    final action = _action(json['action']);
     final before = json['before'] == null && json.containsKey('before')
         ? null
         : FoodAlternativeApprovalSnapshot._fromJson(
@@ -445,15 +442,6 @@ class FoodAlternativeApprovalHistoryEntry {
         after.revision != (before?.revision ?? 0) + 1) {
       throw const FormatException('Invalid approval history transition.');
     }
-    final reason = json['reason'];
-    if (reason != null &&
-        (reason is! String ||
-            reason.length > 500 ||
-            reason.isEmpty ||
-            reason != reason.trim() ||
-            _reasonControls.hasMatch(reason))) {
-      throw const FormatException('Invalid approval change reason.');
-    }
     return FoodAlternativeApprovalHistoryEntry._(
       id: _identifier(json['id'], _historyId),
       approvalId: _identifier(json['approval_id'], _approvalId),
@@ -464,7 +452,7 @@ class FoodAlternativeApprovalHistoryEntry {
       occurredAt: _time(json['occurred_at']),
       before: before,
       after: after,
-      reason: reason as String?,
+      reason: _historyReason(json['reason']),
     );
   }
 
@@ -480,6 +468,176 @@ class FoodAlternativeApprovalHistoryEntry {
     'after': after.toJson(),
     'reason': reason,
   };
+}
+
+enum FoodAlternativeClientHistoryEventType {
+  created('created'),
+  revoked('revoked'),
+  reactivated('reactivated'),
+  audienceChanged('audience_changed'),
+  clientReselected('client_reselected'),
+  exclusionAdded('exclusion_added'),
+  exclusionRemoved('exclusion_removed');
+
+  const FoodAlternativeClientHistoryEventType(this.apiName);
+  final String apiName;
+}
+
+enum FoodAlternativeClientHistoryScope {
+  clientSpecific('client_specific'),
+  general('general');
+
+  const FoodAlternativeClientHistoryScope(this.apiName);
+  final String apiName;
+}
+
+enum FoodAlternativeHistoricalClientConfiguration {
+  explicitlyIncluded('explicitly_included'),
+  explicitlyExcluded('explicitly_excluded'),
+  notExplicitlyConfigured('not_explicitly_configured');
+
+  const FoodAlternativeHistoricalClientConfiguration(this.apiName);
+  final String apiName;
+}
+
+class FoodAlternativeClientHistorySnapshot {
+  const FoodAlternativeClientHistorySnapshot._(
+    this.foodLabels,
+    this.exchangeListName,
+    this.audienceMode,
+    this.clientConfiguration,
+  );
+
+  final Map<String, String> foodLabels;
+  final String? exchangeListName;
+  final FoodAlternativeAudienceMode? audienceMode;
+  final FoodAlternativeHistoricalClientConfiguration? clientConfiguration;
+
+  factory FoodAlternativeClientHistorySnapshot._fromJson(
+    Object? value,
+    FoodAlternativeRelationship relationship,
+  ) {
+    if (value is! Map<String, dynamic> ||
+        value['food_labels'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid client history snapshot.');
+    }
+    final labels = <String, String>{
+      for (final entry
+          in (value['food_labels'] as Map<String, dynamic>).entries)
+        _identifier(entry.key, _foodId): _label(entry.value, 120),
+    };
+    final pairIds = [
+      ?relationship.originalFoodId,
+      ?relationship.alternativeFoodId,
+    ];
+    final hasList = relationship.exchangeListId != null;
+    if (!pairIds.every(labels.containsKey) ||
+        labels.length > pairIds.length + (hasList ? 1 : 0) ||
+        (!hasList && value.containsKey('exchange_list_name'))) {
+      throw const FormatException('Invalid client history references.');
+    }
+    final mode = value['audience_mode'];
+    final configuration = value['client_configuration'];
+    if (!relationship.kind.supportsAudience &&
+        (mode != null || configuration != null)) {
+      throw const FormatException('Unexpected client audience configuration.');
+    }
+    return FoodAlternativeClientHistorySnapshot._(
+      Map.unmodifiable(labels),
+      hasList
+          ? _label(value['exchange_list_name'], ExchangeList.maxNameLength)
+          : null,
+      relationship.kind.supportsAudience
+          ? FoodAlternativeAudienceMode.values.firstWhere(
+              (value) => value.apiName == mode,
+              orElse: () => throw const FormatException(
+                'Invalid historical audience mode.',
+              ),
+            )
+          : null,
+      relationship.kind.supportsAudience
+          ? FoodAlternativeHistoricalClientConfiguration.values.firstWhere(
+              (value) => value.apiName == configuration,
+              orElse: () => throw const FormatException(
+                'Invalid historical client configuration.',
+              ),
+            )
+          : null,
+    );
+  }
+}
+
+class FoodAlternativeClientHistoryEntry {
+  const FoodAlternativeClientHistoryEntry._({
+    required this.id,
+    required this.approvalId,
+    required this.actorId,
+    required this.relationship,
+    required this.action,
+    required this.eventType,
+    required this.scope,
+    required this.occurredAt,
+    required this.before,
+    required this.after,
+    this.reason,
+  });
+
+  final String id;
+  final String approvalId;
+  final String actorId;
+  final FoodAlternativeRelationship relationship;
+  final FoodAlternativeApprovalAction action;
+  final FoodAlternativeClientHistoryEventType eventType;
+  final FoodAlternativeClientHistoryScope scope;
+  final DateTime occurredAt;
+  final FoodAlternativeClientHistorySnapshot? before;
+  final FoodAlternativeClientHistorySnapshot after;
+  final String? reason;
+
+  factory FoodAlternativeClientHistoryEntry.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    final relationship = FoodAlternativeRelationship.fromJson(json);
+    final action = _action(json['action']);
+    final scope = FoodAlternativeClientHistoryScope.values.firstWhere(
+      (value) => value.apiName == json['event_scope'],
+      orElse: () =>
+          throw const FormatException('Invalid client history scope.'),
+    );
+    final eventType = FoodAlternativeClientHistoryEventType.values.firstWhere(
+      (value) => value.apiName == json['event_type'],
+      orElse: () =>
+          throw const FormatException('Invalid client history event type.'),
+    );
+    if (action.kind != relationship.kind ||
+        (relationship.kind == FoodAlternativeApprovalKind.clientExclusion &&
+            scope != FoodAlternativeClientHistoryScope.clientSpecific) ||
+        (relationship.kind == FoodAlternativeApprovalKind.foodPairExclusion &&
+            scope != FoodAlternativeClientHistoryScope.general)) {
+      throw const FormatException('Invalid client history relationship.');
+    }
+    return FoodAlternativeClientHistoryEntry._(
+      id: _identifier(json['id'], _historyId),
+      approvalId: _identifier(json['approval_id'], _approvalId),
+      actorId: _identifier(json['actor_id'], _id),
+      relationship: relationship,
+      action: action,
+      eventType: eventType,
+      scope: scope,
+      occurredAt: _time(json['occurred_at']),
+      before: json['before'] == null && json.containsKey('before')
+          ? null
+          : FoodAlternativeClientHistorySnapshot._fromJson(
+              json['before'],
+              relationship,
+            ),
+      after: FoodAlternativeClientHistorySnapshot._fromJson(
+        json['after'],
+        relationship,
+      ),
+      reason: _historyReason(json['reason']),
+    );
+  }
 }
 
 enum FoodAlternativeDecisionReason {
@@ -548,6 +706,24 @@ final _id = RegExp(r'^(?!__.*__$)[A-Za-z0-9_-]{1,128}$');
 final _approvalId = RegExp(r'^[a-f0-9]{64}$');
 final _historyId = RegExp(r'^[A-Za-z0-9]{20}$');
 final _reasonControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
+
+FoodAlternativeApprovalAction _action(Object? value) =>
+    FoodAlternativeApprovalAction.values.firstWhere(
+      (action) => action.apiName == value,
+      orElse: () => throw const FormatException('Invalid approval action.'),
+    );
+
+String? _historyReason(Object? value) {
+  if (value == null) return null;
+  if (value is! String ||
+      value.length > 500 ||
+      value.isEmpty ||
+      value != value.trim() ||
+      _reasonControls.hasMatch(value)) {
+    throw const FormatException('Invalid approval change reason.');
+  }
+  return value;
+}
 
 String _identifier(Object? value, RegExp pattern) {
   if (value is! String || !pattern.hasMatch(value)) {

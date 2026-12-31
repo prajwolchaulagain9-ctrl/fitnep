@@ -50,6 +50,27 @@ Map<String, dynamic> auditJson() => {
   'reason': 'Review complete',
 };
 
+Map<String, dynamic> clientAuditJson() => {
+  'id': '12345678901234567890',
+  'approval_id': approvalId,
+  ...pair,
+  'actor_id': owner,
+  'action': 'food_approval_updated',
+  'event_type': 'audience_changed',
+  'event_scope': 'client_specific',
+  'occurred_at': timestamp,
+  'before': {
+    'audience_mode': 'selected_only',
+    'client_configuration': 'explicitly_included',
+    'food_labels': {rice: 'White rice', brownRice: 'Brown rice'},
+  },
+  'after': {
+    'audience_mode': 'all_except_selected',
+    'client_configuration': 'explicitly_excluded',
+    'food_labels': {rice: 'Renamed white rice', brownRice: 'Brown rice'},
+  },
+};
+
 void main() {
   test('round-trips all audience modes and normalizes immutable IDs', () {
     for (final mode in FoodAlternativeAudienceMode.values) {
@@ -541,6 +562,189 @@ void main() {
     expect(page.entries.single.after.foodLabels[rice], 'Renamed white rice');
     expect(page.nextCursor, isNull);
   });
+
+  test(
+    'loads a mixed client timeline with typed configurations and labels',
+    () async {
+      final api = _ApprovalApi({
+        'entries': [
+          clientAuditJson(),
+          {
+            'id': '22345678901234567890',
+            'approval_id': approvalId,
+            'actor_id': owner,
+            'kind': 'exchange_list_approval',
+            'exchange_list_id': 'breakfast-list',
+            'action': 'exchange_list_approval_added',
+            'event_type': 'created',
+            'event_scope': 'general',
+            'occurred_at': timestamp,
+            'before': null,
+            'after': {
+              'audience_mode': 'all_clients',
+              'client_configuration': 'not_explicitly_configured',
+              'exchange_list_name': 'Former breakfast exchanges',
+              'food_labels': <String, dynamic>{},
+            },
+          },
+          {
+            'id': '32345678901234567890',
+            'approval_id': approvalId,
+            'actor_id': owner,
+            'kind': 'client_exclusion',
+            'client_id': 'client-1',
+            'alternative_food_id': brownRice,
+            'action': 'client_exclusion_added',
+            'event_type': 'exclusion_added',
+            'event_scope': 'client_specific',
+            'occurred_at': timestamp,
+            'before': null,
+            'after': {
+              'food_labels': {brownRice: 'Historical brown rice'},
+            },
+            'reason': 'Authorized review note',
+          },
+        ],
+        'next_cursor': 'opaque-next',
+      });
+      final page = await FoodAlternativeApprovalRepository(api)
+          .clientHistory(clientId: 'client-1', includeGeneralChanges: true);
+      expect(page.nextCursor, 'opaque-next');
+      final [direct, general, exclusion] = page.entries;
+      expect(direct.scope, FoodAlternativeClientHistoryScope.clientSpecific);
+      expect(
+        direct.eventType,
+        FoodAlternativeClientHistoryEventType.audienceChanged,
+      );
+      expect(direct.action, FoodAlternativeApprovalAction.foodApprovalUpdated);
+      expect(direct.occurredAt, DateTime.parse(timestamp));
+      expect(direct.actorId, owner);
+      expect(
+        direct.before!.audienceMode,
+        FoodAlternativeAudienceMode.selectedOnly,
+      );
+      expect(
+        direct.before!.clientConfiguration,
+        FoodAlternativeHistoricalClientConfiguration.explicitlyIncluded,
+      );
+      expect(
+        direct.after.audienceMode,
+        FoodAlternativeAudienceMode.allExceptSelected,
+      );
+      expect(
+        direct.after.clientConfiguration,
+        FoodAlternativeHistoricalClientConfiguration.explicitlyExcluded,
+      );
+      expect(direct.before!.foodLabels[rice], 'White rice');
+      expect(direct.after.foodLabels[rice], 'Renamed white rice');
+      expect(direct.reason, isNull);
+      expect(general.scope, FoodAlternativeClientHistoryScope.general);
+      expect(general.eventType, FoodAlternativeClientHistoryEventType.created);
+      expect(general.before, isNull);
+      expect(general.after.exchangeListName, 'Former breakfast exchanges');
+      expect(
+        general.after.clientConfiguration,
+        FoodAlternativeHistoricalClientConfiguration.notExplicitlyConfigured,
+      );
+      expect(
+        exclusion.eventType,
+        FoodAlternativeClientHistoryEventType.exclusionAdded,
+      );
+      expect(exclusion.relationship.clientId, 'client-1');
+      expect(exclusion.after.foodLabels[brownRice], 'Historical brown rice');
+      expect(exclusion.after.clientConfiguration, isNull);
+      expect(exclusion.reason, 'Authorized review note');
+    },
+  );
+
+  test(
+    'passes client timeline filters and continues through an empty page',
+    () async {
+      final api = _ApprovalApi({'entries': [], 'next_cursor': 'next-page'});
+      final repository = FoodAlternativeApprovalRepository(api);
+      final first = await repository.clientHistory(clientId: 'client-1');
+      expect(api.path, 'food-alternative-approvals/client-history');
+      expect(api.method, 'GET');
+      expect(api.query, {'client_id': 'client-1'});
+      expect(first.entries, isEmpty);
+      expect(first.nextCursor, 'next-page');
+      api.response = {'entries': [], 'next_cursor': null};
+      final page = await repository.clientHistory(
+        clientId: 'client-1',
+        includeGeneralChanges: true,
+        foodId: rice,
+        exchangeListId: 'breakfast-list',
+        action: FoodAlternativeApprovalAction.exchangeListApprovalUpdated,
+        eventType: FoodAlternativeClientHistoryEventType.clientReselected,
+        from: '2025-09-20',
+        through: '2025-09-22',
+        after: 'filtered-page',
+      );
+      expect(api.query, {
+        'client_id': 'client-1',
+        'include_general_changes': 'true',
+        'food_id': rice,
+        'exchange_list_id': 'breakfast-list',
+        'action': 'exchange_list_approval_updated',
+        'event_type': 'client_reselected',
+        'from': '2025-09-20',
+        'through': '2025-09-22',
+        'after': 'filtered-page',
+      });
+      expect(page.nextCursor, isNull);
+    },
+  );
+
+  test(
+    'client timeline rejects malformed data and preserves request failures',
+    () async {
+      for (final (key, value) in <(String, Object?)>[
+        ('event_scope', 'unsupported'),
+        ('event_type', 'unsupported'),
+        ('occurred_at', '2025-09-20'),
+        ('after', {'food_labels': <String, dynamic>{}}),
+        ('before', 1),
+        ('reason', 23),
+      ]) {
+        final api = _ApprovalApi({
+          'entries': [
+            {...clientAuditJson(), key: value},
+          ],
+          'next_cursor': null,
+        });
+        await expectLater(
+          FoodAlternativeApprovalRepository(api)
+              .clientHistory(clientId: 'client-1'),
+          throwsA(isA<AuthorizationFailure>()),
+        );
+      }
+      final api = _ApprovalApi({'entries': [], 'next_cursor': 12});
+      await expectLater(
+        FoodAlternativeApprovalRepository(api)
+            .clientHistory(clientId: 'client-1'),
+        throwsA(isA<AuthorizationFailure>()),
+      );
+      for (final (status, code, type) in [
+        (401, 'unauthenticated', DioExceptionType.badResponse),
+        (403, 'permission-denied', DioExceptionType.badResponse),
+        (400, 'invalid-history-cursor', DioExceptionType.badResponse),
+        (null, null, DioExceptionType.connectionError),
+      ]) {
+        final error = AuthorizationRequestFailure(
+          'Request failed',
+          host: 'example.test',
+          type: type,
+          statusCode: status,
+          apiCode: code,
+        );
+        await expectLater(
+          FoodAlternativeApprovalRepository(_ApprovalApi({}, error: error))
+              .clientHistory(clientId: 'client-1', after: 'older-page'),
+          throwsA(same(error)),
+        );
+      }
+    },
+  );
 
   test(
     'surfaces request errors and rejects malformed response pages',

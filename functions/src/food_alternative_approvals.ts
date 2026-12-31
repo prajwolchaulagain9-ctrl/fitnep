@@ -141,7 +141,7 @@ function publicAudience(audience: Audience | undefined, assignments: ReadonlyMap
 }
 
 export class FoodAlternativeApprovalError extends Error {
-  constructor(readonly statusCode: 404 | 409, readonly code: string, message: string) {
+  constructor(readonly statusCode: 400 | 404 | 409, readonly code: string, message: string) {
     super(message);
   }
 }
@@ -447,22 +447,42 @@ export async function listApprovalConfiguration(accounts: FirestoreAccountServic
   }, { readOnly: true });
 }
 
-export async function listApprovalHistory(accounts: FirestoreAccountService, actor: AuthenticatedUser,
-  filters: Record<string, unknown>) {
-  assertQueryFields(filters, ["client_id", "food_id", "exchange_list_id", "action", "from", "through", "after"]);
-  const clientId = optional(filters.client_id, validId, "client identifier");
+const historyFilters = ["client_id", "food_id", "exchange_list_id", "action", "from", "through", "after"];
+
+function parseHistoryFilters(filters: Record<string, unknown>) {
   const foodId = optional(filters.food_id, isCatalogueFoodId, "food identifier");
   const listId = optional(filters.exchange_list_id, validId, "exchange list identifier");
   const action = optional(filters.action, (value): value is Action => actions.includes(value as Action), "approval action");
+  return { foodId, listId, action, ...auditDateRange(filters.from, filters.through) };
+}
+
+function historyQuery(history: ReturnType<typeof approvalScope>["history"], from?: Timestamp, until?: Timestamp) {
+  let query = history.orderBy("occurred_at", "desc").orderBy(FieldPath.documentId(), "desc");
+  if (from !== undefined) query = query.where("occurred_at", ">=", from);
+  if (until !== undefined) query = query.where("occurred_at", "<", until);
+  return query;
+}
+
+type HistoryEntry = ReturnType<typeof readHistory>;
+
+function matchesHistory(entry: HistoryEntry, { foodId, listId, action }: ReturnType<typeof parseHistoryFilters>) {
+  return (action === undefined || entry.action === action) &&
+    (listId === undefined || listOf(entry) === listId) &&
+    (foodId === undefined || Object.hasOwn(entry.after.food_labels, foodId) ||
+      (entry.before !== null && Object.hasOwn(entry.before.food_labels, foodId)));
+}
+
+export async function listApprovalHistory(accounts: FirestoreAccountService, actor: AuthenticatedUser,
+  filters: Record<string, unknown>) {
+  assertQueryFields(filters, historyFilters);
+  const clientId = optional(filters.client_id, validId, "client identifier");
+  const parsed = parseHistoryFilters(filters);
   const after = optional(filters.after, (value): value is string =>
     typeof value === "string" && historyId.test(value), "approval history cursor");
-  const { from, until } = auditDateRange(filters.from, filters.through);
   const db = accounts.firestore;
   return db.runTransaction(async tx => {
     const { history } = await authorizeScope(accounts, actor, tx, clientId);
-    let query = history.orderBy("occurred_at", "desc").orderBy(FieldPath.documentId(), "desc");
-    if (from !== undefined) query = query.where("occurred_at", ">=", from);
-    if (until !== undefined) query = query.where("occurred_at", "<", until);
+    let query = historyQuery(history, parsed.from, parsed.until);
     if (after !== undefined) {
       const cursor = await tx.get(history.doc(after));
       if (!(cursor.get("occurred_at") instanceof Timestamp)) throw new AccountInputError("Invalid approval history cursor.");
@@ -470,10 +490,7 @@ export async function listApprovalHistory(accounts: FirestoreAccountService, act
     }
     const page = await tx.get(query.limit(pageSize + 1));
     const entries = page.docs.slice(0, pageSize).map(doc => readHistory(doc.id, doc.data(), actor.uid, clientId))
-      .filter(entry => (action === undefined || entry.action === action) &&
-        (listId === undefined || listOf(entry) === listId) &&
-        (foodId === undefined || Object.hasOwn(entry.after.food_labels, foodId) ||
-          (entry.before !== null && Object.hasOwn(entry.before.food_labels, foodId))));
+      .filter(entry => matchesHistory(entry, parsed));
     const selectedIds = entries.flatMap(({ before, after }) => [
       ...(before?.audience_client_ids ?? []), ...(after.audience_client_ids ?? []),
     ]);
@@ -485,6 +502,168 @@ export async function listApprovalHistory(accounts: FirestoreAccountService, act
       })),
       next_cursor: page.size > pageSize ? page.docs[pageSize - 1]!.id : null,
     };
+  }, { readOnly: true });
+}
+
+const clientHistoryEventTypes = [
+  "created", "revoked", "reactivated", "audience_changed", "client_reselected", "exclusion_added", "exclusion_removed",
+] as const;
+type ClientHistoryEventType = typeof clientHistoryEventTypes[number];
+
+function clientConfiguration(snapshot: ApprovalSnapshot, clientId: string, key: string) {
+  if (snapshot.audience_mode === "selected_only" && snapshot.audience_assignment_keys?.[clientId] === key) {
+    return "explicitly_included";
+  }
+  if (snapshot.audience_mode === "all_except_selected" && snapshot.audience_client_ids?.includes(clientId)) {
+    return "explicitly_excluded";
+  }
+  return "not_explicitly_configured";
+}
+
+function projectClientHistory(entry: HistoryEntry, clientId: string, key: string, includeGeneral: boolean, foodId?: string) {
+  const { before, after, kind, id, approval_id, action, actor_id } = entry;
+  const hasAudience = supportsAudience(kind);
+  const previous = before && hasAudience ? clientConfiguration(before, clientId, key) : null;
+  const updated = hasAudience ? clientConfiguration(after, clientId, key) : null;
+  const explicitlyConfigured = [previous, updated].some(
+    value => value === "explicitly_included" || value === "explicitly_excluded",
+  );
+  const statusChanged = before?.status !== after.status;
+  const direct = kind === "client_exclusion" || (explicitlyConfigured && (statusChanged || previous !== updated));
+  if (!direct) {
+    if (!includeGeneral) return undefined;
+    const allows = (snapshot: ApprovalSnapshot | null) => snapshot?.status === "active" &&
+      audienceAllows(readAudience(snapshot, kind), clientId, key);
+    if (hasAudience && allows(before) === allows(after)) return undefined;
+  }
+
+  let event_type: ClientHistoryEventType;
+  if (!hasAudience) {
+    event_type = after.status === "active" ? "exclusion_added" : "exclusion_removed";
+  } else if (after.status === "revoked") {
+    event_type = "revoked";
+  } else if (before === null) {
+    event_type = "created";
+  } else if (before.status === "revoked") {
+    event_type = "reactivated";
+  } else {
+    event_type = before.audience_mode === "selected_only" && updated === "explicitly_included" &&
+      Object.hasOwn(before.audience_assignment_keys ?? {}, clientId) && previous !== updated
+      ? "client_reselected" : "audience_changed";
+  }
+
+  const original = sourceOf(entry);
+  const alternative = alternativeOf(entry);
+  const list = listOf(entry);
+  const labelIds = [...new Set([original, alternative, foodId].filter(value => value !== undefined))];
+  const snapshot = (state: ApprovalSnapshot, configuration: typeof updated) => ({
+    food_labels: Object.fromEntries(labelIds.filter(food => Object.hasOwn(state.food_labels, food))
+      .map(food => [food, state.food_labels[food]])),
+    exchange_list_name: state.exchange_list_name,
+    audience_mode: hasAudience ? state.audience_mode ?? "all_clients" : undefined,
+    client_configuration: configuration ?? undefined,
+  });
+  // Free-text reasons can contain information about other clients, even on manual exclusions.
+  return {
+    id, approval_id, actor_id, action, kind, event_type, event_scope: direct ? "client_specific" : "general",
+    client_id: kind === "client_exclusion" ? clientId : undefined,
+    original_food_id: original, alternative_food_id: alternative, exchange_list_id: list,
+    before: before && snapshot(before, previous), after: snapshot(after, updated),
+  };
+}
+
+const clientHistorySources = ["client", "general"] as const;
+type ClientHistorySource = typeof clientHistorySources[number];
+const clientHistoryCursor = /^v1\.(client|general)\.([A-Za-z0-9]{20})\.([a-f0-9]{64})$/;
+const invalidHistoryCursor = () =>
+  new FoodAlternativeApprovalError(400, "invalid-history-cursor", "Invalid client approval history cursor. Refresh and try again.");
+
+export async function listClientApprovalHistory(accounts: FirestoreAccountService, actor: AuthenticatedUser,
+  filters: Record<string, unknown>) {
+  assertQueryFields(filters, [...historyFilters, "include_general_changes", "event_type"]);
+  const clientId = filters.client_id;
+  if (!validId(clientId)) throw new AccountInputError("Supply a valid client identifier.");
+  const parsed = parseHistoryFilters(filters);
+  const eventType = optional(filters.event_type,
+    (value): value is ClientHistoryEventType => clientHistoryEventTypes.includes(value as ClientHistoryEventType),
+    "client approval event type");
+  const general = optional(filters.include_general_changes,
+    (value): value is "true" | "false" => value === "true" || value === "false", "include general changes filter") === "true";
+  const cursor = typeof filters.after === "string" ? clientHistoryCursor.exec(filters.after) : null;
+  if (filters.after !== undefined && !cursor) throw invalidHistoryCursor();
+  if (actor.role !== "dietitian") throw new PermissionDeniedError();
+
+  const db = accounts.firestore;
+  return db.runTransaction(async tx => {
+    const assignment = await getCurrentAssignment(db, clientId, tx);
+    if (!assignment || !assignmentIncludesActor(actor, assignment)) throw new PermissionDeniedError();
+    const key = assignmentKey(assignment.data);
+    let from = key ? Timestamp.fromDate(new Date(assignment.data.assigned_at as string)) : undefined;
+    if (from && assignment.client.role_revision > 0) {
+      // Reactivation can advance the account revision while retaining the original assigned_at.
+      const access = await tx.get(db.doc(`account_access/${clientId}`));
+      const changedAt = access.get("updated_at");
+      if (access.get("revision") !== assignment.client.role_revision || !(changedAt instanceof Timestamp)) {
+        from = undefined;
+      } else if (changedAt.valueOf() > from.valueOf()) {
+        from = changedAt;
+      }
+    }
+    if (!from || !key) {
+      if (cursor) throw invalidHistoryCursor();
+      return { entries: [], next_cursor: null };
+    }
+    if (parsed.from && parsed.from.valueOf() > from.valueOf()) from = parsed.from;
+    const { until, foodId, listId, action } = parsed;
+    const binding = createHash("sha256").update(JSON.stringify([
+      actor.uid, actor.roleRevision ?? 0, clientId, key, general, foodId, listId, action, eventType, filters.from, filters.through,
+    ])).digest("hex");
+    const historyFor = (source: ClientHistorySource) =>
+      approvalScope(db, actor.uid, source === "client" ? clientId : undefined).history;
+    let anchorTime: Timestamp | undefined;
+    if (cursor) {
+      if (cursor[3] !== binding) throw invalidHistoryCursor();
+      const anchor = await tx.get(historyFor(cursor[1] as ClientHistorySource).doc(cursor[2]!));
+      const at = anchor.get("occurred_at");
+      if (!(at instanceof Timestamp) || at.valueOf() < from.valueOf() ||
+          (until && at.valueOf() >= until.valueOf())) throw invalidHistoryCursor();
+      anchorTime = at;
+    }
+    if (until && from.valueOf() >= until.valueOf()) return { entries: [], next_cursor: null };
+
+    const pages = await Promise.all(clientHistorySources.map(async source => {
+      let query = historyQuery(historyFor(source), from, until);
+      if (cursor && anchorTime) {
+        // The client source sorts first when both the timestamp and document ID tie.
+        query = source === "general" && cursor[1] === "client"
+          ? query.startAt(anchorTime, cursor[2]) : query.startAfter(anchorTime, cursor[2]);
+      }
+      const page = await tx.get(query.limit(pageSize + 1));
+      return page.docs.map(doc => {
+        const at = doc.get("occurred_at");
+        if (!(at instanceof Timestamp) || !historyId.test(doc.id)) throw invalidRecord();
+        return { doc, source, at };
+      });
+    }));
+    const scanned = pages.flat().sort((a, b) => {
+      const timeOrder = b.at.seconds - a.at.seconds || b.at.nanoseconds - a.at.nanoseconds;
+      if (timeOrder) return timeOrder;
+      if (a.doc.id !== b.doc.id) return a.doc.id > b.doc.id ? -1 : 1;
+      return a.source === b.source ? 0 : a.source === "client" ? -1 : 1;
+    });
+    const batch = scanned.slice(0, pageSize);
+    const entries = batch.flatMap(({ doc, source, at }) => {
+      const entry = readHistory(doc.id, doc.data(), actor.uid, source === "client" ? clientId : undefined);
+      if (!matchesHistory(entry, parsed)) return [];
+      const projected = projectClientHistory(entry, clientId, key, general, foodId);
+      if (!projected || (eventType !== undefined && projected.event_type !== eventType)) return [];
+      // Truncate milliseconds so a displayed timestamp cannot roll over into the next Nepal day.
+      return [{ ...projected, occurred_at: new Date(at.toMillis()).toISOString() }];
+    });
+    const last = batch.at(-1);
+    // Resume after the last scanned document, including on pages with no visible matches.
+    return { entries, next_cursor: last && scanned.length > pageSize
+      ? `v1.${last.source}.${last.doc.id}.${binding}` : null };
   }, { readOnly: true });
 }
 

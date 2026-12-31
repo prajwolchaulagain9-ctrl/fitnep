@@ -42,7 +42,8 @@ import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
 import { foodAlternatives } from "./food_alternatives";
-import { listApprovalConfiguration, listApprovalHistory, readClientApprovalDecisions, setApprovalStatus } from "./food_alternative_approvals";
+import { listApprovalConfiguration, listApprovalHistory, listClientApprovalHistory, readClientApprovalDecisions,
+  setApprovalStatus } from "./food_alternative_approvals";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
   updateLibraryMeal } from "./meal_library";
@@ -514,6 +515,9 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/food-alternative-approvals/history", wrap(async (request, response) => {
     response.json({ data: await listApprovalHistory(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/client-history", wrap(async (request, response) => {
+    response.json({ data: await listClientApprovalHistory(store(), actor(response), request.query) });
   }));
   router.get("/food-alternative-approvals/eligibility", wrap(async (request, response) => {
     response.json({ data: await readClientApprovalDecisions(store(), actor(response), request.query) });

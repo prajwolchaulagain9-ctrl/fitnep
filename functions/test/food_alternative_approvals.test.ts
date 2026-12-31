@@ -45,8 +45,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const anotherClient = "approval-client-b";
   const peerClient = "approval-client-c";
   const newClient = "approval-client-new";
+  const timelineClient = "approval-timeline-client";
+  const timelinePeer = "approval-timeline-peer";
   const endpoint = "/food-alternative-approvals";
   const historyEndpoint = endpoint + "/history";
+  const clientHistoryEndpoint = endpoint + "/client-history";
   const get = (path: string, uid = owner.uid as string, query: Record<string, string> = {}) =>
     request(api).get(path).set("Authorization", "Bearer " + tokens[uid]).query(query);
   const change = (relationship: ApprovalRelationship, revision: number, status: "active" | "revoked" = "active",
@@ -88,7 +91,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await resetFirestoreEmulator(firestoreHost!, projectId);
     const users: Record<string, UserRole> = {
       [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client",
-      [peerClient]: "client", [newClient]: "client",
+      [peerClient]: "client", [newClient]: "client", [timelineClient]: "client", [timelinePeer]: "client",
       "approval-staff": "staff", "approval-admin": "admin", "approval-unverified": "dietitian",
     };
     await Promise.all(Object.entries(users).map(async ([uid, role]) => {
@@ -132,10 +135,10 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return result.body.data.list.id as string;
   }
 
-  async function createFood(uid: string) {
+  async function createFood(uid: string, name = "Test rice patties") {
     const result = await request(api).post("/food-catalogue/custom").set("Authorization", "Bearer " + tokens[uid])
       .send({
-        name: "Test rice patties", standard_portion_size: 100, standard_portion_unit: "g",
+        name, standard_portion_size: 100, standard_portion_unit: "g",
         calories_kcal: 70, protein_g: 1, carbohydrates_g: 15, fat_g: 0.5, allergen_tags: [],
       }).expect(201);
     return result.body.data.food.id as string;
@@ -1088,6 +1091,344 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       }
     } finally {
       observe.mock.restore();
+    }
+  });
+
+  async function clientTimeline(id: string, query: Record<string, string> = {}, uid = owner.uid as string) {
+    const entries: DocumentData[] = [];
+    const cursors = new Set<string>();
+    let after: string | null = null;
+    do {
+      const page: DocumentData = (await get(clientHistoryEndpoint, uid, {
+        client_id: id, ...query, ...(after ? { after } : {}),
+      }).expect(200)).body.data;
+      entries.push(...page.entries);
+      after = page.next_cursor;
+      if (after) {
+        assert.ok(!cursors.has(after));
+        cursors.add(after);
+      }
+    } while (after);
+    return entries;
+  }
+
+  it("projects both sides of individual approval changes and omits unrelated audience edits and private data", async () => {
+    await assign(timelineClient, owner.uid);
+    await assign(timelinePeer, owner.uid);
+    const alternative = await createFood(owner.uid, "Timeline rice patties");
+    const approval = { ...pair, alternative_food_id: alternative };
+    const audience = (revision: number, mode: string, ids: string[]) =>
+      setAudience(approval, revision, mode, ids).expect(200);
+    await change(approval, 0, "active", "Private note about " + timelinePeer).expect(200);
+    const generalAudit = approvalScope(db, owner.uid).history.doc((await approvalDocument(approval).get()).get("history_id"));
+    const originalAudit = (await generalAudit.get()).data();
+    await audience(1, "all_except_selected", [timelinePeer]);
+    await audience(2, "selected_only", [timelinePeer]);
+    await audience(3, "selected_only", [timelineClient, timelinePeer]);
+    await audience(4, "selected_only", [timelineClient, timelinePeer, peerClient]);
+    await audience(5, "selected_only", [timelinePeer, peerClient]);
+    await audience(6, "selected_only", [timelineClient, timelinePeer]);
+    await audience(7, "all_except_selected", [timelineClient, timelinePeer]);
+    await audience(8, "all_except_selected", [timelineClient, timelinePeer, peerClient]);
+    await audience(9, "all_except_selected", [timelinePeer, peerClient]);
+    await audience(10, "all_except_selected", [timelineClient, timelinePeer, peerClient]);
+    await change(approval, 11, "revoked", "Private revocation reason").expect(200);
+    await change(approval, 12).expect(200);
+    const excludedPair = { ...approval, kind: "food_pair_exclusion" } as const;
+    await change(excludedPair, 0).expect(200);
+    await change(excludedPair, 1, "revoked").expect(200);
+
+    const query = { food_id: alternative };
+    const direct = await clientTimeline(timelineClient, query);
+    const configurations = (rows: DocumentData[]) => rows.map(entry => [
+      entry.event_type, entry.before?.client_configuration, entry.after.client_configuration,
+    ]);
+    const included = "explicitly_included", excluded = "explicitly_excluded", implicit = "not_explicitly_configured";
+    assert.deepEqual(configurations(direct), [
+      ["reactivated", excluded, excluded], ["revoked", excluded, excluded],
+      ["audience_changed", implicit, excluded], ["audience_changed", excluded, implicit],
+      ["audience_changed", included, excluded], ["audience_changed", implicit, included],
+      ["audience_changed", included, implicit], ["audience_changed", implicit, included],
+    ]);
+    assert.ok(direct.every(entry => entry.event_scope === "client_specific"));
+    assert.equal(direct[4]!.before.audience_mode, "selected_only");
+    assert.equal(direct[4]!.after.audience_mode, "all_except_selected");
+    const peer = await clientTimeline(timelinePeer, query);
+    assert.deepEqual(configurations(peer), [
+      ["reactivated", excluded, excluded], ["revoked", excluded, excluded],
+      ["audience_changed", included, excluded], ["audience_changed", excluded, included],
+      ["audience_changed", implicit, excluded],
+    ]);
+
+    const combined = await clientTimeline(timelineClient, { ...query, include_general_changes: "true" });
+    assert.deepEqual(combined.filter(entry => entry.event_scope === "general").map(entry => entry.event_type),
+      ["exclusion_removed", "exclusion_added", "audience_changed", "created"]);
+    assert.deepEqual(combined.filter(entry => entry.event_scope === "client_specific"), direct);
+    assert.equal(new Set(combined.map(entry => entry.id)).size, combined.length);
+    assert.doesNotMatch(JSON.stringify(combined), /approval-timeline-peer|approval-client-c|audience_client_ids|assignment_keys|Private/);
+    assert.deepEqual((await generalAudit.get()).data(), originalAudit);
+    assert.equal(originalAudit!.reason, "Private note about " + timelinePeer);
+    const storedHistory = (await get(historyEndpoint, owner.uid, query).expect(200)).body.data.entries;
+    assert.ok(storedHistory.some((entry: DocumentData) => entry.after.audience_client_ids?.includes(timelinePeer)));
+  });
+
+  it("combines exchange list audience actions with each manual exclusion scope", async () => {
+    await assign(newClient, owner.uid);
+    try {
+      const listId = await createList("timeline-exchanges");
+      const list = { kind: "exchange_list_approval", exchange_list_id: listId } as const;
+      const unrelated = { ...list, exchange_list_id: await createList("timeline-exchanges-unrelated") };
+      await setAudience(list, 0, "selected_only", [timelinePeer]).expect(200);
+      await setAudience(list, 1, "selected_only", [newClient, timelinePeer]).expect(200);
+      await setAudience(list, 2, "selected_only", [timelinePeer]).expect(200);
+      await setAudience(list, 3, "all_except_selected", [newClient]).expect(200);
+      await change(list, 4, "revoked").expect(200);
+      await change(list, 5).expect(200);
+      await setAudience(list, 6, "all_except_selected", [timelinePeer]).expect(200);
+      await setAudience(unrelated, 0, "selected_only", [timelinePeer]).expect(200);
+
+      const target = { kind: "client_exclusion", client_id: newClient, alternative_food_id: brownRice } as const;
+      const scopes = [
+        target, { ...target, original_food_id: rice }, { ...target, exchange_list_id: listId },
+        { ...target, original_food_id: rice, exchange_list_id: listId },
+      ];
+      for (const exclusion of scopes) {
+        await change(exclusion, 0, "active", "Confidential").expect(200);
+        await change(exclusion, 1, "revoked").expect(200);
+      }
+      const combined = await clientTimeline(newClient, { include_general_changes: "true" });
+      const group = combined.filter(entry => entry.kind === "exchange_list_approval");
+      assert.deepEqual(group.map(entry => [entry.event_type, entry.after.client_configuration]), [
+        ["audience_changed", "not_explicitly_configured"], ["reactivated", "explicitly_excluded"],
+        ["revoked", "explicitly_excluded"], ["audience_changed", "explicitly_excluded"],
+        ["audience_changed", "not_explicitly_configured"], ["audience_changed", "explicitly_included"],
+      ]);
+      assert.ok(group.every(entry => entry.exchange_list_id === listId && entry.after.exchange_list_name === "Test cereals"));
+      const exclusions = combined.filter(entry => entry.kind === "client_exclusion");
+      assert.equal(exclusions.length, 8);
+      for (const relationship of scopes) {
+        const events = exclusions.filter(entry => entry.approval_id === approvalRecordId(relationship));
+        assert.deepEqual(events.map(entry => [entry.event_type, entry.original_food_id, entry.exchange_list_id]), [
+          ["exclusion_removed", "original_food_id" in relationship ? rice : undefined,
+            "exchange_list_id" in relationship ? listId : undefined],
+          ["exclusion_added", "original_food_id" in relationship ? rice : undefined,
+            "exchange_list_id" in relationship ? listId : undefined],
+        ]);
+        assert.equal(events[0]!.after.food_labels[brownRice], "Brown rice (long-grain, cooked)");
+      }
+      assert.doesNotMatch(JSON.stringify(combined), /Confidential|approval-timeline-peer|assignment_keys/);
+      const filtered = await clientTimeline(newClient, {
+        exchange_list_id: listId, food_id: rice, action: "exchange_list_approval_updated",
+        event_type: "audience_changed",
+      });
+      assert.equal(filtered.length, 4);
+      assert.ok(filtered.every(entry => typeof entry.after.food_labels[rice] === "string"));
+    } finally {
+      await assign(newClient, null);
+    }
+  });
+
+  it("requires a current lifecycle and recognizes reselection without recovering the earlier timeline", async () => {
+    const query = { client_id: timelineClient, include_general_changes: "true" };
+    await request(api).get(clientHistoryEndpoint).query(query).expect(401);
+    for (const uid of [timelineClient, other, "approval-admin", "approval-staff", "approval-unverified"]) {
+      await get(clientHistoryEndpoint, uid, query).expect(403);
+    }
+    await get(clientHistoryEndpoint, owner.uid, { ...query, client_id: newClient }).expect(403);
+    for (const filters of [
+      { ...query, dietitian_id: other }, { include_general_changes: "true" },
+      { ...query, include_general_changes: "1" }, { ...query, event_type: "unknown" },
+      { ...query, from: "2026-02-30" }, { ...query, after: "../bad" },
+    ]) await get(clientHistoryEndpoint, owner.uid, filters as Record<string, string>).expect(400);
+
+    const approval = { ...pair, alternative_food_id: await createFood(owner.uid, "Reassignment rice patties") };
+    const exclusion = { kind: "client_exclusion", alternative_food_id: approval.alternative_food_id,
+      client_id: timelineClient } as const;
+    await setAudience(approval, 0, "selected_only", [timelineClient]).expect(200);
+    await change(exclusion, 0).expect(200);
+    const food = { food_id: approval.alternative_food_id };
+    assert.deepEqual((await clientTimeline(timelineClient, food)).map(entry => entry.event_type), ["exclusion_added", "created"]);
+    const account = db.doc("users/" + timelineClient);
+    await account.update({ account_status: "inactive" });
+    try {
+      await get(clientHistoryEndpoint, owner.uid, query).expect(403);
+    } finally {
+      await account.update({ account_status: "active" });
+    }
+    await assign(timelineClient, other);
+    await get(clientHistoryEndpoint, owner.uid, query).expect(403);
+    assert.deepEqual(await clientTimeline(timelineClient, food, other), []);
+    await assign(timelineClient, owner.uid);
+    assert.deepEqual(await clientTimeline(timelineClient, { ...food, include_general_changes: "true" }), []);
+    // Revoking or reactivating the old configuration does not restore its selected-only grant.
+    await change(approval, 1, "revoked").expect(200);
+    await change(approval, 2).expect(200);
+    assert.deepEqual(await clientTimeline(timelineClient, { ...food, include_general_changes: "true" }), []);
+    await setAudience(approval, 3, "selected_only", [timelineClient], [timelineClient]).expect(200);
+    const [reselected, ...others] = await clientTimeline(timelineClient, food);
+    assert.deepEqual(others, []);
+    assert.equal(reselected!.event_type, "client_reselected");
+    assert.equal(reselected!.before.client_configuration, "not_explicitly_configured");
+    assert.equal(reselected!.after.client_configuration, "explicitly_included");
+
+    // Account reactivation can keep assigned_at, but ends access to events from the old role revision.
+    const assignment = db.doc("client_assignments/" + timelineClient);
+    const access = db.doc("account_access/" + timelineClient);
+    const batch = db.batch();
+    batch.update(account, { role_revision: 1 });
+    batch.update(assignment, { client_role_revision: 1 });
+    batch.set(access, { revision: 1, updated_at: FieldValue.serverTimestamp() });
+    await batch.commit();
+    assert.deepEqual(await clientTimeline(timelineClient, { ...food, include_general_changes: "true" }), []);
+  });
+
+  it("merges bounded pages across timestamp and ID ties, sparse filters and assignment changes", async t => {
+    const general = approvalScope(db, other).history;
+    const manual = approvalScope(db, other, anotherClient).history;
+    const exclusion = { ...pair, kind: "client_exclusion", client_id: anotherClient } as const;
+    const date = { from: "2031-09-20", through: "2031-09-20" };
+    const at = Timestamp.fromDate(new Date("2031-09-20T04:00:00.000Z"));
+    const later = new Timestamp(at.seconds, 1000);
+    const earlier = new Timestamp(at.seconds - 1, 0);
+    const id = (n: number) => String(n).padStart(20, "0");
+    const batch = db.batch();
+    const seed = (dest: typeof general, n: number, occurredAt: Timestamp, revoked = false) => {
+      const relation = dest === general ? pair : exclusion;
+      batch.create(dest.doc(id(n)), {
+        ...relation, approval_id: approvalRecordId(relation), actor_id: other, dietitian_id: other,
+        action: `${relation.kind}_${revoked ? "removed" : "added"}`, occurred_at: occurredAt,
+        before: revoked ? active : null,
+        after: revoked ? { ...active, status: "revoked", revision: 2 } : active,
+        reason: "Private stored note",
+      });
+    };
+    seed(general, 0, later);
+    for (let n = 1; n <= 70; n++) {
+      seed(general, n, at);
+      seed(manual, n, at);
+    }
+    for (let n = 71; n <= 133; n++) seed(general, n, earlier, n === 71);
+    await batch.commit();
+
+    const query = { client_id: anotherClient, include_general_changes: "true", ...date };
+    const reads: { document: string[]; history: number[] } = { document: [], history: [] };
+    const transaction = db.runTransaction.bind(db);
+    const observe = t.mock.method(db, "runTransaction", <T>(handler: (tx: Transaction) => Promise<T>,
+      options?: FirebaseFirestore.ReadOnlyTransactionOptions) => transaction(tx => {
+      const get = tx.get.bind(tx);
+      t.mock.method(tx, "get", async (target: DocumentReference | FirebaseFirestore.Query) => {
+        if ("path" in target) {
+          reads.document.push(target.path);
+          return get(target);
+        }
+        const result = await get(target);
+        reads.history.push(result.size);
+        return result;
+      });
+      return handler(tx);
+    }, options));
+    try {
+      const page = async (after?: string) => (await get(clientHistoryEndpoint, other, {
+        ...query, ...(after ? { after } : {}),
+      }).expect(200)).body.data;
+      const first = await page();
+      assert.deepEqual(reads.history, [51, 51]);
+      assert.deepEqual(reads.document.sort(), [`client_assignments/${anotherClient}`, `users/${anotherClient}`, `users/${other}`]);
+      assert.equal(first.entries.length, 50);
+      assert.equal(first.entries[0].id, id(0)); // Newer nanosecond value despite the smaller ID.
+      assert.equal(first.entries[49].kind, "client_exclusion");
+      assert.ok(first.next_cursor);
+      assert.doesNotMatch(JSON.stringify(first), /approval-client-a|assignment_keys|Private stored note/);
+
+      await general.doc(id(134)).create({
+        ...(await general.doc(id(0)).get()).data(), occurred_at: new Timestamp(at.seconds + 1, 0),
+      });
+      const all: DocumentData[] = [...first.entries];
+      let next = first.next_cursor;
+      for (let n = 0; next && n < 5; n++) {
+        reads.history.length = 0;
+        reads.document.length = 0;
+        const nextPage = await page(next);
+        assert.equal(reads.history.length, 2);
+        assert.ok(reads.history.every(count => count <= 51));
+        assert.equal(reads.document.length, 4);
+        assert.notEqual(nextPage.next_cursor, next);
+        all.push(...nextPage.entries);
+        next = nextPage.next_cursor;
+      }
+      assert.equal(next, null);
+      assert.deepEqual(all.map(entry => [entry.kind, entry.id]), [
+        ["food_approval", id(0)],
+        ...Array.from({ length: 70 }, (_, n) => [
+          ["client_exclusion", id(70 - n)], ["food_approval", id(70 - n)],
+        ]).flat(),
+        ...Array.from({ length: 63 }, (_, n) => ["food_approval", id(133 - n)]),
+      ]);
+      assert.equal((await page()).entries[0].id, id(134));
+
+      const sparseQuery = { ...query, event_type: "revoked" };
+      const sparse = (await get(clientHistoryEndpoint, other, sparseQuery).expect(200)).body.data;
+      assert.deepEqual(sparse.entries, []);
+      assert.ok(sparse.next_cursor);
+      assert.deepEqual((await clientTimeline(anotherClient, sparseQuery, other)).map(entry => entry.id), [id(71)]);
+      const incompatibleFilters: Record<string, string>[] = [
+        { event_type: "revoked" }, { include_general_changes: "false" }, { food_id: rice },
+        { from: "2031-09-19" }, { exchange_list_id: "timeline-list" }, { action: "food_approval_added" },
+      ];
+      for (const incompatible of incompatibleFilters) {
+        await get(clientHistoryEndpoint, other, {
+          ...query, ...incompatible, after: first.next_cursor,
+        }).expect(400);
+      }
+      const badAnchor = (first.next_cursor as string).replace(/\.[0-9]{20}\./, `.${id(999)}.`);
+      const invalid = await get(clientHistoryEndpoint, other, { ...query, after: badAnchor }).expect(400);
+      assert.equal(invalid.body.code, "invalid-history-cursor");
+      const empty = (await get(clientHistoryEndpoint, other, { ...query, from: "2031-09-21", through: "2031-09-21" })
+        .expect(200)).body.data;
+      assert.deepEqual(empty, { entries: [], next_cursor: null });
+
+      await assign(anotherClient, owner.uid);
+      await get(clientHistoryEndpoint, other, { ...query, after: first.next_cursor }).expect(403);
+      await assign(anotherClient, other);
+      await get(clientHistoryEndpoint, other, { ...query, after: first.next_cursor }).expect(400);
+    } finally {
+      observe.mock.restore();
+    }
+  });
+
+  it("applies inclusive Nepal dates and matches food IDs from historical exchange list snapshots", async () => {
+    const list = { kind: "exchange_list_approval", exchange_list_id: "timeline-historical-list" } as const;
+    const history = approvalScope(db, other).history;
+    const previous = { ...active, exchange_list_name: "Former breakfast list", exchange_list_revision: 1,
+      food_labels: { ...pairLabels, [rice]: "Historical white rice" } };
+    const updated = { ...previous, revision: 2, exchange_list_name: "Renamed breakfast list", exchange_list_revision: 2,
+      food_labels: { [brownRice]: pairLabels[brownRice], "roti-whole-wheat": "Roti" },
+      audience_mode: "selected_only", audience_client_ids: ["unrelated-fictional-client"],
+      audience_assignment_keys: { "unrelated-fictional-client": "1:0:" + time.toDate().toISOString() } };
+    const boundary = Timestamp.fromDate(new Date("2032-09-19T18:15:00.000Z"));
+    const nextDay = Timestamp.fromDate(new Date("2032-09-20T18:15:00.000Z"));
+    const batch = db.batch();
+    for (const [i, occurred_at] of [new Timestamp(boundary.seconds - 1, 999999000), boundary,
+      new Timestamp(nextDay.seconds - 1, 999999000), nextDay].entries()) {
+      batch.create(history.doc("timelineboundary000" + i), {
+        ...list, approval_id: approvalRecordId(list), actor_id: other, dietitian_id: other,
+        occurred_at, action: "exchange_list_approval_updated", before: previous, after: updated,
+      });
+    }
+    await batch.commit();
+    const rows = await clientTimeline(anotherClient, {
+      from: "2032-09-20", through: "2032-09-20", exchange_list_id: list.exchange_list_id, food_id: rice,
+      action: "exchange_list_approval_updated", event_type: "audience_changed", include_general_changes: "true",
+    }, other);
+    assert.deepEqual(rows.map(entry => entry.id), ["timelineboundary0002", "timelineboundary0001"]);
+    assert.equal(rows[0]!.occurred_at, "2032-09-20T18:14:59.999Z");
+    for (const row of rows) {
+      assert.equal(row.event_scope, "general");
+      assert.equal(row.before.food_labels[rice], "Historical white rice");
+      assert.equal(row.before.exchange_list_name, "Former breakfast list");
+      assert.equal(row.after.exchange_list_name, "Renamed breakfast list");
+      assert.deepEqual(row.after.food_labels, {});
+      assert.doesNotMatch(JSON.stringify(row), /unrelated-fictional-client/);
     }
   });
 
