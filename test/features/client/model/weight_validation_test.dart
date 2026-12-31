@@ -100,16 +100,33 @@ void main() {
   });
 
   group('validateMeasurementDate', () {
+    final midnight = DateTime.utc(2026, 12, 31, 18, 15);
+
+    test('Rejects tomorrow just before Nepal midnight', () {
+      final before = midnight.subtract(const Duration(seconds: 1));
+      expect(
+        validateMeasurementDate('2027-01-01', now: before).isValid,
+        isFalse,
+      );
+    });
+
+    test('Rejects invalid calendar days instead of rolling them over', () {
+      expect(
+        validateMeasurementDate('2026-02-29', now: midnight).isValid,
+        isFalse,
+      );
+    });
+
     test(
       "Given today's Nepal date, when it is validated, then it is accepted",
       () {
-        final result = validateMeasurementDate('2026-12-17');
+        final result = validateMeasurementDate('2027-01-01', now: midnight);
         expect(result.isValid, isTrue);
       },
     );
 
     test("Given a past date, when it is validated, then it is accepted", () {
-      final result = validateMeasurementDate('2026-12-01');
+      final result = validateMeasurementDate('2026-12-01', now: midnight);
       expect(result.isValid, isTrue);
     });
 
@@ -135,12 +152,7 @@ void main() {
     );
 
     test("Given a future date, when it is validated, then it is rejected", () {
-      final now = DateTime.now();
-      final tomorrow =
-          '${now.year.toString().padLeft(4, '0')}-'
-          '${now.month.toString().padLeft(2, '0')}-'
-          '${(now.day + 1).toString().padLeft(2, '0')}';
-      final result = validateMeasurementDate(tomorrow);
+      final result = validateMeasurementDate('2027-01-02', now: midnight);
       expect(result.isValid, isFalse);
       expect(result.message, 'Measurement date cannot be in the future.');
     });

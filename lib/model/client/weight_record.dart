@@ -276,7 +276,11 @@ class WeightRecord {
 /// The Nepal calendar date (`yyyy-MM-dd`) for an instant, used as the daily
 /// record identifier so every client has at most one record per day.
 String weightRecordDateId(DateTime instant) {
-  final wall = nepalWallClock(instant);
+  return weightCalendarDateId(nepalWallClock(instant));
+}
+
+/// Formats calendar fields already expressed in Nepal time, including picker dates.
+String weightCalendarDateId(DateTime wall) {
   return '${wall.year.toString().padLeft(4, '0')}-'
       '${wall.month.toString().padLeft(2, '0')}-'
       '${wall.day.toString().padLeft(2, '0')}';

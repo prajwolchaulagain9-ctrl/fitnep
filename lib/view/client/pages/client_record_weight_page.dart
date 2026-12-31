@@ -69,7 +69,7 @@ class _ClientRecordWeightPageState
       // When offline, queue the record locally for later synchronization.
       if (connection != ConnectionStatus.online) {
         final record = WeightRecord(
-          id: weightRecordDateId(DateTime.parse(_selectedDate)),
+          id: _selectedDate,
           clientId: widget.clientId,
           weightKg: newWeight,
           measurementDate: _selectedDate,
@@ -147,7 +147,7 @@ class _ClientRecordWeightPageState
       // instead of showing a hard error.
       if (isWeightConnectionFailure(error)) {
         final record = WeightRecord(
-          id: weightRecordDateId(DateTime.parse(_selectedDate)),
+          id: _selectedDate,
           clientId: widget.clientId,
           weightKg: newWeight,
           measurementDate: _selectedDate,
@@ -224,15 +224,16 @@ class _ClientRecordWeightPageState
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = nepalWallClock(DateTime.now());
     final picked = await showDatePicker(
       context: context,
-      initialDate: nepalWallClock(now),
+      initialDate: now,
+      currentDate: now,
       firstDate: DateTime(now.year - 5),
       lastDate: now,
     );
     if (picked != null && mounted) {
-      setState(() => _selectedDate = weightRecordDateId(picked));
+      setState(() => _selectedDate = weightCalendarDateId(picked));
     }
   }
 

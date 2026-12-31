@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../model/client/weight_record.dart';
-import '../../model/shared/nepal_time.dart';
 import '../../repo/client/weight_repository.dart';
 
 /// Minimum acceptable weight in kilograms.
@@ -54,17 +53,18 @@ WeightInputValidation validateWeight(String? value) {
 }
 
 /// Validates that [dateIso] is not a future Nepal calendar date.
-WeightInputValidation validateMeasurementDate(String? dateIso) {
+WeightInputValidation validateMeasurementDate(
+  String? dateIso, {
+  DateTime? now,
+}) {
   if (dateIso == null || dateIso.isEmpty) {
     return const WeightInputValidation.invalid('Measurement date is required.');
   }
-  final parsed = DateTime.tryParse(dateIso);
-  if (parsed == null) {
+  final parsed = DateTime.tryParse('${dateIso}T00:00:00Z');
+  if (parsed == null || weightCalendarDateId(parsed) != dateIso) {
     return const WeightInputValidation.invalid('Enter a valid date.');
   }
-  final todayNepal = nepalWallClock(DateTime.now());
-  final selectedNepal = nepalWallClock(parsed);
-  if (selectedNepal.isAfter(todayNepal)) {
+  if (dateIso.compareTo(weightRecordDateId(now ?? DateTime.now())) > 0) {
     return const WeightInputValidation.invalid(
       'Measurement date cannot be in the future.',
     );
@@ -87,7 +87,7 @@ final weightRecordControllerProvider = Provider((ref) {
   }) async {
     final now = DateTime.now().toUtc();
     final record = WeightRecord(
-      id: weightRecordDateId(DateTime.parse(measurementDate)),
+      id: measurementDate,
       clientId: clientId,
       weightKg: weightKg,
       measurementDate: measurementDate,
@@ -119,7 +119,7 @@ final replaceWeightRecordControllerProvider = Provider((ref) {
   }) async {
     final now = DateTime.now().toUtc();
     final record = WeightRecord(
-      id: weightRecordDateId(DateTime.parse(measurementDate)),
+      id: measurementDate,
       clientId: clientId,
       weightKg: weightKg,
       measurementDate: measurementDate,
