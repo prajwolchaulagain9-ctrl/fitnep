@@ -3741,7 +3741,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal((await storedMessages()).length, 3);
   });
 
-  /** A message as the removed deletion route stored it. */
+  /** A message as the first, removed deletion route stored it. */
   async function storedDeletion(id: string, scope: "me" | "everyone") {
     const ref = db.doc(`conversations/client/messages/${id}`);
     if (scope === "me") return void await ref.update({ hidden_by_sender: true });
@@ -4226,7 +4226,27 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual((await receipts("client", [], [first]).expect(200)).body.data, { read_ids: [], seen_ids: [] });
   });
 
-  it("refuses legacy and direct Firestore Support Chat deletion requests", async () => {
+  /** Everything a refused deletion must leave alone. Refusals may be audited as denied, never as a deletion. */
+  async function deletionSnapshot() {
+    const events = (await db.collection("audit_events").get()).docs;
+    assert.equal(events.filter(event => event.get("action") === "chat.message_deleted").length, 0);
+    return JSON.stringify([(await db.doc("conversations/client").get()).data(),
+      (await storedMessages()).map(doc => [doc.id, doc.data()]), (await chatAudits()).length,
+      events.filter(event => event.get("outcome") === "succeeded").map(event => event.id).sort()]);
+  }
+  const deleteForEveryone = (uid: string, id: string) => request(api)
+    .patch(`/support-chat/client/messages/${id}`).set(bearer(uid)).send({ action: "delete" });
+  /** Tries it as every role: 400 for those who may change messages, 403 for the others. */
+  async function assertNoDeletionForEveryone(ids: string[]) {
+    const before = await deletionSnapshot();
+    for (const uid of ["client", "staff", "other", "dietitian", "ceo"]) for (const id of ids) {
+      const refused = await deleteForEveryone(uid, id);
+      assert.equal(refused.status, uid === "dietitian" || uid === "ceo" ? 403 : 400, `${uid} ${id}`);
+    }
+    assert.equal(await deletionSnapshot(), before);
+  }
+
+  it("refuses every request to delete a Support Chat message for everyone, for every role", async () => {
     await openEscalationChat();
     const chat = "/support-chat/client";
     const seen = await say("client", "Staff already saw this");
@@ -4236,9 +4256,9 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await escalate({ message_ids: [seen] }).expect(200);
     const reply = await say("dietitian", "From the dietitian", seen);
     const ids = [seen, unseen, staffText, reply];
-    const stored = async () => JSON.stringify([(await db.doc("conversations/client").get()).data(),
-      (await storedMessages()).map(doc => [doc.id, doc.data()]), (await chatAudits()).length]);
-    const before = await stored();
+    // The message route has no delete action, whether or not the message was seen.
+    await assertNoDeletionForEveryone(ids);
+    const before = await deletionSnapshot();
     // The exact requests older app versions send, by every role and for every message, the sender's own included.
     for (const uid of ["client", "staff", "dietitian", "ceo", "other"]) {
       for (const id of ids) for (const scope of ["me", "everyone"]) {
@@ -4250,13 +4270,13 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     // Nor past the server: the Firestore rules deny it too.
     const raw = `http://${dbHost}/v1/projects/${project}/databases/(default)/documents/conversations/client/messages/${unseen}`;
     assert.equal((await fetch(raw, { method: "DELETE", headers: bearer("client") })).status, 403);
-    assert.equal(await stored(), before);
+    assert.equal(await deletionSnapshot(), before);
     assert.deepEqual(await chatIds("client"), ids);
     assert.deepEqual(await chatIds("staff"), ids);
     assert.deepEqual(await chatIds("dietitian"), [seen, reply]);
   });
 
-  it("enforces edit time and receipt checks, and hides deleted messages only for the requested viewer", async () => {
+  it("enforces the edit time, and hides deleted messages only for the requested viewer", async () => {
     await extraStaff("other-staff");
     await openChat(["staff", "other-staff"]);
     const clientMessage = await say("client", "Original text");
@@ -4265,7 +4285,6 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       request(api).patch(`/support-chat/client/messages/${id}`).set(bearer(uid)).send({ action, text });
     const saved = db.doc(`conversations/client/messages/${clientMessage}`);
     denied(await change("staff", clientMessage, "edit", "Not the sender"));
-    denied(await change("staff", clientMessage, "delete"));
     denied(await change("other", clientMessage, "hide"));
     await change("client", clientMessage, "edit", "Updated text").expect(200);
     const projected = (await chatHistory("staff").expect(200)).body.data.messages[0];
@@ -4276,10 +4295,6 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await saved.update({ created_at: Timestamp.fromMillis(Date.now() - 300_000) });
     const expiredEdit = await change("client", clientMessage, "edit", "Too late").expect(409);
     assert.equal(expiredEdit.body.code, "edit-window-closed");
-    await request(api).post("/support-chat/client/receipts").set(bearer("staff"))
-      .send({ read_ids: [clientMessage], outgoing_ids: [] }).expect(200);
-    const seenDelete = await change("client", clientMessage, "delete").expect(409);
-    assert.equal(seenDelete.body.code, "message-already-seen");
 
     await change("staff", clientMessage, "hide").expect(200);
     assert.deepEqual(await chatIds("staff"), [otherMessage]);
@@ -4288,9 +4303,10 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await change("client", clientMessage, "hide").expect(200);
     assert.deepEqual(await chatIds("client"), [otherMessage]);
 
-    await change("staff", otherMessage, "delete").expect(200);
-    assert.deepEqual(await chatIds("client"), []);
+    await change("staff", otherMessage, "hide").expect(200);
     assert.deepEqual(await chatIds("staff"), []);
+    assert.deepEqual(await chatIds("other-staff"), [clientMessage, otherMessage]);
+    assert.deepEqual(await chatIds("client"), [otherMessage]);
     assert.equal((await db.doc(`conversations/client/messages/${otherMessage}`).get()).get("text"), "Staff reply");
   });
 
@@ -4360,6 +4376,38 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
       .send({ client_ids: ["client"], include_summaries: true }).expect(200);
     assert.equal(inbox.body.data.summaries[0].unread_count, 1);
     assert.equal(inbox.body.data.summaries[0].latest.preview, "Staff already saw this");
+  });
+
+  it("keeps messages hidden that the later delete action removed for everyone", async () => {
+    await openChat();
+    const older = await say("client", "Keep this message");
+    const requestId = newChatRequestId();
+    const removed = (await sendChat("client", "Removed for everyone", requestId).expect(201)).body.data.message.id;
+    const newer = await say("staff", "Staff reply");
+    // That action kept the whole message and only marked it.
+    const ref = db.doc(`conversations/client/messages/${removed}`);
+    await ref.update({ deleted_for_everyone: true });
+    await db.doc("conversations/client").update({ visibility_revision: 1 });
+    const kept = (await ref.get()).data();
+    assert.equal(kept?.text, "Removed for everyone");
+
+    for (const uid of ["client", "staff"]) {
+      assert.deepEqual(await chatIds(uid), [older, newer]);
+      // Still a valid place to continue reading from.
+      const page = await request(api).get("/support-chat/client/messages").set(bearer(uid))
+        .query({ before: removed }).expect(200);
+      assert.deepEqual(page.body.data.messages.map((message: { id: string }) => message.id), [older]);
+      // No remaining action finds it, so none can bring it back.
+      for (const body of [{ action: "hide" }, { action: "edit", text: "Back again" }]) {
+        await request(api).patch(`/support-chat/client/messages/${removed}`).set(bearer(uid)).send(body).expect(404);
+      }
+      await deleteForEveryone(uid, removed).expect(400);
+    }
+    assert.equal((await sendChat("client", "Removed for everyone", requestId).expect(409)).body.code, "message-removed");
+    const inbox = await request(api).post("/support-chat/unread").set(bearer("staff"))
+      .send({ client_ids: ["client"], include_summaries: true }).expect(200);
+    assert.equal(inbox.body.data.summaries[0].unread_count, 1);
+    assert.deepEqual((await ref.get()).data(), kept);
   });
 
   it("checks for new Support Chat messages and reports staff unread status without loading history", async () => {
@@ -5015,6 +5063,105 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.equal(downloads, 0);
     const retry = await sendAttachment(media, "staff", key).expect(409);
     assert.equal(retry.body.code, "message-removed");
+  });
+
+  it("refuses to delete an attachment or a meal photo for everyone, and hides an attachment for one viewer only", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => ({
+      file_name: fileName, content_type: "image/png", size_bytes: bytes.length,
+    }), async () => chatPng);
+    const send = async (uid: string) =>
+      (await sendAttachment(media, uid, newChatRequestId()).expect(201)).body.data.message.id as string;
+    const fromClient = await send("client"), fromStaff = await send("staff");
+    const record = (await plainPhoto().expect(201)).body.data.record;
+    const photo = supportChatPhotoMessageId("client", record.id);
+    const ids = [fromClient, fromStaff, photo];
+    await assertNoDeletionForEveryone(ids);
+    for (const uid of ["client", "staff"]) assert.deepEqual(await chatIds(uid), ids);
+    await media.get(`/support-chat/client/attachments/${fromClient}`).set(bearer("staff")).expect(200);
+
+    await request(api).patch(`/support-chat/client/messages/${fromClient}`).set(bearer("client"))
+      .send({ action: "hide" }).expect(200);
+    assert.deepEqual(await chatIds("client"), [fromStaff, photo]);
+    assert.deepEqual(await chatIds("staff"), ids);
+    await request(api).patch(`/support-chat/client/messages/${fromStaff}`).set(bearer("staff"))
+      .send({ action: "hide" }).expect(200);
+    assert.deepEqual(await chatIds("client"), [fromStaff, photo]);
+    assert.deepEqual(await chatIds("staff"), [fromClient, photo]);
+    assert.equal((await photoRecords()).length, 1);
+  });
+
+  it("hides a meal photo only from the person who chose Delete for me, for the client and for staff", async () => {
+    await extraStaff("other-staff");
+    await openChat(["staff", "other-staff"]);
+    await shareMealPhotos();
+    const text = await say("client", "Lunch is ready");
+    const addPhoto = async (index: number) => supportChatPhotoMessageId("client",
+      (await plainPhoto(otherPng(index)).expect(201)).body.data.record.id);
+    const byClient = await addPhoto(1), byStaff = await addPhoto(2);
+    const all = [text, byClient, byStaff];
+    const viewers = ["client", "staff", "other-staff"];
+    const seen = async () => Object.fromEntries(await Promise.all(viewers.map(async uid => [uid, await chatIds(uid)])));
+    const hide = (uid: string, id: string) => request(api).patch(`/support-chat/client/messages/${id}`)
+      .set(bearer(uid)).send({ action: "hide" });
+    const recordData = async () => JSON.stringify((await photoRecords()).map(doc => [doc.id, doc.data()]));
+    const records = await recordData();
+    assert.deepEqual(await seen(), { client: all, staff: all, "other-staff": all });
+
+    await hide("client", byClient).expect(200);
+    assert.deepEqual(await seen(), { client: [text, byStaff], staff: all, "other-staff": all });
+    await hide("staff", byStaff).expect(200);
+    assert.deepEqual(await seen(), { client: [text, byStaff], staff: [text, byClient], "other-staff": all });
+
+    // The others still get the same photo details, counts, receipts and pages, but never who hid it.
+    const history = await readThread("other-staff").expect(200);
+    const stored = (await photoMessages()).find(doc => doc.id === byClient)!;
+    assert.equal(history.body.data.messages[1].photo.record_id, stored.get("photo_record_id"));
+    assert(!JSON.stringify(history.body).includes("hidden_"));
+    const inbox = async (uid: string) => (await request(api).post("/support-chat/unread").set(bearer(uid))
+      .send({ client_ids: ["client"], include_summaries: true }).expect(200)).body.data.summaries[0];
+    assert.deepEqual([(await inbox("staff")).unread_count, (await inbox("other-staff")).unread_count], [2, 3]);
+    const older = await request(api).get("/support-chat/client/messages").set(bearer("other-staff"))
+      .query({ before: byStaff }).expect(200);
+    assert.deepEqual(older.body.data.messages.map((message: { id: string }) => message.id), [text, byClient]);
+    const read = await request(api).post("/support-chat/client/receipts").set(bearer("other-staff"))
+      .send({ read_ids: [byClient], outgoing_ids: [] }).expect(200);
+    assert.deepEqual(read.body.data.read_ids, [byClient]);
+    assert.deepEqual(await seen(), { client: [text, byStaff], staff: [text, byClient], "other-staff": all });
+
+    // Hiding again, or for a second person, never shows it to someone who hid it.
+    await hide("client", byClient).expect(404);
+    await hide("other-staff", byClient).expect(200);
+    assert.deepEqual(await seen(), { client: [text, byStaff], staff: [text, byClient], "other-staff": [text, byStaff] });
+
+    // Permissions and photo sharing still decide first, and the photo records were never touched.
+    denied(await hide("other", byClient));
+    denied(await hide("dietitian", byClient));
+    denied(await readThread("dietitian"));
+    await request(api).patch("/privacy/preferences").set(bearer("client")).send({ share_meal_photos: false }).expect(200);
+    assert.deepEqual(await seen(), { client: [text, byStaff], staff: [text], "other-staff": [text] });
+    await hide("staff", byClient).expect(404);
+    assert.equal(await recordData(), records);
+  });
+
+  it("shows meal photos again that Delete for me had hidden from everyone, except to those who hid them", async () => {
+    await openChat();
+    await shareMealPhotos();
+    const addPhoto = async (index: number) => supportChatPhotoMessageId("client",
+      (await plainPhoto(otherPng(index)).expect(201)).body.data.record.id);
+    const byClient = await addPhoto(1), byStaff = await addPhoto(2), byBoth = await addPhoto(3), first = await addPhoto(4);
+    // Exactly what the earlier versions stored, without any repair of the data.
+    const messages = db.collection("conversations/client/messages");
+    await messages.doc(byClient).update({ hidden_for: ["client"] });
+    await messages.doc(byStaff).update({ hidden_for: ["staff"], read_by_recipient: true });
+    await messages.doc(byBoth).update({ hidden_for: ["client", "staff"] });
+    await storedDeletion(first, "me");
+    await db.doc("conversations/client").update({ sender_visibility_revisions: { client: 3, staff: 2 } });
+    const before = JSON.stringify((await storedMessages()).map(doc => [doc.id, doc.data()]));
+    assert.deepEqual(await chatIds("client"), [byStaff]);
+    assert.deepEqual(await chatIds("staff"), [byClient, first]);
+    assert.equal(JSON.stringify((await storedMessages()).map(doc => [doc.id, doc.data()])), before);
   });
 
   it("sends a Support Chat attachment exactly once and leaves older clients' history compatible", async () => {

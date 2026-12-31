@@ -9,7 +9,7 @@ import {
   supportChatRateLimit,
   parseMessageRequestId, parseMessageText, parseSendMessageInput, supportChatMessageId, supportChatMessageKind,
   toSupportChatMessage, mealPhotoMessageRecord, mealPhotoMessageType, supportChatPhotoMessageId,
-  toSupportChatPhotoMessage, toSupportChatTimelineMessage, publicSupportChatMessage,
+  toSupportChatPhotoMessage, toSupportChatTimelineMessage, publicSupportChatMessage, visibleSupportChatMessage,
 } from "../src/support_chat_messages";
 
 const refused = (value: unknown, message: string) =>
@@ -418,6 +418,25 @@ describe("Support Chat meal-photo message model (B5 step 1)", () => {
     assert.equal(toSupportChatTimelineMessage("text-1", "client-1", text)?.type, "text");
   });
 
+  it("keeps a photo message valid once it was read or hidden, and hides it only from those who hid it", () => {
+    const message = toSupportChatPhotoMessage("m", "client-1", stored());
+    assert(message);
+    const seenBy = (added: Record<string, unknown>) => ["client-1", "staff-1", "staff-2"].filter(viewer => {
+      const seen = visibleSupportChatMessage("m", "client-1", { ...stored(), ...added }, viewer);
+      // Whoever sees it gets the same message, without the added fields.
+      if (seen) assert.deepEqual(seen, message);
+      return seen !== null;
+    });
+    assert.deepEqual(seenBy({ read_by_recipient: true }), ["client-1", "staff-1", "staff-2"]);
+    assert.deepEqual(seenBy({ hidden_for: [] }), ["client-1", "staff-1", "staff-2"]);
+    assert.deepEqual(seenBy({ hidden_for: ["client-1"] }), ["staff-1", "staff-2"]);
+    assert.deepEqual(seenBy({ hidden_for: ["staff-1"], read_by_recipient: true }), ["client-1", "staff-2"]);
+    assert.deepEqual(seenBy({ hidden_for: ["client-1", "staff-1", "staff-2"] }), []);
+    // As the first version stored it: hidden from the sender.
+    assert.deepEqual(seenBy({ hidden_by_sender: true }), ["staff-1", "staff-2"]);
+    assert.deepEqual(seenBy({ deleted_for_everyone: true, hidden_for: ["staff-1"] }), []);
+  });
+
   it("treats damaged photo messages as invalid", () => {
     for (const change of [
       { text: "hidden" }, { request_fingerprint: "abc" }, { extra: 1 }, { kind: "other" }, { client_id: "client-2" },
@@ -425,6 +444,9 @@ describe("Support Chat meal-photo message model (B5 step 1)", () => {
       { sender_role: "staff" }, { sender_name: null }, { photo_record_id: "bad/id" }, { photo_record_id: 7 },
       { content_type: "image/gif" }, { meal: { ...meal, meal_key: "" } }, { meal: { ...meal, extra: "x" } },
       { meal: "breakfast" }, { meal: [] }, { photo_recorded_at: "2026-12-12" }, { created_at: null },
+      { hidden_for: "staff-1" }, { hidden_for: null }, { hidden_for: [7] }, { hidden_for: [""] },
+      { hidden_for: { 0: "staff-1" } }, { hidden_by_sender: "yes" }, { read_by_recipient: 1 },
+      { hidden_for: ["staff-1"], extra: 1 }, { edited_text: "Changed" }, { escalation_id: "e-1" },
     ]) {
       assert.equal(toSupportChatPhotoMessage("m", "client-1", { ...stored(), ...change }), null, JSON.stringify(change));
     }

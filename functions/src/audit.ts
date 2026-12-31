@@ -23,7 +23,9 @@ export const auditActions = [
   "plan_template.created", "plan_template.updated", "plan_template.duplicated", "plan_template.deleted",
   // Support Chat (Phase B). Identifiers only: never message text or photo content.
   "chat.conversation_created", "chat.message_sent", "chat.message_edited", "chat.message_hidden",
-  "chat.message_deleted", "chat.preferences_updated", "chat.messages_read", "chat.read", "chat.inbox_viewed",
+  "chat.preferences_updated", "chat.messages_read", "chat.read", "chat.inbox_viewed",
+  // No longer written: messages cannot be deleted for everyone. Kept so that older entries can still be read.
+  "chat.message_deleted",
   "chat.escalated", "chat.escalation_resolved", "chat.escalation_closed",
   // Dietitian Home figures: one aggregate event per request, never client IDs.
   "dashboard.summary_viewed",

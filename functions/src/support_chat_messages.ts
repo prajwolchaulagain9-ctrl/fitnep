@@ -20,7 +20,8 @@ import { dietitianEscalationId, isOpenEscalation, recordEscalationOpened } from 
  * (`SupportChatMessageService`).
  *
  * Stored at `conversations/{clientId}/messages/{messageId}`. Edits preserve
- * the original text and removals preserve the sequence for pagination.
+ * the original text. A message can be hidden from one viewer's own chat, but no
+ * role can delete it for everyone.
  */
 
 export const supportChatMessageKind = "support_chat_message";
@@ -338,15 +339,28 @@ const photoMessageKeys = ["client_id", "content_type", "created_at", "kind", "me
   "photo_recorded_at", "sender_id", "sender_name", "sender_role", "sequence", "type"];
 
 /**
+ * Fields the server adds to a photo message after it was sent: the read
+ * receipt, and "Delete for me" as stored now (`hidden_for`) and by the first
+ * version (`hidden_by_sender`). They never make the message itself invalid;
+ * `visibleSupportChatMessage` decides who it is hidden from.
+ */
+const addedPhotoMessageFields: Record<string, (value: unknown) => boolean> = {
+  read_by_recipient: value => typeof value === "boolean",
+  hidden_by_sender: value => typeof value === "boolean",
+  hidden_for: value => Array.isArray(value) && value.every(uid => typeof uid === "string" && uid !== ""),
+};
+
+/**
  * The API shape of a stored photo message, or null if the document is not a
- * valid one: the photo fields and an optional read receipt, sent by this
- * client, with a known image type.
+ * valid one: exactly the photo fields, plus only valid `addedPhotoMessageFields`,
+ * sent by this client, with a known image type.
  */
 export function toSupportChatPhotoMessage(
   id: string, clientId: string, data: Record<string, unknown> | undefined,
 ): SupportChatPhotoMessage | null {
-  if (!data || Object.keys(data).filter(key => key !== "read_by_recipient").sort().join() !== photoMessageKeys.join() ||
-      (data.read_by_recipient !== undefined && typeof data.read_by_recipient !== "boolean") ||
+  if (!data ||
+      Object.keys(data).filter(key => !Object.hasOwn(addedPhotoMessageFields, key)).sort().join() !== photoMessageKeys.join() ||
+      Object.entries(addedPhotoMessageFields).some(([key, valid]) => data[key] !== undefined && !valid(data[key])) ||
       data.kind !== supportChatMessageKind || data.client_id !== clientId || data.type !== mealPhotoMessageType ||
       !Number.isSafeInteger(data.sequence) || (data.sequence as number) < 1 ||
       data.sender_id !== clientId || data.sender_role !== "client" || typeof data.sender_name !== "string" ||
@@ -503,7 +517,8 @@ export function visibleSupportChatMessage(
   return toSupportChatTimelineMessage(id, clientId, data);
 }
 
-// Tombstones remain valid pagination anchors.
+// Messages can no longer be deleted for everyone. Those deleted earlier stay
+// hidden and remain valid pagination anchors.
 function isDeletedMessage(data: DocumentData | undefined, clientId: string): boolean {
   return data?.kind === supportChatMessageKind && data.client_id === clientId &&
     data.deleted_for_everyone === true && Number.isSafeInteger(data.sequence) && data.sequence > 0;
@@ -723,7 +738,8 @@ export class SupportChatMessageService {
     }
     const body = input as Record<string, unknown>;
     const action = body.action;
-    if ((action !== "edit" && action !== "hide" && action !== "delete") ||
+    // There is deliberately no action that deletes a message for everyone.
+    if ((action !== "edit" && action !== "hide") ||
         Object.keys(body).some(key => key !== "action" && !(action === "edit" && key === "text"))) {
       throw new AccountInputError("Supply a valid message action.");
     }
@@ -741,7 +757,7 @@ export class SupportChatMessageService {
           (message.type === mealPhotoMessageType && !await this.showsPhotos(transaction, actor, clientId))) {
         throw new SupportChatError(404, "message-not-found", "This message is no longer available.");
       }
-      if (action !== "hide" && message.sender_id !== actor.uid) throw new PrivateRecordAuthorizationError();
+      if (action === "edit" && message.sender_id !== actor.uid) throw new PrivateRecordAuthorizationError();
       if (action === "edit") {
         const age = snapshot.readTime.toMillis() - (stored.created_at as Timestamp).toMillis();
         if (message.type !== "text" || age < 0 || age >= messageEditWindowMillis) {
@@ -749,24 +765,13 @@ export class SupportChatMessageService {
         }
         if (text === message.text) return;
         transaction.update(snapshot.ref, { edited_text: text, edited_at: snapshot.readTime });
-      } else if (action === "delete") {
-        if (stored.read_by_recipient === true) {
-          throw new SupportChatError(409, "message-already-seen", "This message has been seen. You can still delete it for yourself.");
-        }
-        transaction.update(snapshot.ref, { deleted_for_everyone: true });
-      } else {
-        transaction.update(snapshot.ref, { hidden_for: FieldValue.arrayUnion(actor.uid) });
-      }
-      if (action === "hide") {
-        transaction.update(ref, new FieldPath("sender_visibility_revisions", actor.uid), FieldValue.increment(1));
-      } else if (action === "edit") {
         transaction.update(ref, { edit_revision: FieldValue.increment(1) });
       } else {
-        transaction.update(ref, { visibility_revision: FieldValue.increment(1) });
+        transaction.update(snapshot.ref, { hidden_for: FieldValue.arrayUnion(actor.uid) });
+        transaction.update(ref, new FieldPath("sender_visibility_revisions", actor.uid), FieldValue.increment(1));
       }
       this.audit.appendInTransaction(transaction, {
-        actor, action: action === "edit" ? "chat.message_edited" : action === "hide"
-          ? "chat.message_hidden" : "chat.message_deleted",
+        actor, action: action === "edit" ? "chat.message_edited" : "chat.message_hidden",
         outcome: "succeeded", targetType: "support_chat", targetId: clientId, clientId, recordIds: [messageId],
         correlationId,
       });

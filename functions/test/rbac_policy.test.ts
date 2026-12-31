@@ -21,6 +21,7 @@ import {
   isSupportChatSharingRequired, isTransactionContention, runSupportChatTransaction, SupportChatError, supportChatErrors,
   supportChatTransactionAttempts, SupportChatUnavailableError,
 } from "../src/support_chat";
+import { SupportChatMessageService } from "../src/support_chat_messages";
 
 it("each of the four roles has a distinct dashboard and least-privilege permissions", () => {
   assert.deepEqual([...userRoles].sort(), ["admin", "client", "dietitian", "staff"]);
@@ -382,6 +383,20 @@ describe("Support Chat permission and error plumbing (B4 step 1)", () => {
         assert.deepEqual(refused.body, { error: "Endpoint not found." });
       }
     }
+  });
+
+  it("refuses to delete a Support Chat message for everyone, for every role, before reading or writing anything", async () => {
+    let audits = 0;
+    const db = new Proxy({}, { get: () => assert.fail("The database must not be used.") });
+    const chat = new SupportChatMessageService(db as never, { appendInTransaction: () => String(++audits) });
+    for (const role of userRoles) {
+      const expected = role === "client" || role === "staff" ? AccountInputError : PrivateRecordAuthorizationError;
+      for (const extra of [{}, { scope: "everyone" }, { text: "Bye" }]) {
+        await assert.rejects(chat.changeMessage({ uid: "client", role, emailVerified: true }, "client", "a".repeat(64),
+          { action: "delete", ...extra }, "request-1"), expected, role);
+      }
+    }
+    assert.equal(audits, 0);
   });
 
   it("defines the Support Chat errors with stable codes, statuses and Retry-After values", () => {
