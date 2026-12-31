@@ -119,10 +119,14 @@ class _HealthDataConnection extends Notifier<HealthConnectStatus> {
 /// default so mock data never appears in production unless explicitly enabled.
 final healthDataRepositoryProvider = Provider<HealthDataRepository>((ref) {
   if (AppConfig.healthDataMockEnabled) {
-    debugPrint('$_hcConnTag · healthDataRepositoryProvider → MOCK repository selected');
+    debugPrint(
+      '$_hcConnTag · healthDataRepositoryProvider → MOCK repository selected',
+    );
     return const MockHealthDataRepository();
   }
-  debugPrint('$_hcConnTag · healthDataRepositoryProvider → Health Connect repository selected');
+  debugPrint(
+    '$_hcConnTag · healthDataRepositoryProvider → Health Connect repository selected',
+  );
   return ref.watch(healthConnectHealthDataRepositoryProvider);
 });
 
@@ -140,9 +144,13 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
   ref,
 ) async {
   final syncStatus = ref.watch(healthDataSyncControllerProvider);
-  debugPrint('$_hcConnTag · healthDataRecordsProvider → paused=${syncStatus.paused}');
+  debugPrint(
+    '$_hcConnTag · healthDataRecordsProvider → paused=${syncStatus.paused}',
+  );
   if (syncStatus.paused) {
-    debugPrint('$_hcConnTag · healthDataRecordsProvider → disconnected, returning early (no reads)');
+    debugPrint(
+      '$_hcConnTag · healthDataRecordsProvider → disconnected, returning early (no reads)',
+    );
     return const HealthDataResult(
       records: [],
       hasError: true,
@@ -150,7 +158,9 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
     );
   }
   final repository = ref.watch(healthDataRepositoryProvider);
-  debugPrint('$_hcConnTag · healthDataRecordsProvider → calling repository.getStepsAndActivity');
+  debugPrint(
+    '$_hcConnTag · healthDataRecordsProvider → calling repository.getStepsAndActivity',
+  );
   return repository.getStepsAndActivity();
 });
 
@@ -164,9 +174,13 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
 /// Returns empty data when synchronization is paused.
 final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
   final syncStatus = ref.watch(healthDataSyncControllerProvider);
-  debugPrint('$_hcConnTag · healthDataTodayProvider → paused=${syncStatus.paused}');
+  debugPrint(
+    '$_hcConnTag · healthDataTodayProvider → paused=${syncStatus.paused}',
+  );
   if (syncStatus.paused) {
-    debugPrint('$_hcConnTag · healthDataTodayProvider → disconnected, returning empty');
+    debugPrint(
+      '$_hcConnTag · healthDataTodayProvider → disconnected, returning empty',
+    );
     return const HealthDataToday(
       totalSteps: 0,
       totalActiveMinutes: 0,
@@ -178,10 +192,13 @@ final healthDataTodayProvider = FutureProvider<HealthDataToday>((ref) async {
       hasData: false,
     );
   }
-  debugPrint('$_hcConnTag · healthDataTodayProvider → awaiting healthDataRecordsProvider');
+  debugPrint(
+    '$_hcConnTag · healthDataTodayProvider → awaiting healthDataRecordsProvider',
+  );
   final result = await ref.watch(healthDataRecordsProvider.future);
   debugPrint(
-      '$_hcConnTag · healthDataTodayProvider → records result: hasData=${result.hasData} '
-      'recordCount=${result.records.length} hasError=${result.hasError} error=${result.error}');
+    '$_hcConnTag · healthDataTodayProvider → records result: hasData=${result.hasData} '
+    'recordCount=${result.records.length} hasError=${result.hasError} error=${result.error}',
+  );
   return HealthDataToday.fromRecords(result.records);
 });

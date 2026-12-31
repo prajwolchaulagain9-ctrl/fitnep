@@ -32,7 +32,8 @@ class ClientHealthDataPage extends ConsumerWidget {
       error: (Object e, StackTrace s) => 'error',
     );
     debugPrint(
-        '$_hcUiTag · build → status=$status connected=$connected today=$todayDesc');
+      '$_hcUiTag · build → status=$status connected=$connected today=$todayDesc',
+    );
     final theme = Theme.of(context);
 
     return Scaffold(

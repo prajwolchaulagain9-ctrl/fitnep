@@ -34,43 +34,54 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
 
   @override
   Future<HealthDataResult> getStepsAndActivity() async {
-    debugPrint('$_hcRepoTag · getStepsAndActivity → checking permission status');
+    debugPrint(
+      '$_hcRepoTag · getStepsAndActivity → checking permission status',
+    );
     final status = await _service.getStatus();
     debugPrint('$_hcRepoTag · getStepsAndActivity → status=$status');
 
     if (status != HealthConnectStatus.granted) {
       debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → not granted, returning error (no reads)');
+        '$_hcRepoTag · getStepsAndActivity → not granted, returning error (no reads)',
+      );
       return _errorResult(status);
     }
 
     try {
       debugPrint('$_hcRepoTag · getStepsAndActivity → reading steps');
       final stepsData = await _service.readSteps();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → steps response: $stepsData');
+      debugPrint(
+        '$_hcRepoTag · getStepsAndActivity → steps response: $stepsData',
+      );
 
       debugPrint('$_hcRepoTag · getStepsAndActivity → reading activity');
       final activityData = await _service.readActivity();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → activity response: $activityData');
+      debugPrint(
+        '$_hcRepoTag · getStepsAndActivity → activity response: $activityData',
+      );
 
       debugPrint('$_hcRepoTag · getStepsAndActivity → reading distance');
       final distanceData = await _service.readDistance();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → distance response: $distanceData');
+      debugPrint(
+        '$_hcRepoTag · getStepsAndActivity → distance response: $distanceData',
+      );
 
       debugPrint('$_hcRepoTag · getStepsAndActivity → reading calories');
       final caloriesData = await _service.readCalories();
-      debugPrint('$_hcRepoTag · getStepsAndActivity → calories response: $caloriesData');
+      debugPrint(
+        '$_hcRepoTag · getStepsAndActivity → calories response: $caloriesData',
+      );
 
       final steps = stepsData?['totalSteps'] as int? ?? 0;
       final activeMinutes = activityData?['totalActiveMinutes'] as int? ?? 0;
-      final distanceMeters =
-          distanceData?['totalDistanceMeters'] as double?;
+      final distanceMeters = distanceData?['totalDistanceMeters'] as double?;
       final activeCaloriesKcal =
           caloriesData?['totalActiveCaloriesKcal'] as double?;
 
       debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → parsed: steps=$steps activeMinutes=$activeMinutes '
-          'distance=$distanceMeters activeCalories=$activeCaloriesKcal');
+        '$_hcRepoTag · getStepsAndActivity → parsed: steps=$steps activeMinutes=$activeMinutes '
+        'distance=$distanceMeters activeCalories=$activeCaloriesKcal',
+      );
 
       final now = DateTime.now().toUtc();
       final record = HealthDataRecord(
@@ -84,8 +95,9 @@ class HealthConnectHealthDataRepository implements HealthDataRepository {
       );
 
       debugPrint(
-          '$_hcRepoTag · getStepsAndActivity → created real record: source=${record.source} '
-          'isMock=${record.isMock} recordedAt=${record.recordedAt}');
+        '$_hcRepoTag · getStepsAndActivity → created real record: source=${record.source} '
+        'isMock=${record.isMock} recordedAt=${record.recordedAt}',
+      );
 
       return HealthDataResult(records: [record]);
     } on Exception catch (e) {

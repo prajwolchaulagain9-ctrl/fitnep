@@ -42,8 +42,9 @@ class HealthDataRecord {
     final distanceValue = json['distance_meters'];
     final distance = distanceValue is num ? distanceValue.toDouble() : null;
     final activeCaloriesValue = json['active_calories_kcal'];
-    final activeCalories =
-        activeCaloriesValue is num ? activeCaloriesValue.toDouble() : null;
+    final activeCalories = activeCaloriesValue is num
+        ? activeCaloriesValue.toDouble()
+        : null;
     return HealthDataRecord(
       steps: steps,
       activeMinutes: activeMinutes,
