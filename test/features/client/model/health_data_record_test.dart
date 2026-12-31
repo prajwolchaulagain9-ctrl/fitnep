@@ -2,7 +2,8 @@ import 'package:fitnep/model/client/health_data_record.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final now = DateTime.utc(2026, 12, 29, 10, 0);
+  final localNoon = DateTime(2026, 12, 29, 12);
+  final now = localNoon.toUtc();
 
   HealthDataRecord buildRecord({
     int steps = 5000,
@@ -119,9 +120,12 @@ void main() {
   });
 
   group('HealthDataToday aggregation', () {
+    HealthDataToday aggregate(List<HealthDataRecord> records) =>
+        HealthDataToday.fromRecords(records, asOf: now);
+
     test('Given no records, when fromRecords is called, then it returns empty '
         'today with null distance and calories', () {
-      final today = HealthDataToday.fromRecords([]);
+      final today = aggregate([]);
 
       expect(today.hasData, false);
       expect(today.totalSteps, 0);
@@ -142,7 +146,7 @@ void main() {
         activeCalories: 200.0,
         recordedAt: now,
       );
-      final today = HealthDataToday.fromRecords([record]);
+      final today = aggregate([record]);
 
       expect(today.hasData, true);
       expect(today.totalSteps, 5000);
@@ -168,7 +172,7 @@ void main() {
           activeCalories: 80.0,
         ),
       ];
-      final today = HealthDataToday.fromRecords(records);
+      final today = aggregate(records);
 
       expect(today.totalSteps, 5000);
       expect(today.totalActiveMinutes, 30);
@@ -193,7 +197,7 @@ void main() {
           activeCalories: null,
         ),
       ];
-      final today = HealthDataToday.fromRecords(records);
+      final today = aggregate(records);
 
       expect(today.totalSteps, 5000);
       expect(today.totalActiveMinutes, 30);
@@ -218,7 +222,7 @@ void main() {
           activeCalories: null,
         ),
       ];
-      final today = HealthDataToday.fromRecords(records);
+      final today = aggregate(records);
 
       expect(today.totalDistanceMeters, isNull);
       expect(today.totalActiveCaloriesKcal, isNull);
@@ -245,7 +249,7 @@ void main() {
             activeCalories: 0.0,
           ),
         ];
-        final today = HealthDataToday.fromRecords(records);
+        final today = aggregate(records);
 
         expect(today.totalDistanceMeters, 0.0);
         expect(today.totalActiveCaloriesKcal, 0.0);
@@ -268,7 +272,7 @@ void main() {
         activeCalories: 400.0,
         recordedAt: now.subtract(const Duration(days: 1)),
       );
-      final today = HealthDataToday.fromRecords([todayRecord, yesterdayRecord]);
+      final today = aggregate([todayRecord, yesterdayRecord]);
 
       expect(today.totalSteps, 5000);
       expect(today.totalActiveMinutes, 30);
@@ -292,7 +296,7 @@ void main() {
         isMock: true,
         recordedAt: now.subtract(const Duration(hours: 1)),
       );
-      final today = HealthDataToday.fromRecords([realRecord, mockRecord]);
+      final today = aggregate([realRecord, mockRecord]);
 
       // Mock record is newer → source label is MOCK DATA, isMock is true.
       expect(today.sourceDisplayLabel, 'MOCK DATA');
@@ -314,7 +318,7 @@ void main() {
         distance: 500.0,
         activeCalories: 40.0,
       );
-      final today = HealthDataToday.fromRecords([record1, record2]);
+      final today = aggregate([record1, record2]);
 
       expect(today.totalSteps, 2000);
       expect(today.totalActiveMinutes, 10);
@@ -324,7 +328,7 @@ void main() {
 
     test('Given a record exactly at midnight local time, when fromRecords is '
         'called, then it is included in today\'s aggregation', () {
-      final localNow = DateTime(now.year, now.month, now.day, 0, 0, 0);
+      final localNow = DateTime(localNoon.year, localNoon.month, localNoon.day);
       final utcMidnight = localNow.toUtc();
       final record = buildRecord(
         steps: 100,
@@ -333,7 +337,7 @@ void main() {
         activeCalories: 5.0,
         recordedAt: utcMidnight,
       );
-      final today = HealthDataToday.fromRecords([record]);
+      final today = aggregate([record]);
 
       expect(today.hasData, true);
       expect(today.totalSteps, 100);

@@ -120,8 +120,11 @@ class HealthDataToday {
   });
 
   /// Computes today's aggregates from [records].
-  factory HealthDataToday.fromRecords(List<HealthDataRecord> records) {
-    final now = DateTime.now();
+  factory HealthDataToday.fromRecords(
+    List<HealthDataRecord> records, {
+    DateTime? asOf,
+  }) {
+    final now = asOf?.toLocal() ?? DateTime.now();
     final todayRecords = <HealthDataRecord>[];
     for (final record in records) {
       final local = record.recordedAt.toLocal();
