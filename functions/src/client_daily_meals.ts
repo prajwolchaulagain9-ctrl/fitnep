@@ -1,3 +1,4 @@
+import { dailyReplacements, foodSwap } from "./food_swaps";
 import { randomUUID } from "node:crypto";
 import { DocumentData, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { accountFrom, AccountInputError, accountMatchesActor, identifier } from "./account_service";
@@ -542,6 +543,18 @@ async function readDailyMealState(
   return { dates, daily, scheduledMeals, statuses, publicRecords, histories, revisedSchedules, adherence };
 }
 
+export async function swapDailyFood(db: Firestore, tx: Transaction, actor: AuthenticatedUser,
+  clientId: string, input: Record<string, unknown>) {
+  if (actor.role !== "client" || actor.uid !== clientId) throw new PermissionDeniedError();
+  const identity = parseScheduledMealIdentity(input);
+  await assertCurrentMealClient(db, tx, actor, clientId);
+  const { daily } = await planForDate(db, tx, clientId, identity.scheduled_date);
+  if (!daily || !matchesScheduledMeal(daily, identity)) {
+    throw new AccountInputError("Reload your published meal schedule.");
+  }
+  return foodSwap(db, tx, clientId, daily, identity, input);
+}
+
 export async function readDailyMeals(db: Firestore, transaction: Transaction, clientId: string, date?: string) {
   const scheduled_date = date ?? nepalCalendarDate(Date.now());
   const state = await readDailyMealState(db, transaction, clientId, scheduled_date);
@@ -550,7 +563,9 @@ export async function readDailyMeals(db: Firestore, transaction: Transaction, cl
   }
   const { carried } = state.revisedSchedules
     ? await mealStatusesAcrossVersions(db, transaction, clientId, state.daily, state.revisedSchedules) : { carried: {} };
+  const replacements = await dailyReplacements(db, transaction, clientId, state.daily);
   return { ...state.dates, plan: state.daily.plan, statuses: state.statuses,
+    ...(replacements.length ? { food_swaps: replacements } : {}),
     // Recorded today before the plan changed; these meals already count as tracked.
     ...(Object.keys(carried).length ? { carried_statuses: carried } : {}),
     ...(Object.keys(state.publicRecords).length ? { records: state.publicRecords } : {}),

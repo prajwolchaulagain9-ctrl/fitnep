@@ -19,6 +19,7 @@ import '../../shared/status_badges.dart';
 import 'meal_photo_picker_button.dart';
 import 'meal_photo_feedback_card.dart';
 import 'food_alternatives.dart';
+import 'food_swap_sheet.dart';
 
 /// Opens the Meals page from My Plan, also in the saved-plan view offline.
 class ClientMealsShortcut extends StatelessWidget {
@@ -183,7 +184,7 @@ class _ClientDailyMealsState extends ConsumerState<ClientDailyMeals> {
               clientId: clientId,
               day: day,
               showStatus: savedPlan == null,
-              showFeedback: saved == null && savedPlan == null,
+              isLive: saved == null && savedPlan == null,
               editWindowMessage: editWindowMessage,
               onSave: canMark
                   ? (mealKey, adherence, note, edit) =>
@@ -212,7 +213,7 @@ class _DailyMealContent extends ConsumerStatefulWidget {
     required this.clientId,
     required this.day,
     required this.showStatus,
-    required this.showFeedback,
+    required this.isLive,
     required this.editWindowMessage,
     required this.onSave,
     super.key,
@@ -221,7 +222,7 @@ class _DailyMealContent extends ConsumerStatefulWidget {
   final String clientId;
   final ClientMealDay day;
   final bool showStatus;
-  final bool showFeedback;
+  final bool isLive;
   final String? editWindowMessage;
   final Future<ClientMealSaveResult> Function(
     String mealKey,
@@ -308,7 +309,7 @@ class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
       clientId: widget.clientId,
       date: widget.day.date,
     ));
-    final feedback = widget.showFeedback ? ref.watch(feedbackProvider) : null;
+    final feedback = widget.isLive ? ref.watch(feedbackProvider) : null;
     final reviewsByMeal = <String, List<MealPhotoReview>>{};
     for (final review in feedback?.asData?.value ?? const <MealPhotoReview>[]) {
       final meal = review.meal;
@@ -380,6 +381,9 @@ class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
           _MealDetails(
             key: ValueKey(meal.key),
             meal: meal,
+            swapTarget: widget.isLive
+                ? (clientId: widget.clientId, day: widget.day)
+                : null,
             showStatus: widget.showStatus,
             adherence: _adherenceFor(meal.key),
             recordedBefore: widget.day.recordedBefore.contains(meal.key),
@@ -423,6 +427,7 @@ class _DailyMealContentState extends ConsumerState<_DailyMealContent> {
 
 class _MealDetails extends StatelessWidget {
   const _MealDetails({
+    required this.swapTarget,
     required this.meal,
     required this.photoPicker,
     required this.showStatus,
@@ -435,6 +440,7 @@ class _MealDetails extends StatelessWidget {
     super.key,
   });
 
+  final ({String clientId, ClientMealDay day})? swapTarget;
   final ClientMeal meal;
   final MealPhotoPickerButton photoPicker;
   final bool showStatus;
@@ -518,11 +524,19 @@ class _MealDetails extends StatelessWidget {
                     dietMealTime(time)?.format(context) ?? 'Time not scheduled',
                   null => 'Time not scheduled',
                 }),
-                for (final food in meal.foods) ...[
+                for (final (index, food) in meal.foods.indexed) ...[
                   Text(
                     '${food.name} · ${food.portion ?? 'portion not specified'}',
                   ),
-                  FoodAlternativesButton(food.name, food.portion),
+                  if (swapTarget case final target?)
+                    FoodSwapButton(
+                      clientId: target.clientId,
+                      day: target.day,
+                      meal: meal,
+                      index: index,
+                    )
+                  else
+                    FoodAlternativesButton(food.name, food.portion),
                 ],
                 if (note case final value? when value.isNotEmpty)
                   Text('Note: $value', style: theme.textTheme.bodySmall),

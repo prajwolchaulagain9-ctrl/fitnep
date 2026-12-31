@@ -21,7 +21,7 @@ import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
-  saveDailyMealStatus } from "./client_daily_meals";
+  swapDailyFood, saveDailyMealStatus } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { readBmiCheckIn, recordBmiCheckIn } from "./client_bmi_check_ins";
 import { readMeasurementHistory } from "./client_measurement_history";
@@ -646,6 +646,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       return { data: schedule,
         recordIds: schedule.plan ? [`${schedule.plan.id}:${schedule.plan.version}`] : [] };
     });
+    response.json({ data });
+  }));
+  router.post("/clients/:id/daily-meals/swaps", wrap(async (request, response) => {
+    const db = store().firestore;
+    const clientId = identifier(request.params.id);
+    const data = await db.runTransaction(tx => swapDailyFood(db, tx, actor(response), clientId, body(request)));
     response.json({ data });
   }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
