@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { shiftWindow } from "../src/staff_shifts";
 
-describe("staff shift schedule", () => {
+describe("Given a Nepal shift schedule, when shift times are calculated, then overnight work ends the next day", () => {
   // Attendance and lateness are measured from these times. The night shift belongs to the date it starts on.
   it("Given official Nepal shift times, when a night shift is scheduled, then it ends the next day", () => {
     const window = (type: "morning" | "evening" | "night") => {

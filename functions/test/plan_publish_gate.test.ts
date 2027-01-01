@@ -14,7 +14,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const project = "demo-fitnep";
 const password = "FitNEP-emulator-test-123!";
 
-(authHost && firestoreHost ? describe : describe.skip)("Six-stage onboarding across real Auth and Firestore", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a six-stage onboarding flow, when a plan is published, then the care team sees consistent progress", () => {
   const app = () => initializeApp({ projectId: project }, "onboarding-journey");
   let firebase: ReturnType<typeof app>, auth: Auth, db: Firestore;
   let api: ReturnType<typeof request>;

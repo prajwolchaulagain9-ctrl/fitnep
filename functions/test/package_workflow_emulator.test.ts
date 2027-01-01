@@ -6,7 +6,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { FirestorePackageService } from "../src/package_membership_service";
 
 const enabled = process.env.FITNEP_RUN_TRIGGER_TESTS === "true" && process.env.FIRESTORE_EMULATOR_HOST;
-(enabled ? describe : describe.skip)("Package verified-payment Firestore trigger", () => {
+(enabled ? describe : describe.skip)("Given a pending membership, when Firestore processes verification, then the selected package activates once", () => {
   const app = initializeApp({ projectId: "demo-fitnep" }, "package-trigger-check");
   const db = getFirestore(app);
   const service = new FirestorePackageService(db);

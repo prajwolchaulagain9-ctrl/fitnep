@@ -32,7 +32,7 @@ const emulatorDescribe =
     ? describe.skip
     : describe;
 
-emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
+emulatorDescribe("Given Firebase accounts, when clients access stored records, then identity and consent restrict access", () => {
   let firebaseApp: App;
   let auth: Auth;
   let firestore: Firestore;

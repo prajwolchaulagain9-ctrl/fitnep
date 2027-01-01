@@ -7,7 +7,7 @@ import { ClientIntakeRecord } from "../src/client_intake_service";
 import { foodCatalogueSeed } from "../src/food_catalogue_seed";
 import { readFileSync } from "node:fs";
 
-describe("manually added foods (Phase 1, 2026-12-18)", () => {
+describe("Given manually added foods, when conflicts are calculated, then IDs match the Flutter editors", () => {
   // Patient safety: the app and the server must find the same allergy conflicts. The Flutter test reads the
   // same file, so neither side can change alone.
   it("Given English, Nepali and romanised food names, when conflicts are identified, then IDs match the Flutter editors", () => {

@@ -30,79 +30,80 @@ const _appleImages = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
 
 void main() {
   for (final brightness in Brightness.values) {
-    testWidgets('Render native ${brightness.name} launch artwork', (
-      tester,
-    ) async {
-      final dark = brightness == Brightness.dark;
-      await tester.runAsync(() async {
-        await (FontLoader(
-          'Inter',
-        )..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf'))).load();
-      });
-      final captureKey = GlobalKey();
-      await tester.pumpWidget(
-        Theme(
-          data: dark ? AppTheme.dark : AppTheme.light,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: RepaintBoundary(
-                key: captureKey,
-                child: const SizedBox(
-                  width: _logoWidth,
-                  height: _captureHeight,
-                  child: Center(
-                    child: FitNepWordmark.transparent(width: _logoWidth),
+    testWidgets(
+      'Given the ${brightness.name} theme, when the wordmark renders, then Android and iOS launch artwork is generated',
+      (tester) async {
+        final dark = brightness == Brightness.dark;
+        await tester.runAsync(() async {
+          await (FontLoader('Inter')
+                ..addFont(rootBundle.load('assets/fonts/Inter-Variable.ttf')))
+              .load();
+        });
+        final captureKey = GlobalKey();
+        await tester.pumpWidget(
+          Theme(
+            data: dark ? AppTheme.dark : AppTheme.light,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: RepaintBoundary(
+                  key: captureKey,
+                  child: const SizedBox(
+                    width: _logoWidth,
+                    height: _captureHeight,
+                    child: Center(
+                      child: FitNepWordmark.transparent(width: _logoWidth),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.runAsync(() async {
-        await precacheImage(
-          const AssetImage(AppAssets.transparentWordmark),
-          tester.element(find.byType(FitNepWordmark)),
         );
-      });
-      await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await precacheImage(
+            const AssetImage(AppAssets.transparentWordmark),
+            tester.element(find.byType(FitNepWordmark)),
+          );
+        });
+        await tester.pumpAndSettle();
 
-      await tester.runAsync(() async {
-        final capture =
-            captureKey.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        final logo = await capture.toImage(pixelRatio: 4);
-        try {
-          for (final entry in _androidDensities.entries) {
-            final density = entry.key;
-            final scale = entry.value;
-            final appearance = dark ? '-night' : '';
-            final directory =
-                'android/app/src/main/res/drawable$appearance-$density';
-            await _writePng(logo, '$directory/fitnep_splash.png', scale);
-            // Android 12+ masks a background-free 288 dp icon to a 192 dp circle.
-            await _writePng(
-              logo,
-              '$directory/fitnep_splash_android12.png',
-              scale,
-              canvasSize: _androidSplashSize,
-            );
+        await tester.runAsync(() async {
+          final capture =
+              captureKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final logo = await capture.toImage(pixelRatio: 4);
+          try {
+            for (final entry in _androidDensities.entries) {
+              final density = entry.key;
+              final scale = entry.value;
+              final appearance = dark ? '-night' : '';
+              final directory =
+                  'android/app/src/main/res/drawable$appearance-$density';
+              await _writePng(logo, '$directory/fitnep_splash.png', scale);
+              // Android 12+ masks a background-free 288 dp icon to a 192 dp circle.
+              await _writePng(
+                logo,
+                '$directory/fitnep_splash_android12.png',
+                scale,
+                canvasSize: _androidSplashSize,
+              );
+            }
+            for (final scale in [1, 2, 3]) {
+              final appearance = dark ? 'Dark' : '';
+              final suffix = scale == 1 ? '' : '@${scale}x';
+              await _writePng(
+                logo,
+                '$_appleImages/LaunchImage$appearance$suffix.png',
+                scale.toDouble(),
+              );
+            }
+          } finally {
+            logo.dispose();
           }
-          for (final scale in [1, 2, 3]) {
-            final appearance = dark ? 'Dark' : '';
-            final suffix = scale == 1 ? '' : '@${scale}x';
-            await _writePng(
-              logo,
-              '$_appleImages/LaunchImage$appearance$suffix.png',
-              scale.toDouble(),
-            );
-          }
-        } finally {
-          logo.dispose();
-        }
-      });
-    });
+        });
+      },
+    );
   }
 }
 

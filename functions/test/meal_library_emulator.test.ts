@@ -12,7 +12,7 @@ import { createFitnepDependencies } from "../src/api_factory";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Dietitian meal library with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a private meal library, when a dietitian requests an inaccessible meal, then its existence stays private", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};

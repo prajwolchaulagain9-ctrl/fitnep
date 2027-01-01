@@ -22,85 +22,80 @@ final _save = find.byKey(StaffShiftFormPage.saveKey);
 final _staffField = find.byKey(StaffShiftFormPage.staffKey);
 
 void main() {
-  group('add', () {
-    // A shift for an inactive account would leave that time without anyone who
-    // can sign in.
-    testWidgets(
-      'Given an active staff member, when the admin adds a shift, then the shift appears',
-      (tester) async {
-        final api = _Server();
-        await _open(tester, api);
-        await _openForm(tester);
-        expect(api.requests.last, 'ALL admin/users staff');
-        expect(_dateText(tester), 'Monday, February 1, 2027');
+  // A shift for an inactive account would leave that time without anyone who
+  // can sign in.
+  testWidgets(
+    'Given an active staff member, when the admin adds a shift, then the shift appears',
+    (tester) async {
+      final api = _Server();
+      await _open(tester, api);
+      await _openForm(tester);
+      expect(api.requests.last, 'ALL admin/users staff');
+      expect(_dateText(tester), 'Monday, February 1, 2027');
 
-        // Only active staff can be chosen, by name.
-        await tester.tap(_staffField);
-        await tester.pumpAndSettle();
-        expect(find.text('Asha Gurung'), findsWidgets);
-        expect(find.text('Bina Rai'), findsWidgets);
-        expect(find.text('Chandra Inactive'), findsNothing);
-        expect(find.text('Dt. Pratik Ojha'), findsNothing);
-        await tester.tap(find.text('Bina Rai').last);
-        await tester.pumpAndSettle();
+      // Only active staff can be chosen, by name.
+      await tester.tap(_staffField);
+      await tester.pumpAndSettle();
+      expect(find.text('Asha Gurung'), findsWidgets);
+      expect(find.text('Bina Rai'), findsWidgets);
+      expect(find.text('Chandra Inactive'), findsNothing);
+      expect(find.text('Dt. Pratik Ojha'), findsNothing);
+      await tester.tap(find.text('Bina Rai').last);
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(_type(StaffShiftType.night)));
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining(' the next day (Nepal time)'),
-          findsOneWidget,
-        );
-        await _pickDay(tester, '2');
-        await _tapSave(tester);
+      await tester.tap(find.byKey(_type(StaffShiftType.night)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(' the next day (Nepal time)'), findsOneWidget);
+      await _pickDay(tester, '2');
+      await _tapSave(tester);
 
-        // The page shows the new shift's day, as read from the server.
-        expect(find.byType(StaffShiftFormPage), findsNothing);
-        expect(find.text('Shift added for Bina Rai.'), findsOneWidget);
-        expect(find.text('Tuesday, February 2'), findsOneWidget);
-        expect(find.text('Bina Rai'), findsOneWidget);
-        final body = api.bodies.single;
-        expect(body['request_id'], matches(RegExp(r'^[A-Za-z0-9_-]{1,128}$')));
-        expect(body..remove('request_id'), {
-          'staff_id': 'staff-2',
-          'date': '2027-02-02',
-          'shift_type': 'night',
-        });
-        expect(api.requests.last, startsWith('GET admin/staff-shifts'));
-      },
-    );
+      // The page shows the new shift's day, as read from the server.
+      expect(find.byType(StaffShiftFormPage), findsNothing);
+      expect(find.text('Shift added for Bina Rai.'), findsOneWidget);
+      expect(find.text('Tuesday, February 2'), findsOneWidget);
+      expect(find.text('Bina Rai'), findsOneWidget);
+      final body = api.bodies.single;
+      expect(body['request_id'], matches(RegExp(r'^[A-Za-z0-9_-]{1,128}$')));
+      expect(body..remove('request_id'), {
+        'staff_id': 'staff-2',
+        'date': '2027-02-02',
+        'shift_type': 'night',
+      });
+      expect(api.requests.last, startsWith('GET admin/staff-shifts'));
+    },
+  );
 
-    // After a lost answer the shift may already be saved. Repeating it with the
-    // same request ID cannot add it twice; a different shift needs a new ID.
-    testWidgets(
-      'Given an unclear shift response, when the admin retries, then success requires confirmation and retries are safe',
-      (tester) async {
-        final api = _Server();
-        await _open(tester, api);
-        await _openForm(tester);
-        await _fill(tester);
-        api.writeError = _failure(503, 'FitNep is not available.');
-        await _tapSave(tester);
-        expect(
-          find.textContaining('FitNep could not confirm this change.'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Shift added'), findsNothing);
-        // Nothing is sent again by itself.
-        await tester.pump(const Duration(seconds: 30));
-        expect(api.bodies, hasLength(1));
+  // After a lost answer the shift may already be saved. Repeating it with the
+  // same request ID cannot add it twice; a different shift needs a new ID.
+  testWidgets(
+    'Given an unclear shift response, when the admin retries, then success requires confirmation and retries are safe',
+    (tester) async {
+      final api = _Server();
+      await _open(tester, api);
+      await _openForm(tester);
+      await _fill(tester);
+      api.writeError = _failure(503, 'FitNep is not available.');
+      await _tapSave(tester);
+      expect(
+        find.textContaining('FitNep could not confirm this change.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Shift added'), findsNothing);
+      // Nothing is sent again by itself.
+      await tester.pump(const Duration(seconds: 30));
+      expect(api.bodies, hasLength(1));
 
-        await _tapSave(tester);
-        expect(api.bodies[1]['request_id'], api.bodies[0]['request_id']);
-        // A different shift is a new request.
-        await tester.tap(find.byKey(_type(StaffShiftType.evening)));
-        await tester.pumpAndSettle();
-        api.writeError = null;
-        await _tapSave(tester);
-        expect(api.bodies[2]['request_id'], isNot(api.bodies[0]['request_id']));
-        expect(find.textContaining('Shift added'), findsOneWidget);
-      },
-    );
-  });
+      await _tapSave(tester);
+      expect(api.bodies[1]['request_id'], api.bodies[0]['request_id']);
+      // A different shift is a new request.
+      await tester.tap(find.byKey(_type(StaffShiftType.evening)));
+      await tester.pumpAndSettle();
+      api.writeError = null;
+      await _tapSave(tester);
+      expect(api.bodies[2]['request_id'], isNot(api.bodies[0]['request_id']));
+      expect(find.textContaining('Shift added'), findsOneWidget);
+    },
+  );
 }
 
 Key _type(StaffShiftType type) => StaffShiftFormPage.typeKey(type);

@@ -20,7 +20,7 @@ import { InMemoryNotificationRepository } from "./in_memory_notification_reposit
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Day 3 recovery and Day 4 plan contracts", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a client in care, when intake and reminder workflows run, then drafts and submissions respect ownership", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService, audit: FirestoreAuditWriter;
   const actor = { uid: "admin", role: "admin" as const, roleRevision: 0, displayName: "Admin" };
   let now: number;

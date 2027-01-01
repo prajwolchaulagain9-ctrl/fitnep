@@ -14,7 +14,7 @@ import { createFitnepDependencies } from "../src/api_factory";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Dietitian exchange lists with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given dietitian exchange lists, when accounts manage or query them, then ownership and revision rules apply", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};

@@ -14,7 +14,7 @@ import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Shared plan templates with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a shared plan template, when another dietitian uses it, then the original remains protected", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};

@@ -19,7 +19,7 @@ const suite = authHost && dbHost ? describe : describe.skip;
 const dayMillis = 86_400_000;
 const requestId = (label: string) => `request-${label}`.padEnd(24, "0");
 
-suite("Water, daily goals, streak and badges with Firestore transactions", () => {
+suite("Given client water tracking, when goals or records change, then assignment and ownership rules apply", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;

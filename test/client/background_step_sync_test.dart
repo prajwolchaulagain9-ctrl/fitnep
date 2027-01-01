@@ -107,108 +107,104 @@ void main() {
     _sessions = _Sessions();
   });
 
-  group('Saving while closed', () {
-    setUp(() => store.setConnected('client', connected: true));
+  // Nepal's date differs from UTC in the evening. Repeating a run must give
+  // the same totals under the same installation, never more.
+  test('Given two runs just after Nepal midnight, when steps are saved, then yesterday and today keep their whole totals', () async {
+    await store.setConnected('client', connected: true);
+    phone
+      ..now = _now
+      ..steps.addAll({0: 40, 1: 8150, 2: 9000})
+      ..minutes[0] = 5;
+    expect(await _run(), BackgroundStepSyncResult.done);
+    expect(await _run(), BackgroundStepSyncResult.done);
+    expect(phone.readFrom, DateTime.utc(2026, 12, 31, 18, 15));
+    expect(server.steps, {'2027-01-02': 40, '2027-01-01': 8150});
+    expect(server.uploads, hasLength(2));
+    expect(
+      server.uploads.map((body) => body['installation_id']).toSet(),
+      hasLength(1),
+    );
+    final day = (server.uploads.first['days'] as List).first as Map;
+    expect(day.keys, {'date', 'steps', 'observed_at'});
+  });
 
-    // Nepal's date differs from UTC in the evening. Repeating a run must give
-    // the same totals under the same installation, never more.
-    test('Given two runs just after Nepal midnight, when steps are saved, then yesterday and today keep their whole totals', () async {
-      phone
-        ..now = _now
-        ..steps.addAll({0: 40, 1: 8150, 2: 9000})
-        ..minutes[0] = 5;
-      expect(await _run(), BackgroundStepSyncResult.done);
-      expect(await _run(), BackgroundStepSyncResult.done);
-      expect(phone.readFrom, DateTime.utc(2026, 12, 31, 18, 15));
-      expect(server.steps, {'2027-01-02': 40, '2027-01-01': 8150});
-      expect(server.uploads, hasLength(2));
-      expect(
-        server.uploads.map((body) => body['installation_id']).toSet(),
-        hasLength(1),
-      );
-      final day = (server.uploads.first['days'] as List).first as Map;
-      expect(day.keys, {'date', 'steps', 'observed_at'});
-    });
+  test('Given missing or invalid step counts, when background sync runs, then nothing is sent', () async {
+    await store.setConnected('client', connected: true);
+    phone
+      ..now = _now
+      ..minutes[0] = 5
+      ..steps[1] = maxDailySteps + 1;
+    expect(await _run(), BackgroundStepSyncResult.done);
+    expect(server.log, isEmpty);
+  });
 
-    test(
-      'Given no steps or impossible ones, when it runs, then nothing is sent',
-      () async {
-        phone
-          ..now = _now
-          ..minutes[0] = 5
-          ..steps[1] = maxDailySteps + 1;
-        expect(await _run(), BackgroundStepSyncResult.done);
-        expect(server.log, isEmpty);
+  // A temporary failure is worth repeating. A refusal is not, and must never
+  // be answered with a new session.
+  test('Given a background sync failure, when the worker handles it, then only temporary failures are retried', () async {
+    await store.setConnected('client', connected: true);
+    phone
+      ..now = _now
+      ..steps[0] = 40;
+    for (final (status, code, expected) in const [
+      (503, 'activity-busy', BackgroundStepSyncResult.retry),
+      (401, 'session-ended', BackgroundStepSyncResult.stop),
+      (403, 'permission-denied', BackgroundStepSyncResult.stop),
+      (400, 'invalid', BackgroundStepSyncResult.done),
+    ]) {
+      server.refusals.add((status, code));
+      expect(await _run(), expected, reason: '$status');
+    }
+    server.lost.add('PUT');
+    expect(await _run(), BackgroundStepSyncResult.retry);
+    phone.readFailure = PlatformException(code: 'failed');
+    expect(await _run(), BackgroundStepSyncResult.retry);
+  });
+
+  test('Given an expired session, when background step sync runs, then no health data is read', () async {
+    await store.setConnected('client', connected: true);
+    expect(
+      await _run(checkSession: () async => throw StateError('Ended.')),
+      BackgroundStepSyncResult.stop,
+    );
+    expect(phone.calls, isEmpty);
+  });
+
+  // Reading takes time, and the client can be signed out meanwhile.
+  test('Given a background step read, when the session ends before upload, then nothing is sent', () async {
+    await store.setConnected('client', connected: true);
+    phone
+      ..now = _now
+      ..steps[0] = 40;
+    final result = await _run(
+      checkSession: () async {
+        if (phone.count('readDays') > 0) throw StateError('Ended.');
       },
     );
+    expect(result, BackgroundStepSyncResult.stop);
+    expect(phone.count('readDays'), 1);
+    expect(server.log, isEmpty);
+  });
 
-    // A temporary failure is worth repeating. A refusal is not, and must never
-    // be answered with a new session.
-    test('Given each failure, when it runs, then only temporary ones are tried again', () async {
-      phone
-        ..now = _now
-        ..steps[0] = 40;
-      for (final (status, code, expected) in const [
-        (503, 'activity-busy', BackgroundStepSyncResult.retry),
-        (401, 'session-ended', BackgroundStepSyncResult.stop),
-        (403, 'permission-denied', BackgroundStepSyncResult.stop),
-        (400, 'invalid', BackgroundStepSyncResult.done),
-      ]) {
-        server.refusals.add((status, code));
-        expect(await _run(), expected, reason: '$status');
-      }
-      server.lost.add('PUT');
-      expect(await _run(), BackgroundStepSyncResult.retry);
-      phone.readFailure = PlatformException(code: 'failed');
-      expect(await _run(), BackgroundStepSyncResult.retry);
-    });
-
-    test(
-      'Given the session has ended, when it runs, then no health data is read',
-      () async {
-        expect(
-          await _run(checkSession: () async => throw StateError('Ended.')),
-          BackgroundStepSyncResult.stop,
-        );
-        expect(phone.calls, isEmpty);
+  // The open app can disconnect while a background run is reading.
+  test('Given background step sync, when the client disconnects before or during a read, then uploads stop and the choice persists', () async {
+    await store.setConnected('client', connected: true);
+    phone
+      ..now = _now
+      ..steps[0] = 40;
+    var checks = 0;
+    final result = await _run(
+      checkSession: () async {
+        if (checks++ == 0) {
+          await store.setConnected('client', connected: false);
+        }
       },
     );
-
-    // Reading takes time, and the client can be signed out meanwhile.
-    test('Given the session ends while the phone is read, when the run would send, then nothing is sent', () async {
-      phone
-        ..now = _now
-        ..steps[0] = 40;
-      final result = await _run(
-        checkSession: () async {
-          if (phone.count('readDays') > 0) throw StateError('Ended.');
-        },
-      );
-      expect(result, BackgroundStepSyncResult.stop);
-      expect(phone.count('readDays'), 1);
-      expect(server.log, isEmpty);
-    });
-
-    // The open app can disconnect while a background run is reading.
-    test('Given the client disconnects, when a run is before or after its reading, then nothing is sent and the choice stays', () async {
-      phone
-        ..now = _now
-        ..steps[0] = 40;
-      var checks = 0;
-      final result = await _run(
-        checkSession: () async {
-          if (checks++ == 0) {
-            await store.setConnected('client', connected: false);
-          }
-        },
-      );
-      expect(result, BackgroundStepSyncResult.stop);
-      expect(phone.count('readDays'), 1);
-      expect(await _run(), BackgroundStepSyncResult.stop);
-      expect(phone.count('readDays'), 1);
-      expect(server.log, isEmpty);
-      expect((await store.read('client'))!.connected, isFalse);
-    });
+    expect(result, BackgroundStepSyncResult.stop);
+    expect(phone.count('readDays'), 1);
+    expect(await _run(), BackgroundStepSyncResult.stop);
+    expect(phone.count('readDays'), 1);
+    expect(server.log, isEmpty);
+    expect((await store.read('client'))!.connected, isFalse);
   });
 
   // Android keeps its schedule after the app closes, so every way to stop must

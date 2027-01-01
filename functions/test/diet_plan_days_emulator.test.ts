@@ -26,7 +26,7 @@ function catalogueDetails(foodId: string) {
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Day-wise diet plan content across the real workflow", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a day-wise diet plan, when it moves through review, then publication and food safety rules apply", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};

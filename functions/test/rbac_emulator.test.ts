@@ -29,7 +29,7 @@ const dbHost = process.env.FIRESTORE_EMULATOR_HOST;
 const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
 const scheduled = (...food_ids: string[]) => Array.from({ length: 15 }, () => ({ meals: [{ food_ids }] }));
-suite("RBAC with real Firebase identities, Firestore transactions and rules", () => {
+suite("Given Firebase identities, when accounts access protected workflows, then current roles and assignments govern access", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   let tokens: Record<string, string>;

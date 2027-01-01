@@ -14,7 +14,7 @@ const runTriggerTests = process.env.FITNEP_RUN_TRIGGER_TESTS === "true";
 const emulatorDescribe =
   emulatorHost === undefined || !runTriggerTests ? describe.skip : describe;
 
-emulatorDescribe("Firestore notification workflow triggers", () => {
+emulatorDescribe("Given Firestore workflow events, when notification triggers run, then only eligible recipients are notified once", () => {
   let app: App;
   let firestore: Firestore;
   let repository: FirestoreNotificationRepository;

@@ -19,7 +19,7 @@ class MemoryStore implements EmailCodeStore {
 const identity: EmailIdentity = { uid: "client-a", email: "client@example.com", emailVerified: false };
 const errorCode = (code: string) => (error: unknown) => error instanceof HttpsError && error.code === code;
 
-describe("signup email codes", () => {
+describe("Given a signup email code, when verification is attempted, then expiry, retry and single-use limits apply", () => {
   let store: MemoryStore;
   let service: SignupEmailCodeService;
   let time: number;

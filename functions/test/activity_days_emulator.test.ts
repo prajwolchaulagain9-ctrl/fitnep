@@ -23,7 +23,7 @@ const path = "/clients/client/activity-days";
 const phone = "phone-aaaa";
 const careTeam = ["dietitian", "staff"];
 
-suite("A client's daily step history with Firestore transactions", () => {
+suite("Given a client step history, when activity is saved, shared or deleted, then ownership and consent govern access", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;
@@ -205,7 +205,7 @@ suite("A client's daily step history with Firestore transactions", () => {
     assert.deepEqual(await steps(), [null, null, 25]);
   });
 
-  describe("with a deletion-only session on the hosted server", () => {
+  describe("Given a deletion-only session, when the client declines the policy, then they can still erase their own history", () => {
     let hosted: ReturnType<typeof createNotificationApp>;
     /** Moves only the session clock, so sign-in tokens stay valid. */
     let ahead: number;

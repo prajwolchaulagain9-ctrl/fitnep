@@ -24,7 +24,7 @@ const emulatorDescribe = authHost && firestoreHost ? describe : describe.skip;
 const buildSha = "6f0c245a96be24dcc4e3247e46f5a6e4890b41f6";
 const password = "SyntheticFitnep123!";
 
-emulatorDescribe("Day 1 persisted audit and platform sessions", () => {
+emulatorDescribe("Given verified sessions, when accounts interact with audit records, then the server controls session history", () => {
   let firebase: App;
   let auth: Auth;
   let firestore: Firestore;

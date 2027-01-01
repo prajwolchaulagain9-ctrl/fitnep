@@ -4,9 +4,9 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  func testGivenRunnerBundle_whenReadingDisplayName_thenItIsFitNep() {
+    let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+    XCTAssertEqual(displayName, "FitNep")
   }
 
 }

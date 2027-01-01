@@ -16,7 +16,7 @@ import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Staff shifts with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a staff schedule, when accounts manage shifts, then only current admins can make audited changes", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};

@@ -33,84 +33,82 @@ final _eveningCard = find.byKey(
 final _nightCard = find.byKey(TeamScheduleDay.shiftKey(StaffShiftType.night));
 
 void main() {
-  group('week', () {
-    // The schedule runs on Nepal dates. The test clock is a moment when Nepal
-    // and UTC have different dates, where a wrong time zone would show the
-    // wrong day.
-    testWidgets(
-      'Given a team schedule, when staff open it, then the week, today, names, times and personal shifts appear',
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final api = await _open(tester, [
-          teamShiftJson('m1', 'Asha Gurung', _monday, 'morning'),
-          teamShiftJson('m2', 'Hari Shrestha', _monday, 'morning', own: true),
-          teamShiftJson('e1', 'Bina Rai', _monday, 'evening'),
-          teamShiftJson(
-            'e2',
-            'Hari Shrestha',
-            DateTime.utc(2027, 2, 3),
-            'evening',
-            own: true,
-          ),
-        ]);
-        expect(find.widgetWithText(AppBar, 'Team schedule'), findsOneWidget);
-        expect(find.text('Jan 31 – Feb 6, 2027'), findsOneWidget);
-        expect(find.text('This week'), findsOneWidget);
-        for (var day = 0; day < 7; day++) {
-          expect(_day(_sunday.add(Duration(days: day))), findsOneWidget);
-        }
-        // Today in Nepal, although the UTC date is still January 31.
-        expect(find.text('Monday, February 1'), findsOneWidget);
-        expect(find.text('Today · Nepal time'), findsOneWidget);
-        expect(
-          find.bySemanticsLabel('Monday, February 1, today, you have a shift'),
-          findsOneWidget,
-        );
-        expect(
-          find.bySemanticsLabel('Wednesday, February 3, you have a shift'),
-          findsOneWidget,
-        );
-        expect(find.bySemanticsLabel('Tuesday, February 2'), findsOneWidget);
-        expect(find.text('You have 2 shifts in this week'), findsOneWidget);
-
-        await _show(tester, _morningCard);
-        expect(_textIn(tester, _morningCard), [
-          'Morning',
-          '7:00 AM – 3:00 PM',
-          'AG',
-          'Asha Gurung',
-          'HS',
+  // The schedule runs on Nepal dates. The test clock is a moment when Nepal
+  // and UTC have different dates, where a wrong time zone would show the
+  // wrong day.
+  testWidgets(
+    'Given a team schedule, when staff open it, then the week, today, names, times and personal shifts appear',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final api = await _open(tester, [
+        teamShiftJson('m1', 'Asha Gurung', _monday, 'morning'),
+        teamShiftJson('m2', 'Hari Shrestha', _monday, 'morning', own: true),
+        teamShiftJson('e1', 'Bina Rai', _monday, 'evening'),
+        teamShiftJson(
+          'e2',
           'Hari Shrestha',
-          'Your shift',
-        ]);
-        // Only one's own row carries the marker.
-        expect(find.text('Your shift'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('team_schedule_shift_m2')),
-            matching: find.text('Your shift'),
-          ),
-          findsOneWidget,
-        );
-        await _show(tester, _eveningCard);
-        expect(_textIn(tester, _eveningCard), [
-          'Evening',
-          '3:00 PM – 10:00 PM',
-          'BR',
-          'Bina Rai',
-        ]);
-        await _show(tester, _nightCard);
-        expect(_textIn(tester, _nightCard), [
-          'Night',
-          '10:00 PM – 6:00 AM the next day',
-          'Nobody is scheduled.',
-        ]);
-        // One request, with the day before the week.
-        expect(api.calls, ['2027-01-30..2027-02-06']);
-        semantics.dispose();
-      },
-    );
-  });
+          DateTime.utc(2027, 2, 3),
+          'evening',
+          own: true,
+        ),
+      ]);
+      expect(find.widgetWithText(AppBar, 'Team schedule'), findsOneWidget);
+      expect(find.text('Jan 31 – Feb 6, 2027'), findsOneWidget);
+      expect(find.text('This week'), findsOneWidget);
+      for (var day = 0; day < 7; day++) {
+        expect(_day(_sunday.add(Duration(days: day))), findsOneWidget);
+      }
+      // Today in Nepal, although the UTC date is still January 31.
+      expect(find.text('Monday, February 1'), findsOneWidget);
+      expect(find.text('Today · Nepal time'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Monday, February 1, today, you have a shift'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Wednesday, February 3, you have a shift'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Tuesday, February 2'), findsOneWidget);
+      expect(find.text('You have 2 shifts in this week'), findsOneWidget);
+
+      await _show(tester, _morningCard);
+      expect(_textIn(tester, _morningCard), [
+        'Morning',
+        '7:00 AM – 3:00 PM',
+        'AG',
+        'Asha Gurung',
+        'HS',
+        'Hari Shrestha',
+        'Your shift',
+      ]);
+      // Only one's own row carries the marker.
+      expect(find.text('Your shift'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('team_schedule_shift_m2')),
+          matching: find.text('Your shift'),
+        ),
+        findsOneWidget,
+      );
+      await _show(tester, _eveningCard);
+      expect(_textIn(tester, _eveningCard), [
+        'Evening',
+        '3:00 PM – 10:00 PM',
+        'BR',
+        'Bina Rai',
+      ]);
+      await _show(tester, _nightCard);
+      expect(_textIn(tester, _nightCard), [
+        'Night',
+        '10:00 PM – 6:00 AM the next day',
+        'Nobody is scheduled.',
+      ]);
+      // One request, with the day before the week.
+      expect(api.calls, ['2027-01-30..2027-02-06']);
+      semantics.dispose();
+    },
+  );
 
   testWidgetsForEach(
     'Given both colour modes, when the schedule renders at 320 pixels with 2x text, then content fits',

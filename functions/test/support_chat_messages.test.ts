@@ -6,7 +6,7 @@ import {
   nextRateLog, mealPhotoMessageRecord, toSupportChatPhotoMessage, visibleSupportChatMessage,
 } from "../src/support_chat_messages";
 
-describe("Support Chat rate limit (B4 step 4)", () => {
+describe("Given a busy Support Chat, when senders reach the rate limit, then they must wait for a free slot", () => {
   const now = Timestamp.fromMillis(Date.parse("2026-12-12T10:00:00.000Z"));
   const ago = (millis: number) => Timestamp.fromMillis(now.toMillis() - millis);
 
@@ -23,7 +23,7 @@ describe("Support Chat rate limit (B4 step 4)", () => {
   });
 });
 
-describe("Support Chat meal-photo message model (B5 step 1)", () => {
+describe("Given a meal photo in chat, when viewers read or hide it, then visibility remains viewer-specific", () => {
   const meal = { plan_id: "plan-1", plan_version: 2, scheduled_date: "2026-12-12", meal_key: "meal-0" };
   const recordId = "meal-" + "a".repeat(64);
   const recordedAt = Timestamp.fromMillis(Date.parse("2026-12-12T06:30:00.000Z"));

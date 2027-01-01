@@ -16,7 +16,7 @@ const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const suite = authHost && firestoreHost ? describe : describe.skip;
 
-suite("US 9 package catalog, selection and verified activation", () => {
+suite("Given package checkout, when a client pays and an admin verifies payment, then activation requires verified payment", () => {
   const app = initializeApp({ projectId });
   const db = getFirestore(app);
   const auth = getAuth(app);

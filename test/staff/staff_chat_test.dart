@@ -15,82 +15,74 @@ import '../support/support_chat_server.dart';
 const _input = Key('staff_chat_input');
 
 void main() {
-  group('escalating a concern', () {
-    const submit = Key('chat_escalation_submit');
-    const reason = Key('chat_escalation_reason');
-    Finder choice(String id) => find.byKey(Key('chat_escalation_message_$id'));
-    FakeSupportChatServer thread() => FakeSupportChatServer()
-      ..pages = {
-        null: (
-          [
-            chatText('m1', 'Breakfast makes me unwell'),
-            chatText('m2', 'Hello', sender: 'staff-1', role: 'staff'),
-            chatText('m3', 'An answer', sender: 'd1', role: 'dietitian'),
-            chatPhoto('photo-1'),
-            chatText('m4', 'Can I swap the oats?'),
-          ],
-          null,
+  const submit = Key('chat_escalation_submit');
+  const reason = Key('chat_escalation_reason');
+  Finder choice(String id) => find.byKey(Key('chat_escalation_message_$id'));
+  FakeSupportChatServer thread() => FakeSupportChatServer()
+    ..pages = {
+      null: (
+        [
+          chatText('m1', 'Breakfast makes me unwell'),
+          chatText('m2', 'Hello', sender: 'staff-1', role: 'staff'),
+          chatText('m3', 'An answer', sender: 'd1', role: 'dietitian'),
+          chatPhoto('photo-1'),
+          chatText('m4', 'Can I swap the oats?'),
+        ],
+        null,
+      ),
+    };
+  Future<void> openForm(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('chat_escalate_concern')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapShown(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  // Privacy: the dietitian receives what staff chose and nothing more, so no
+  // message may be selected beforehand.
+  testWidgets(
+    'Given selected client messages, when staff escalate the chat, then only those messages and the reason are shared',
+    (tester) async {
+      final server = thread();
+      await _open(tester, server);
+      await openForm(tester);
+      expect(find.text(SupportChatScreenText.escalateMessage), findsOneWidget);
+      // Only the client's own text messages are offered, none chosen.
+      expect(
+        tester
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .map((tile) => (tile.key, tile.value)),
+        [
+          (const Key('chat_escalation_message_m4'), false),
+          (const Key('chat_escalation_message_m1'), false),
+        ],
+      );
+      expect(tester.widget<FilledButton>(find.byKey(submit)).onPressed, isNull);
+      await tester.enterText(find.byKey(reason), ' Unwell after breakfast ');
+      await tester.pumpAndSettle();
+      expect(find.text('Share the reason only'), findsOneWidget);
+      await tapShown(tester, choice('m1'));
+      expect(find.text('Share the reason and 1 message'), findsOneWidget);
+      await tapShown(tester, find.byKey(submit));
+      expect(server.escalationChanges.single.$1, 'escalate');
+      expect(server.escalationChanges.single.$2, {
+        'reason': 'Unwell after breakfast',
+        'message_ids': ['m1'],
+      });
+      expect(find.byKey(submit), findsNothing);
+      expect(
+        find.text(
+          'Concern sent to the dietitian. The client has been notified.',
         ),
-      };
-    Future<void> openForm(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('chat_escalate_concern')));
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> tapShown(WidgetTester tester, Finder finder) async {
-      await tester.ensureVisible(finder);
-      await tester.pumpAndSettle();
-      await tester.tap(finder);
-      await tester.pumpAndSettle();
-    }
-
-    // Privacy: the dietitian receives what staff chose and nothing more, so no
-    // message may be selected beforehand.
-    testWidgets(
-      'Given selected client messages, when staff escalate the chat, then only those messages and the reason are shared',
-      (tester) async {
-        final server = thread();
-        await _open(tester, server);
-        await openForm(tester);
-        expect(
-          find.text(SupportChatScreenText.escalateMessage),
-          findsOneWidget,
-        );
-        // Only the client's own text messages are offered, none chosen.
-        expect(
-          tester
-              .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-              .map((tile) => (tile.key, tile.value)),
-          [
-            (const Key('chat_escalation_message_m4'), false),
-            (const Key('chat_escalation_message_m1'), false),
-          ],
-        );
-        expect(
-          tester.widget<FilledButton>(find.byKey(submit)).onPressed,
-          isNull,
-        );
-        await tester.enterText(find.byKey(reason), ' Unwell after breakfast ');
-        await tester.pumpAndSettle();
-        expect(find.text('Share the reason only'), findsOneWidget);
-        await tapShown(tester, choice('m1'));
-        expect(find.text('Share the reason and 1 message'), findsOneWidget);
-        await tapShown(tester, find.byKey(submit));
-        expect(server.escalationChanges.single.$1, 'escalate');
-        expect(server.escalationChanges.single.$2, {
-          'reason': 'Unwell after breakfast',
-          'message_ids': ['m1'],
-        });
-        expect(find.byKey(submit), findsNothing);
-        expect(
-          find.text(
-            'Concern sent to the dietitian. The client has been notified.',
-          ),
-          findsOneWidget,
-        );
-      },
-    );
-  });
+        findsOneWidget,
+      );
+    },
+  );
 
   // Staff who are taken off a client must not keep reading a conversation that
   // was already open.

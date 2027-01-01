@@ -35,7 +35,7 @@ it("Given legacy food names, when aliases resolve, then only unique matches surv
 });
 
 // An unsafe swap must never be offered, and an unclear answer never counts as safe.
-describe("allergy and dietary screening of alternatives", () => {
+describe("Given dietary declarations, when alternatives are screened, then allergens and restrictions are respected", () => {
   const saved = { client_id: "client", status: "submitted", allergies: [],
     restrictions: { dietary_restrictions: "None" } };
   const check = (id: string, data: Record<string, unknown> | undefined) =>

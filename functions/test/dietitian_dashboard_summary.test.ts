@@ -18,7 +18,7 @@ import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
-(authHost && firestoreHost ? describe : describe.skip)("Dietitian dashboard summary on real Auth and Firestore", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a dietitian dashboard, when client access changes, then the summary reflects current permissions", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof request>;
   const admin = { uid: "admin", role: "admin" as const, roleRevision: 0, displayName: "Admin" };

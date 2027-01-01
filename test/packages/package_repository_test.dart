@@ -45,8 +45,7 @@ void main() {
   // The client ID, reference and revision stop a proof or decision from
   // reaching the wrong or a changed payment. The request ID stops a repeat from
   // counting twice.
-  test('Given each payment action, when it is sent, then the server gets '
-      'exactly what protects it from a wrong or repeated payment', () async {
+  test('Given a payment action, when the repository sends it, then the request identifies the payment and guards against duplicates', () async {
     answer = {
       'data': {'payment': _payment},
     };

@@ -18,7 +18,7 @@ const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
 const path = "/clients/client/step-goal";
 
-suite("A client's own daily step goal with Firestore transactions", () => {
+suite("Given a private step goal, when activity sharing changes, then only the owner retains access", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;

@@ -11,35 +11,33 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_water_server.dart' show FakeWaterServer;
 
 void main() {
-  group('Card', () {
-    // Without step data, any percentage, even 0%, would claim something nobody
-    // measured.
-    testWidgets(
-      'Given no goal, when the client sets one, then it is checked, saved once and shown without a percentage',
-      (tester) async {
-        final api = _GoalApi();
-        await _openCard(tester, api);
-        expect(find.textContaining('not set a goal yet'), findsOneWidget);
-        await tester.tap(find.text('Set goal'));
-        await tester.pumpAndSettle();
-        for (final bad in ['', '499', '50001']) {
-          await _save(tester, bad);
-          expect(
-            find.text('Enter a goal between 500 and 50,000 steps.'),
-            findsOneWidget,
-          );
-        }
-        expect(api.saves, isEmpty);
-        await _save(tester, '8000');
-        expect(api.saves, [
-          {'goal_steps': 8000, 'revision': 0},
-        ]);
-        expect(find.text('Step goal saved.'), findsOneWidget);
-        expect(find.text('8,000 steps a day'), findsOneWidget);
-        _expectNoProgress();
-      },
-    );
-  });
+  // Without step data, any percentage, even 0%, would claim something nobody
+  // measured.
+  testWidgets(
+    'Given no step goal, when the client sets one on the card, then it is checked, saved once and shown without a percentage',
+    (tester) async {
+      final api = _GoalApi();
+      await _openCard(tester, api);
+      expect(find.textContaining('not set a goal yet'), findsOneWidget);
+      await tester.tap(find.text('Set goal'));
+      await tester.pumpAndSettle();
+      for (final bad in ['', '499', '50001']) {
+        await _save(tester, bad);
+        expect(
+          find.text('Enter a goal between 500 and 50,000 steps.'),
+          findsOneWidget,
+        );
+      }
+      expect(api.saves, isEmpty);
+      await _save(tester, '8000');
+      expect(api.saves, [
+        {'goal_steps': 8000, 'revision': 0},
+      ]);
+      expect(find.text('Step goal saved.'), findsOneWidget);
+      expect(find.text('8,000 steps a day'), findsOneWidget);
+      _expectNoProgress();
+    },
+  );
 }
 
 final AsyncValue<HealthDataToday> _empty = AsyncData(

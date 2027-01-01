@@ -14,7 +14,7 @@ const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
 /** The work lists behind the dietitian Home (US57): client follow-ups and the consultation agenda. */
-(authHost && firestoreHost ? describe : describe.skip)("Dietitian work lists on real Auth and Firestore", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a care team, when follow-ups change, then only participants can manage the work", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof request>;
   const tokens = new Map<string, string>();

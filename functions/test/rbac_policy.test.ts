@@ -48,7 +48,7 @@ it("Given registered backend routes, when policy coverage is checked, then every
   assert(checked > 30, "Inspect both legacy APIs and the RBAC router.");
 });
 
-describe("Support Chat permission and error plumbing (B4 step 1)", () => {
+describe("Given Support Chat messages, when a caller requests global deletion, then every role is denied", () => {
   const tokenApp = (privacyPreferencesRepository?: PrivacyPreferencesRepository) => createNotificationApp({
     authVerifier: {
       async verifyIdToken(token) {

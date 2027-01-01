@@ -39,7 +39,7 @@ it("Given an approval relationship, when its ID is derived, then direction, excl
 const projectId = "demo-fitnep";
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Food alternative approvals with Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given food alternatives, when dietitians change approvals, then eligibility and history reflect the authorized scope", () => {
   let app: App, db: Firestore, api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
   const owner = { uid: "approval-dietitian-a", role: "dietitian" } as const;

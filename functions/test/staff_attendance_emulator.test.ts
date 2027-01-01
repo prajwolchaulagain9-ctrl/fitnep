@@ -18,7 +18,7 @@ const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const minute = 60_000, hour = 3_600_000;
 
-(authHost && firestoreHost ? describe : describe.skip)("Staff attendance with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given scheduled staff, when attendance is recorded or reviewed, then server times and role permissions apply", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
