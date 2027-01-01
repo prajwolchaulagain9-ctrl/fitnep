@@ -119,6 +119,7 @@ Future<BackgroundStepSyncResult> saveStepsInBackground({
     await checkSession();
     // Safe to repeat after a lost answer: each day is a whole total.
     await history.upload(uid, choice.installationId, days);
+    await store.recordStepSync(uid, now());
     return BackgroundStepSyncResult.done;
   } on StateError {
     return BackgroundStepSyncResult.stop;

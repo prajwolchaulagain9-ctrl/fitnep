@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fitnep/client/models/step_history.dart';
+import 'package:fitnep/client/data/health_connection_store.dart';
 import 'package:fitnep/shared/data/authorization_repository.dart';
 import 'package:fitnep/client/data/health_data_repository.dart';
 import 'package:fitnep/client/providers/client_health_data.dart';
@@ -101,6 +102,20 @@ void main() {
       expect(day['observed_at'], endsWith('Z'));
     }
     expect(app.read(stepUploadProvider), isA<StepUploadSaved>());
+  });
+
+  test('Given saved steps, when a refresh has no changes, then the last sync stays the same until history is cleared', () async {
+    phone.steps[0] = 1200;
+    final app = _open();
+    await _connect(app);
+    final store = HealthConnectionStore();
+    final saved = await store.lastStepSync('client');
+    expect(saved, isNotNull);
+    await _readAgain(app);
+    expect(server.uploads, hasLength(1));
+    expect(await store.lastStepSync('client'), saved);
+    await store.forgetSent('client');
+    expect(await store.lastStepSync('client'), isNull);
   });
 
   // Disconnecting is the client's own choice and counts even while Android

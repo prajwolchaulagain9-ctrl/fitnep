@@ -39,6 +39,25 @@ class HealthConnectionStore {
   String _key(String uid) =>
       'fitnep_health_connect_v1_${AppConfig.useFirebaseEmulators ? 'demo' : 'live'}_$uid';
 
+  // Separate from the connection so a background save cannot undo a disconnect.
+  String _syncKey(String uid) => 'last_sync_${_key(uid)}';
+
+  Future<DateTime?> lastStepSync(String uid) async {
+    final value = await _storage.read(key: _syncKey(uid));
+    return DateTime.tryParse(value ?? '');
+  }
+
+  Future<void> recordStepSync(String uid, DateTime time) async {
+    try {
+      await _storage.write(
+        key: _syncKey(uid),
+        value: time.toUtc().toIso8601String(),
+      );
+    } on Exception {
+      // The server already acknowledged the upload. Do not retry it for a label.
+    }
+  }
+
   /// Null when this account never connected on this phone.
   Future<HealthConnection?> read(String uid) async {
     await _writes;
@@ -116,8 +135,9 @@ class HealthConnectionStore {
   );
 
   /// After the client deleted their history. What was sent no longer counts.
-  Future<void> forgetSent(String uid) {
+  Future<void> forgetSent(String uid) async {
     _sent.remove(uid);
+    await _storage.delete(key: _syncKey(uid));
     return _change(
       uid,
       (current) => current == null

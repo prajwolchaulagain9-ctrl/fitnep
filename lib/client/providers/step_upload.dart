@@ -53,6 +53,7 @@ class StepUpload extends Notifier<StepUploadState> {
   @override
   StepUploadState build() {
     ref.watch(healthDataOwnerProvider);
+    ref.watch(healthDataPausedProvider);
     ref.listen(healthDataRecordsProvider, fireImmediately: true, (_, reading) {
       if (reading.isLoading) return;
       if (reading.value case final result?) unawaited(_offer(result.records));
@@ -122,18 +123,19 @@ class StepUpload extends Notifier<StepUploadState> {
         for (final MapEntry(key: date, value: record) in days.entries)
           (date: date, steps: record.steps!, observedAt: record.recordedAt),
       ]);
+      await store.recordStepSync(uid, DateTime.now());
       store.addSent(uid, {
         for (final MapEntry(key: date, value: record) in days.entries)
           date: record.steps!,
       });
       if (all) await store.setSentAllOn(uid, today);
-      if (!ref.mounted) return;
+      if (!_allowed(uid)) return;
       ref.invalidate(stepHistoryProvider);
       state = const StepUploadSaved();
     } catch (error) {
       // Not repeated by itself; the next reading sends the days again, which is
       // always safe because each one is a whole total.
-      if (ref.mounted) state = StepUploadFailed(error);
+      if (_allowed(uid)) state = StepUploadFailed(error);
     }
   }
 }

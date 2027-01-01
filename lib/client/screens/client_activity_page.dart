@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/health_data_record.dart';
+import '../widgets/step_sync_status.dart';
 import '../../shared/data/friendly_error.dart';
 import '../providers/client_health_data.dart';
 import '../../shared/widgets/ui/fitnep_ui.dart';
@@ -33,6 +34,11 @@ class ClientActivityPage extends ConsumerWidget {
         children: [
           const SizedBox(height: AppSpacing.lg),
           _DataSourceBanner(today: today),
+          if (today.value?.isMock == false &&
+              ref
+                  .watch(healthPermissionsProvider)
+                  .contains(HealthPermission.steps))
+            const StepSyncStatus(),
           const SizedBox(height: AppSpacing.section),
           _MetricGrid(today: today),
           const SizedBox(height: AppSpacing.section),

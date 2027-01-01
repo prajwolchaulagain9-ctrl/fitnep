@@ -8,7 +8,7 @@ import '../providers/background_step_sync.dart';
 import '../providers/client_health_data.dart';
 import '../data/health_connect_service.dart';
 import '../providers/step_goal.dart';
-import '../providers/step_upload.dart';
+import '../widgets/step_sync_status.dart';
 import '../../shared/widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
 import '../../shared/formats.dart';
@@ -29,7 +29,6 @@ class ClientHealthDataPage extends ConsumerWidget {
     final status = ref.watch(clientHealthDataConnectedProvider);
     final connected = status.isConnected;
     final allowed = ref.watch(healthPermissionsProvider);
-    final upload = ref.watch(stepUploadProvider);
     final today = ref.watch(healthDataTodayProvider);
     final theme = Theme.of(context);
 
@@ -166,17 +165,8 @@ class ClientHealthDataPage extends ConsumerWidget {
                     ),
                   ),
                 ],
-                if (connected && upload is StepUploadFailed) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  FitInlineError(
-                    title: 'Steps not saved yet',
-                    message: friendlyErrorMessage(
-                      upload.error,
-                      action: 'save your steps',
-                    ),
-                    onRetry: () => ref.invalidate(healthDataRecordsProvider),
-                  ),
-                ],
+                if (connected && allowed.contains(HealthPermission.steps))
+                  const StepSyncStatus(),
               ],
             ),
           ),

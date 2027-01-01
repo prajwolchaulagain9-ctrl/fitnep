@@ -120,6 +120,8 @@ void main() {
     expect(phone.readFrom, DateTime.utc(2026, 12, 31, 18, 15));
     expect(server.steps, {'2027-01-02': 40, '2027-01-01': 8150});
     expect(server.uploads, hasLength(2));
+    expect(await store.lastStepSync('client'), _now);
+    expect(await store.lastStepSync('other'), isNull);
     expect(
       server.uploads.map((body) => body['installation_id']).toSet(),
       hasLength(1),
@@ -154,6 +156,7 @@ void main() {
       server.refusals.add((status, code));
       expect(await _run(), expected, reason: '$status');
     }
+    expect(await store.lastStepSync('client'), isNull);
     server.lost.add('PUT');
     expect(await _run(), BackgroundStepSyncResult.retry);
     phone.readFailure = PlatformException(code: 'failed');
