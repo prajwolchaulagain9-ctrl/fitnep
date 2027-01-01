@@ -67,23 +67,25 @@ void main() {
 
   // The temporary password is known to the admin who created it, so the person
   // must replace it and sign in again with their own.
-  testWidgets('a password that is too short or differs is never sent, a valid '
-      'one is sent once and signs out', (tester) async {
-    await open(tester);
-    await submit(tester, 'short', 'short');
-    expect(
-      find.text('Use at least 8 characters and at most 128 bytes.'),
-      findsOneWidget,
-    );
-    await submit(tester, 'Long-enough-1', 'Long-enough-2');
-    expect(find.text('Passwords must match.'), findsOneWidget);
-    expect(sent, isEmpty);
+  testWidgets(
+    'Given a temporary password, when staff enter short, mismatched or valid replacements, then only a valid change is sent once and signs them out',
+    (tester) async {
+      await open(tester);
+      await submit(tester, 'short', 'short');
+      expect(
+        find.text('Use at least 8 characters and at most 128 bytes.'),
+        findsOneWidget,
+      );
+      await submit(tester, 'Long-enough-1', 'Long-enough-2');
+      expect(find.text('Passwords must match.'), findsOneWidget);
+      expect(sent, isEmpty);
 
-    await submit(tester, 'Long-enough-1', 'Long-enough-1');
-    expect(sent, ['Long-enough-1']);
-    expect(signOut.count, 1);
-    expect(find.text('welcome'), findsOneWidget);
-  });
+      await submit(tester, 'Long-enough-1', 'Long-enough-1');
+      expect(sent, ['Long-enough-1']);
+      expect(signOut.count, 1);
+      expect(find.text('welcome'), findsOneWidget);
+    },
+  );
 }
 
 class _SignOut extends AuthenticationController {

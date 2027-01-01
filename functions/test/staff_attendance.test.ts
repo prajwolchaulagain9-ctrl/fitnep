@@ -9,7 +9,7 @@ const start = startsAt.getTime(), end = endsAt.getTime();
 const minute = 60_000, second = 1_000;
 
 describe("staff attendance times", () => {
-  it("is early before the start, on time through 10:00 after it, and late from then on", () => {
+  it("Given a scheduled start, when staff check in, then earlier arrivals are early and the first ten minutes count as on time", () => {
     const arrival = (offset: number) => attendanceTimes(start, end, start + offset, null).arrival;
     assert.equal(arrival(-30 * minute), "early");
     assert.equal(arrival(-1 * second), "early");

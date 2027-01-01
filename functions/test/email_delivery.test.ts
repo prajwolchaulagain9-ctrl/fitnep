@@ -55,7 +55,7 @@ function fixture() {
 
 // A temporary password travels by e-mail, so it expires after a day and must be replaced by a different one.
 // An expired one cannot set a password until a new one was requested.
-it("temporary passwords require recent email login, replacement and a bounded expiry", async () => {
+it("Given a temporary password, when access is requested, then recent email login, replacement and bounded expiry are required", async () => {
   const test = fixture();
   await test.service.send(test.actor);
   const emailActor = { ...test.actor, signInProvider: "password", passwordAuthenticatedAt: test.actor.authTime, googleTemporaryPassword: true };

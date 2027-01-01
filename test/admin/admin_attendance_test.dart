@@ -107,76 +107,83 @@ void main() {
     // Attendance decides paid hours, so an admin's time needs a reason the
     // staff member can read and a separate internal note. Cancelling must send
     // nothing.
-    testWidgets('a verified finish time needs a reason and a confirmation', (
-      tester,
-    ) async {
-      final api = _Server([_missing()]);
-      await _open(tester, api);
-      await _tap(tester, _card('m'));
-      expect(find.byType(AttendanceDetailsPage), findsOneWidget);
-      expect(_approve, findsNothing);
-      await _tap(tester, _resolve);
-      final save = find.byKey(ResolveCheckoutPage.saveKey);
-      await _tap(tester, save);
-      expect(
-        find.text('Choose whether the finish time can be verified.'),
-        findsOneWidget,
-      );
-      expect(find.text('Enter a reason for the staff member.'), findsOneWidget);
-      await _tap(
-        tester,
-        find.byKey(ResolveCheckoutPage.choiceKey(verified: true)),
-      );
-      await _tap(tester, save);
-      expect(find.text('Choose the date.'), findsOneWidget);
-      expect(find.text('Choose the time.'), findsOneWidget);
-      // The pickers open at the scheduled end, in Nepal time.
-      await _pickDateAndTime(tester, 'Finish');
-      expect(find.text('Monday, February 1, 2027'), findsOneWidget);
-      await tester.enterText(_reason, '  The desk log shows 3 PM. ');
-      await tester.enterText(_note, 'Checked by phone.');
-      await _tap(tester, save);
-      expect(find.text('Save this finish time?'), findsOneWidget);
-      await _tap(tester, find.text('Cancel'));
-      expect(api.bodies, isEmpty);
+    testWidgets(
+      'Given a missing finish time, when an admin verifies it, then a reason and confirmation are required',
+      (tester) async {
+        final api = _Server([_missing()]);
+        await _open(tester, api);
+        await _tap(tester, _card('m'));
+        expect(find.byType(AttendanceDetailsPage), findsOneWidget);
+        expect(_approve, findsNothing);
+        await _tap(tester, _resolve);
+        final save = find.byKey(ResolveCheckoutPage.saveKey);
+        await _tap(tester, save);
+        expect(
+          find.text('Choose whether the finish time can be verified.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Enter a reason for the staff member.'),
+          findsOneWidget,
+        );
+        await _tap(
+          tester,
+          find.byKey(ResolveCheckoutPage.choiceKey(verified: true)),
+        );
+        await _tap(tester, save);
+        expect(find.text('Choose the date.'), findsOneWidget);
+        expect(find.text('Choose the time.'), findsOneWidget);
+        // The pickers open at the scheduled end, in Nepal time.
+        await _pickDateAndTime(tester, 'Finish');
+        expect(find.text('Monday, February 1, 2027'), findsOneWidget);
+        await tester.enterText(_reason, '  The desk log shows 3 PM. ');
+        await tester.enterText(_note, 'Checked by phone.');
+        await _tap(tester, save);
+        expect(find.text('Save this finish time?'), findsOneWidget);
+        await _tap(tester, find.text('Cancel'));
+        expect(api.bodies, isEmpty);
 
-      await _tap(tester, save);
-      await _tap(tester, find.byKey(ResolveCheckoutPage.confirmKey));
-      expect(
-        api.requests,
-        contains('POST admin/staff-attendance/a-m/resolve-checkout'),
-      );
-      expect(api.bodies, [
-        {
-          'revision': 1,
-          'finish_time': '2027-02-01T09:15:00.000Z', // 3:00 PM in Nepal.
-          'staff_reason': 'The desk log shows 3 PM.',
-          'internal_note': 'Checked by phone.',
-        },
-      ]);
-      expect(_snack(tester), 'Finish time saved.');
-      expect(find.text('Check-out, entered by an admin'), findsOneWidget);
-      expect(find.text('Checkout settled by an admin'), findsOneWidget);
-      // It can still be corrected.
-      expect(find.text('Correct finish time'), findsOneWidget);
-      final history = find.byKey(AttendanceDetailsPage.historyKey(2));
-      await tester.ensureVisible(history);
-      expect(
-        _textIn(tester, history),
-        containsAllInOrder([
-          'Missing checkout settled',
-          'Check-out',
-          'None → 3:00 PM',
-          'Reason, shown to the staff member',
-          'The desk log shows 3 PM.',
-          'Internal note, admins only',
-          'Checked by phone.',
-        ]),
-      );
-      // Back on the list, it no longer waits.
-      await _tap(tester, find.byType(BackButton));
-      expect(find.byKey(const Key('attendance_review_empty')), findsOneWidget);
-    });
+        await _tap(tester, save);
+        await _tap(tester, find.byKey(ResolveCheckoutPage.confirmKey));
+        expect(
+          api.requests,
+          contains('POST admin/staff-attendance/a-m/resolve-checkout'),
+        );
+        expect(api.bodies, [
+          {
+            'revision': 1,
+            'finish_time': '2027-02-01T09:15:00.000Z', // 3:00 PM in Nepal.
+            'staff_reason': 'The desk log shows 3 PM.',
+            'internal_note': 'Checked by phone.',
+          },
+        ]);
+        expect(_snack(tester), 'Finish time saved.');
+        expect(find.text('Check-out, entered by an admin'), findsOneWidget);
+        expect(find.text('Checkout settled by an admin'), findsOneWidget);
+        // It can still be corrected.
+        expect(find.text('Correct finish time'), findsOneWidget);
+        final history = find.byKey(AttendanceDetailsPage.historyKey(2));
+        await tester.ensureVisible(history);
+        expect(
+          _textIn(tester, history),
+          containsAllInOrder([
+            'Missing checkout settled',
+            'Check-out',
+            'None → 3:00 PM',
+            'Reason, shown to the staff member',
+            'The desk log shows 3 PM.',
+            'Internal note, admins only',
+            'Checked by phone.',
+          ]),
+        );
+        // Back on the list, it no longer waits.
+        await _tap(tester, find.byType(BackButton));
+        expect(
+          find.byKey(const Key('attendance_review_empty')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
 

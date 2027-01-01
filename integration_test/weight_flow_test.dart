@@ -98,40 +98,42 @@ void main() {
 
   // A typing mistake must not reach the history, and the client can correct it
   // in the open form.
-  testWidgets('Invalid weight stays unsaved and can be corrected', (
-    tester,
-  ) async {
-    final repo = await _openForm(tester);
-    await _submit(tester, '0');
-    expect(find.text('Weight must be greater than zero.'), findsOneWidget);
-    expect(await repo.getWeightHistory(_client), isEmpty);
+  testWidgets(
+    'Given an invalid weight, when the client saves it, then it stays unsaved until corrected',
+    (tester) async {
+      final repo = await _openForm(tester);
+      await _submit(tester, '0');
+      expect(find.text('Weight must be greater than zero.'), findsOneWidget);
+      expect(await repo.getWeightHistory(_client), isEmpty);
 
-    await _submit(tester, '64.5');
-    expect(find.text('Add measurement'), findsOneWidget);
-    final saved = (await repo.getWeightHistory(_client)).single;
-    expect(saved.weightKg, 64.5);
-    expect(saved.enteredBy, _client);
-  });
+      await _submit(tester, '64.5');
+      expect(find.text('Add measurement'), findsOneWidget);
+      final saved = (await repo.getWeightHistory(_client)).single;
+      expect(saved.weightKg, 64.5);
+      expect(saved.enteredBy, _client);
+    },
+  );
 
   // There is one weight per day, so replacing it is a decision: Cancel must
   // leave the first value untouched.
-  testWidgets('Cancelling a same-day replacement keeps the original weight', (
-    tester,
-  ) async {
-    final repo = await _openForm(tester);
-    await _submit(tester, '65');
-    await _tap(tester, 'Add measurement');
-    await _respondToReplacement(tester, '66', 'Cancel');
-    expect(find.text('Save weight'), findsOneWidget);
-    final saved = (await repo.getWeightHistory(_client)).single;
-    expect(saved.weightKg, 65);
-    expect(saved.replacedAt, isNull);
-  });
+  testWidgets(
+    'Given a same-day weight, when replacement is cancelled, then the original weight remains',
+    (tester) async {
+      final repo = await _openForm(tester);
+      await _submit(tester, '65');
+      await _tap(tester, 'Add measurement');
+      await _respondToReplacement(tester, '66', 'Cancel');
+      expect(find.text('Save weight'), findsOneWidget);
+      final saved = (await repo.getWeightHistory(_client)).single;
+      expect(saved.weightKg, 65);
+      expect(saved.replacedAt, isNull);
+    },
+  );
 
   // A corrected weight keeps its record and the previous value, so the change
   // can still be traced.
   testWidgets(
-    'Confirming replacement updates one record and preserves its history',
+    'Given a same-day weight, when replacement is confirmed, then one record changes and history remains',
     (tester) async {
       final repo = await _openForm(tester);
       await _submit(tester, '70');

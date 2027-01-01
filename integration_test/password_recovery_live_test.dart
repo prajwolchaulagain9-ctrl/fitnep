@@ -18,7 +18,7 @@ void main() {
   // code. It is skipped without FITNEP_LIVE_RECOVERY_TEST and needs a helper on
   // port 8765. The emulator tests cover the reset rules without either.
   testWidgets(
-    'live recovery resets credentials and ends existing sessions',
+    'Given existing sessions, when live password recovery succeeds, then credentials change and old sessions end',
     (tester) async {
       final client = Dio(
         BaseOptions(

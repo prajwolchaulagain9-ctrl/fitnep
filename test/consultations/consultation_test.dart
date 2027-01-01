@@ -63,49 +63,52 @@ void main() {
   group('the care team changes a consultation', () {
     // Completing a consultation can unlock the diet plan and cancelling removes
     // the appointment, so neither may happen by accident or twice.
-    testWidgets('only after confirming, and once', (tester) async {
-      for (final (status, date, button, keep, confirm, change) in [
-        (
-          'scheduled',
-          '2020-01-05T10:30:00.000Z',
-          'Mark completed',
-          'Keep it scheduled',
-          'Mark completed',
-          'completed',
-        ),
-        (
-          'scheduled',
-          '2099-01-05T10:30:00.000Z',
-          'Cancel',
-          'Keep it',
-          'Cancel consultation',
-          'cancelled',
-        ),
-      ]) {
-        final repository = _Consultations([
-          _consultation(status: status, scheduledAt: date),
-        ]);
-        await _openManaged(tester, repository);
-        await tester.tap(find.text(button));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(keep));
-        await tester.pumpAndSettle();
-        expect(repository.changes, isEmpty);
+    testWidgets(
+      'Given a scheduled consultation, when the care team confirms cancellation or completion, then the change runs once',
+      (tester) async {
+        for (final (status, date, button, keep, confirm, change) in [
+          (
+            'scheduled',
+            '2020-01-05T10:30:00.000Z',
+            'Mark completed',
+            'Keep it scheduled',
+            'Mark completed',
+            'completed',
+          ),
+          (
+            'scheduled',
+            '2099-01-05T10:30:00.000Z',
+            'Cancel',
+            'Keep it',
+            'Cancel consultation',
+            'cancelled',
+          ),
+        ]) {
+          final repository = _Consultations([
+            _consultation(status: status, scheduledAt: date),
+          ]);
+          await _openManaged(tester, repository);
+          await tester.tap(find.text(button));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(keep));
+          await tester.pumpAndSettle();
+          expect(repository.changes, isEmpty);
 
-        await tester.tap(find.text(button));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, confirm));
-        await tester.pumpAndSettle();
-        expect(repository.changes, [
-          [
-            'consultation-1',
-            {'status': change},
-          ],
-        ]);
-        expect(find.text('Consultation saved.'), findsOneWidget);
-        await tester.pumpWidget(const SizedBox.shrink());
-      }
-    });
+          await tester.tap(find.text(button));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(FilledButton, confirm));
+          await tester.pumpAndSettle();
+          expect(repository.changes, [
+            [
+              'consultation-1',
+              {'status': change},
+            ],
+          ]);
+          expect(find.text('Consultation saved.'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+    );
   });
 }
 

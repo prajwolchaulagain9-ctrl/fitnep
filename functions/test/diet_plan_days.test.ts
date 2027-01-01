@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 describe("manually added foods (Phase 1, 2026-12-18)", () => {
   // Patient safety: the app and the server must find the same allergy conflicts. The Flutter test reads the
   // same file, so neither side can change alone.
-  it("builds the conflict IDs shared with the Flutter editors, in English, Nepali and romanised names", () => {
+  it("Given English, Nepali and romanised food names, when conflicts are identified, then IDs match the Flutter editors", () => {
     const fixture = JSON.parse(readFileSync("test/fixtures/allergy_conflict_ids.json", "utf8")) as {
       cases: { name: string; allergies: string[]; food: PlanFoodItem & { allergen_tags?: string[] };
         conflicts: string[] }[];

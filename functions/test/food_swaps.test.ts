@@ -13,7 +13,7 @@ const food = (food_id: string, amount = 100) => resolvePlanFoodItems([{ food_id,
 const rice = food("bhat-cooked", 200);
 const quinoa = food("quinoa-cooked");
 
-it("revalidates approval, scopes changes, and preserves both servings in history",
+it("Given a selected swap, when it is confirmed, then approval is rechecked, changes stay scoped and history keeps both servings",
   { skip: !process.env.FIRESTORE_EMULATOR_HOST }, async () => {
     assert.match(process.env.FIRESTORE_EMULATOR_HOST!, /^(localhost|127\.0\.0\.1):\d+$/);
     const app = initializeApp({ projectId: "demo-fitnep" }, "swap-test");

@@ -100,7 +100,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
     .put("/dietitian/assigned-clients/client/water-target").set(bearer(uid)).send({ target_ml, revision });
   const entries = (date = today) => db.collection(`client_water_intake/client/days/${date}/entries`).get();
 
-  it("lets only the assigned dietitian set a target, from the next Nepal day", async context => {
+  it("Given a client water target, when a dietitian changes it, then only the assigned dietitian can set it for the next Nepal day", async context => {
     tenDaysAgo(context);
     const read = (uid: string) => request(api).get("/dietitian/assigned-clients/client/water-target").set(bearer(uid));
     assert.deepEqual((await read("dietitian").expect(200)).body.data, { today, revision: 0,
@@ -153,7 +153,7 @@ suite("Water, daily goals, streak and badges with Firestore transactions", () =>
 
   // These records are private to the client, whatever they share. Badges are written by the server only, so
   // nobody can award one directly.
-  it("keeps water, goals and badges to their own client", async () => {
+  it("Given two clients, when they access water records, goals and badges, then each sees only their own", async () => {
     const saved = await water(250, "own").expect(201);
     for (const uid of ["other-client", "staff", "dietitian", "ceo"]) {
       await request(api).get("/clients/client/water-intake").set(bearer(uid)).expect(403);

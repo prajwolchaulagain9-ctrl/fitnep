@@ -12,7 +12,7 @@ describe("Support Chat rate limit (B4 step 4)", () => {
 
   // Limits flooding to 30 messages in 61 seconds. The wait it reports has to be exact, or the app would try
   // again too early.
-  it("refuses the 31st message with the wait until a slot frees", () => {
+  it("Given 30 recent messages, when a 31st is sent, then the refusal includes the wait for a free slot", () => {
     const thirty = Array.from({ length: 30 }, (_, index) => ago(index * 1_000));   // now, 1 s … 29 s ago
     assert.deepEqual(nextRateLog({ sent_at: thirty }, now), { retryAfterSeconds: 32 });   // the 29 s one leaves at 61 s
     const atEdge = Array.from({ length: 30 }, () => ago(60_999));
@@ -35,7 +35,7 @@ describe("Support Chat meal-photo message model (B5 step 1)", () => {
 
   // Regression protection: reading or hiding a photo once made it look damaged, so it disappeared for
   // everybody.
-  it("keeps a photo message valid once it was read or hidden, and hides it only from those who hid it", () => {
+  it("Given a photo message, when it is read or hidden, then it remains valid and only viewers who hid it lose visibility", () => {
     const message = toSupportChatPhotoMessage("m", "client-1", stored());
     assert(message);
     const seenBy = (added: Record<string, unknown>) => ["client-1", "staff-1", "staff-2"].filter(viewer => {

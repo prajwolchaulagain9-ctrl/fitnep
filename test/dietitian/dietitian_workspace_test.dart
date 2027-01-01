@@ -38,7 +38,7 @@ void main() {
   // Loading the client list records a health read for every client, so merely
   // opening Home must not do it.
   testWidgets(
-    'dietitian tabs open every page and home never loads client lists',
+    'Given dietitian tabs, when each page opens, then home never loads client lists',
     (tester) async {
       tester.view.physicalSize = const Size(800, 2600);
       tester.view.devicePixelRatio = 1;
@@ -104,7 +104,7 @@ void main() {
   // Approvals decide what a client may swap, so the page must open for the
   // client the dietitian came from, never for everyone.
   testWidgets(
-    'client Food alternatives opens approvals and the matching history context',
+    'Given a client record, when Food alternatives opens, then approvals and history use the matching client',
     (tester) async {
       final api = _ClientApprovalApi();
       await _pumpRouter(tester, api, '/dietitian/assigned-clients/client-1');
@@ -127,7 +127,7 @@ void main() {
   );
 
   testWidgetsForEach(
-    'dietitian screens fit 320px at 2x text (both modes)',
+    'Given both colour modes, when dietitian screens render at 320 pixels with 2x text, then content fits',
     bothModes,
     (tester, mode) async {
       tester.view.physicalSize = const Size(320, 720);

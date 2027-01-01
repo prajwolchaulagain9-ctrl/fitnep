@@ -71,7 +71,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Regression protection: only the assigned person may complete a follow-up. A repeated request must return
   // the first result, not record it again.
-  it("creates and completes a follow-up once, and refuses people outside it", async () => {
+  it("Given a follow-up, when participants create and complete it, then each action runs once and outsiders are denied", async () => {
     const body = { source: "client", description: "Call about lunch", due_at: "2026-12-28T04:00:00.000Z" };
     await api.post("/follow-ups/client-a").set(await bearer("dietitian-a")).send({ ...body, assignee_id: "dietitian-b" }).expect(400);
     await api.post("/follow-ups/client-a").set(await bearer("dietitian-b")).send({ ...body, assignee_id: "dietitian-b" }).expect(403);

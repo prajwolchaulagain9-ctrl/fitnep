@@ -102,7 +102,7 @@ const minute = 60_000, hour = 3_600_000;
 
   // Attendance decides paid hours, so a phone's clock must not count and a repeated tap must not change the
   // first time.
-  it("records an early check-in and a check-out by the server's clock, once each", async () => {
+  it("Given an early arrival, when check-in and check-out repeat, then server time is recorded once for each", async () => {
     await putShift("s1", "staff-a", 20 * minute);
     const before = Date.now();
     const [first, repeat] = await Promise.all([checkIn({ shift_id: "s1" }), checkIn({ shift_id: "s1" })]);
@@ -146,7 +146,7 @@ const minute = 60_000, hour = 3_600_000;
 
   // A forgotten check-out must not become guessed hours: an admin enters a verified time or records that it
   // could not be verified.
-  it("closes self check-out four hours after the end, and lets an admin settle it without inventing a time", async () => {
+  it("Given an unfinished shift, when four hours pass after its end, then only an admin can settle it without inventing a time", async () => {
     await putShift("forgot", "staff-a", -5 * minute);
     await checkIn({ shift_id: "forgot" }).expect(200);
     const now = Date.now();
@@ -235,7 +235,7 @@ const minute = 60_000, hour = 3_600_000;
 
   // Regression protection: nobody can work two overlapping shifts, and a second shift on one day must be a
   // deliberate choice, not a slip.
-  it("keeps shifts and exceptions from overlapping, and confirms a second shift on the same date", async () => {
+  it("Given existing shifts and exceptions, when another shift is added, then overlaps fail and same-day additions need confirmation", async () => {
     const date = inDays(4);
     const shift = (overrides: Record<string, unknown>) =>
       ({ staff_id: "staff-a", date, shift_type: "morning", ...overrides });
@@ -275,7 +275,7 @@ const minute = 60_000, hour = 3_600_000;
   });
 
   // Attendance and its review are personal. Someone else's record looks as if it did not exist.
-  it("shows staff only their own attendance, and gives the review to admins only", async () => {
+  it("Given attendance records, when staff and admins request access, then staff see their own records and only admins see review", async () => {
     await putShift("a", "staff-a", 0);
     await putShift("b", "staff-b", 5 * minute);
     await checkIn({ shift_id: "a" }).expect(200);

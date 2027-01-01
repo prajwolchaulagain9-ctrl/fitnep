@@ -48,7 +48,7 @@ suite("US 9 package catalog, selection and verified activation", () => {
 
   // Clients must not set their own price, activate a package without payment, change the catalogue or write
   // to Firestore directly.
-  it("refuses client price/status/identity overrides, activation routes and Firestore bypasses", async () => {
+  it("Given a client checkout, when the client overrides price, status or identity or bypasses activation, then all attempts fail", async () => {
     for (const extra of [{ client_id: "package-b" }, { price_npr: 1 }, { status: "active" }, { start_at: now.toISOString() }, { recipient_id: "package-b" }]) assert.equal((await choose(a, "invalid-selection-01", extra)).status, 400);
     assert.equal((await choose(admin, "admin-selection-001")).status, 403);
     assert.equal((await request(api).post("/memberships/activate").auth(a, { type: "bearer" })).status, 404);
@@ -62,7 +62,7 @@ suite("US 9 package catalog, selection and verified activation", () => {
   });
   // The full payment path. A proof counts only for its own payment, the reviewer must confirm having checked
   // it, and repeated requests never pay, decide or adjust twice. An adjustment never rewrites the payment.
-  it("US10/US11: checkout works before intake and proofs, decisions and adjustments survive retries", async () => {
+  it("Given US10/US11 checkout before intake, when proofs, decisions and adjustments repeat, then their results persist", async () => {
     const dependencies = createFitnepDependencies(auth, db);
     let checkoutApi = createNotificationApp(dependencies);
     const apiFor = () => request(checkoutApi);
@@ -176,7 +176,7 @@ suite("US 9 package catalog, selection and verified activation", () => {
   });
   // Verifying gives access to a paid service, so only admins can do it, a receipt reference is required, and
   // two clicks at the same moment activate it once.
-  it("admin manual verification is authenticated, audited, atomic and idempotent", async () => {
+  it("Given manual verification, when an admin retries it, then authentication is required and one atomic change is audited", async () => {
     const selected = (await choose(b, "manual-selection-01")).body.data.membership;
     const path = `/admin/memberships/${selected.id}/verify-payment`;
     assert.equal((await request(api).get("/admin/memberships/pending")).status, 401);

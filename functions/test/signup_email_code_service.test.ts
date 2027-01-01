@@ -48,7 +48,7 @@ describe("signup email codes", () => {
   });
 
   // The code proves who owns the address, so a database reader must not find it and nobody can use it twice.
-  it("delivers six digits, stores a digest, and consumes the code once", async () => {
+  it("Given a signup request, when a six-digit code is delivered, then only a digest is stored and the code works once", async () => {
     assert.deepEqual(await service.send(identity), { resendAfterSeconds: 60 });
     assert.match(code, /^\d{6}$/);
     const stored = store.records.get(identity.uid)!;
@@ -61,7 +61,7 @@ describe("signup email codes", () => {
   });
 
   // Regression protection: an old e-mail must not verify an account, even with the right code.
-  it("expires after ten minutes", async () => {
+  it("Given a signup code, when ten minutes pass, then verification fails", async () => {
     await service.send(identity);
     time += 600_000;
     await assert.rejects(service.verify(identity, code), errorCode("deadline-exceeded"));
@@ -70,7 +70,7 @@ describe("signup email codes", () => {
 
   // Six digits can be guessed with enough tries. Each failure is saved, and after five even the right code is
   // refused.
-  it("commits wrong attempts and rejects the correct code after five failures", async () => {
+  it("Given five wrong signup attempts, when the correct code follows, then the failures persist and verification fails", async () => {
     await service.send(identity);
     const wrong = code === "000000" ? "000001" : "000000";
     for (let attempt = 0; attempt < 5; attempt++) {

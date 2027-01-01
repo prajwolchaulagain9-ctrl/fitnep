@@ -37,7 +37,7 @@ void main() {
   group('staff tabs and permissions', () {
     // These pages lead to clients' chats, plans and photos. Even admins have no
     // permission for them.
-    test('staff workspace pages are for staff only', () {
+    test('Given staff workspace pages, when other roles open them, then access is denied', () {
       for (final path in [
         AppRoutes.staffHome,
         AppRoutes.staffPlans,
@@ -64,20 +64,21 @@ void main() {
   group('navigation', () {
     // Until the temporary password is replaced, no staff page may open, not
     // even by its address.
-    testWidgets('a required password change shows no staff tabs', (
-      tester,
-    ) async {
-      final harness = await _StaffHarness.open(tester, passwordChange: true);
-      expect(find.byType(ChangeStaffPasswordPage), findsOneWidget);
-      expect(find.byType(StaffBottomNavigation), findsNothing);
-      expect(find.byType(StaffHomePage), findsNothing);
-      for (final tab in StaffTab.values) {
-        harness.router.go(tab.path);
-        await tester.pumpAndSettle();
+    testWidgets(
+      'Given a required password change, when the workspace opens, then staff tabs stay hidden',
+      (tester) async {
+        final harness = await _StaffHarness.open(tester, passwordChange: true);
         expect(find.byType(ChangeStaffPasswordPage), findsOneWidget);
         expect(find.byType(StaffBottomNavigation), findsNothing);
-      }
-    });
+        expect(find.byType(StaffHomePage), findsNothing);
+        for (final tab in StaffTab.values) {
+          harness.router.go(tab.path);
+          await tester.pumpAndSettle();
+          expect(find.byType(ChangeStaffPasswordPage), findsOneWidget);
+          expect(find.byType(StaffBottomNavigation), findsNothing);
+        }
+      },
+    );
   });
 }
 

@@ -78,7 +78,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     .where("target_type", "==", "staff_shift").get()).docs.map(doc => doc.data());
 
   // Shifts decide who may check in and when, so every change must be traceable to one admin.
-  it("lets an admin create, list, edit and remove shifts, and audits each change once", async () => {
+  it("Given an administrator, when they create, list, edit and remove shifts, then each change is audited once", async () => {
     const created = await saved("r-1");
     const window = shiftWindow(inDays(3), "morning");
     assert.equal(created.staff_id, "staff-a");
@@ -125,7 +125,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   // Staff must not be able to plan or remove shifts, their own included, whatever other grants they have.
-  it("refuses every other role, signed-out requests and changed admin accounts", async () => {
+  it("Given non-admin, signed-out or changed admin accounts, when they manage shifts, then access is denied", async () => {
     const existing = await saved("r-1");
     const before = await stored(existing.id);
     const attempts = (headers: Record<string, string>) => [

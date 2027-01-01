@@ -164,56 +164,57 @@ Widget _settings({AlternativeClient? client, bool revoke = false}) => Consumer(
 );
 
 void registerApprovalCatalogueFlow() {
-  testWidgets('creates a directional approval through the catalogue picker', (
-    tester,
-  ) async {
-    final api = ApprovalUiApi();
-    await _pump(tester, api, const ExchangeListsPage());
-    expect(find.text('Food Alternatives'), findsOneWidget);
-    await _screen(tester, '01-my-lists-light');
-    final listActions = find.byTooltip('Actions for $listName');
-    await tester.scrollUntilVisible(
-      listActions,
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await _tap(tester, listActions);
-    await _tap(tester, find.text('Manage approval'));
-    expect(find.text('Who can use this list?'), findsOneWidget);
-    await _tap(tester, find.byTooltip('Close settings'));
-    await _tap(tester, find.text('Approvals'));
-    expect(find.text('No approval settings yet'), findsOneWidget);
-    await _screen(tester, '02-approvals-empty-light');
-    await _tap(tester, find.text('Add approval'));
-    await _tap(tester, find.text(originalName));
-    expect(
-      find.text(originalName),
-      findsNothing,
-      reason: 'A food cannot be its own alternative',
-    );
-    await _tap(tester, find.text(optionName));
-    expect(find.text('All assigned clients'), findsOneWidget);
-    await _screen(tester, '03-approval-settings-light');
-    await _tap(tester, find.byKey(_save));
-    expect(api.writes.single.data, containsPair('revision', 0));
-    expect(
-      api.writes.single.data,
-      containsPair('original_food_id', originalId),
-    );
-    expect(
-      api.writes.single.data,
-      containsPair('alternative_food_id', optionId),
-    );
-    expect(find.textContaining('1 direct approval'), findsOneWidget);
-    await _screen(tester, '04-approvals-light');
-  });
+  testWidgets(
+    'Given a catalogue food, when a dietitian picks an alternative, then a directional approval is created',
+    (tester) async {
+      final api = ApprovalUiApi();
+      await _pump(tester, api, const ExchangeListsPage());
+      expect(find.text('Food Alternatives'), findsOneWidget);
+      await _screen(tester, '01-my-lists-light');
+      final listActions = find.byTooltip('Actions for $listName');
+      await tester.scrollUntilVisible(
+        listActions,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await _tap(tester, listActions);
+      await _tap(tester, find.text('Manage approval'));
+      expect(find.text('Who can use this list?'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Close settings'));
+      await _tap(tester, find.text('Approvals'));
+      expect(find.text('No approval settings yet'), findsOneWidget);
+      await _screen(tester, '02-approvals-empty-light');
+      await _tap(tester, find.text('Add approval'));
+      await _tap(tester, find.text(originalName));
+      expect(
+        find.text(originalName),
+        findsNothing,
+        reason: 'A food cannot be its own alternative',
+      );
+      await _tap(tester, find.text(optionName));
+      expect(find.text('All assigned clients'), findsOneWidget);
+      await _screen(tester, '03-approval-settings-light');
+      await _tap(tester, find.byKey(_save));
+      expect(api.writes.single.data, containsPair('revision', 0));
+      expect(
+        api.writes.single.data,
+        containsPair('original_food_id', originalId),
+      );
+      expect(
+        api.writes.single.data,
+        containsPair('alternative_food_id', optionId),
+      );
+      expect(find.textContaining('1 direct approval'), findsOneWidget);
+      await _screen(tester, '04-approvals-light');
+    },
+  );
 }
 
 void main() {
   registerApprovalCatalogueFlow();
 
   testWidgets(
-    'client audience defaults, directory pagination, selection and keyboard layout',
+    'Given default client audiences, when the directory is paged and the keyboard opens, then selections and layout remain usable',
     (tester) async {
       final api = ApprovalUiApi();
       await _pump(
@@ -258,7 +259,7 @@ void main() {
   );
 
   testWidgets(
-    'a conflict preserves the note and requires review before resubmitting',
+    'Given an approval conflict, when a dietitian retries, then the note remains and review is required',
     (tester) async {
       final api = ApprovalUiApi(records: [approval()]);
       api.nextWriteFailure = approvalFailure(409, 'approval-changed');
@@ -303,27 +304,28 @@ void main() {
     },
   );
 
-  testWidgets('a pending save has a stable button and ignores duplicate taps', (
-    tester,
-  ) async {
-    final api = ApprovalUiApi()..holdWrite = Completer<void>();
-    await _pump(tester, api, _settings());
-    await _tap(tester, find.text('Open settings'));
-    final size = tester.getSize(find.byKey(_save));
-    await _tap(tester, find.byKey(_save), settle: false);
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(tester.getSize(find.byKey(_save)), size);
-    expect(tester.widget<FilledButton>(find.byKey(_save)).onPressed, isNull);
-    await tester.tap(find.byKey(_save));
-    expect(api.writes.length, 1);
-    await _screen(tester, '07-saving-light');
-    api.holdWrite!.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('Approval saved.'), findsOneWidget);
-  });
+  testWidgets(
+    'Given a pending save, when the button is tapped again, then it stays stable and ignores duplicate taps',
+    (tester) async {
+      final api = ApprovalUiApi()..holdWrite = Completer<void>();
+      await _pump(tester, api, _settings());
+      await _tap(tester, find.text('Open settings'));
+      final size = tester.getSize(find.byKey(_save));
+      await _tap(tester, find.byKey(_save), settle: false);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getSize(find.byKey(_save)), size);
+      expect(tester.widget<FilledButton>(find.byKey(_save)).onPressed, isNull);
+      await tester.tap(find.byKey(_save));
+      expect(api.writes.length, 1);
+      await _screen(tester, '07-saving-light');
+      api.holdWrite!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Approval saved.'), findsOneWidget);
+    },
+  );
 
   testWidgets(
-    'exchange list approval uses confirmation and archived lists permit revocation',
+    'Given an exchange list, when approval is requested, then confirmation is required and archived approvals can be revoked',
     (tester) async {
       final api = ApprovalUiApi();
       await _pump(
@@ -379,7 +381,7 @@ void main() {
   );
 
   testWidgets(
-    'management uses server preview, exposes revoked records and scopes a client exclusion',
+    'Given a server preview, when a dietitian manages exclusions, then revoked records appear and the exclusion targets one client',
     (tester) async {
       final api = ApprovalUiApi(
         records: [
@@ -440,7 +442,7 @@ void main() {
   );
 
   testWidgets(
-    'history keeps scanning sparse pages and removes a denied client context',
+    'Given sparse history, when a client context is denied, then scanning continues without that context',
     (tester) async {
       final api = ApprovalUiApi();
       api.historyResponse = (request) async {
@@ -508,7 +510,7 @@ void main() {
   );
 
   testWidgets(
-    'history submits stable food, list and event filters and resets them',
+    'Given food, list and event filters, when history is searched and reset, then stable identifiers are submitted and cleared',
     (tester) async {
       final api = ApprovalUiApi();
       await _pump(
@@ -551,7 +553,7 @@ void main() {
   );
 
   testWidgets(
-    'catalogue navigation stays above the meal draft and preserves search',
+    'Given a meal draft, when catalogue navigation returns, then the draft and search remain',
     (tester) async {
       final api = ApprovalUiApi();
       final daysKey = GlobalKey<DietPlanDaysEditorState>();
@@ -612,7 +614,7 @@ void main() {
   );
 
   testWidgets(
-    'blocks a directional pair and removes the block without granting approval',
+    'Given a blocked directional pair, when the block is removed, then no approval is granted',
     (tester) async {
       final api = ApprovalUiApi(records: [approval()]);
       await _pump(
@@ -662,7 +664,7 @@ void main() {
   );
 
   testWidgets(
-    'approval history retries a failed read and shows initial progress',
+    'Given a failed approval history read, when the user retries, then loading progress appears and history recovers',
     (tester) async {
       final api = ApprovalUiApi();
       api.historyResponse = (_) async => throw approvalFailure(503);
@@ -696,7 +698,7 @@ void main() {
   );
 
   testWidgets(
-    'food history uses the shared route and Back returns to management',
+    'Given food history, when the shared route opens and Back is pressed, then management returns',
     (tester) async {
       final api = ApprovalUiApi(records: [approval()]);
       final router = GoRouter(
@@ -747,7 +749,7 @@ void main() {
     (width: 430.0, scale: 1.3, dark: true),
   ]) {
     testWidgets(
-      'section at ${layout.width} with ${layout.scale} text and reduced motion',
+      'Given a width of ${layout.width} with ${layout.scale} text, when motion is reduced, then the section fits',
       (tester) async {
         final api = ApprovalUiApi(records: [approval()]);
         await _pump(

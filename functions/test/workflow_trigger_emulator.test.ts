@@ -33,7 +33,7 @@ emulatorDescribe("Firestore notification workflow triggers", () => {
 
   // Notices must reach the right person only, and a payment confirmed twice must not send a second one.
   it(
-    "creates recipient-correct, idempotent notifications for all workflows",
+    "Given workflow events, when triggers repeat, then each intended recipient gets one notification",
     { timeout: 90_000 },
     async () => {
       await firestore.collection("diet_plans").doc("plan-trigger").create({
@@ -92,7 +92,7 @@ emulatorDescribe("Firestore notification workflow triggers", () => {
 
   // A notice about an unpaid package would tell the client something untrue.
   it(
-    "does not notify for pending or failed payments",
+    "Given pending or failed payments, when triggers run, then no notification is sent",
     { timeout: 20_000 },
     async () => {
       const payment = firestore.collection("payments").doc("payment-failed");

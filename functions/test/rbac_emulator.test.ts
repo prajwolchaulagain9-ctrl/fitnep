@@ -77,7 +77,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   };
   // A client's meal answers belong to one plan version and one Nepal day, so they cannot be changed later,
   // moved to another day or read by another client.
-  it("daily-meals saves independent terminal statuses, scoped to the client, plan version and Nepal date", async context => {
+  it("Given daily meals, when terminal statuses are saved, then each stays separate by client, plan version and Nepal date", async context => {
     const offset = nepalOffsetMinutes * 60_000;
     const date = new Date(Date.now() + offset).toISOString().slice(0, 10);
     const dateAt = (days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
@@ -312,7 +312,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Adherence must be judged by the plan the client had on that day, not by a newer one. The answer holds
   // counts only, never foods.
-  it("meal-adherence counts each Nepal day against the plan version in force, with counts only", async () => {
+  it("Given changing plan versions, when adherence is summarized, then only counts for the plan in force each Nepal day appear", async () => {
     await seedAdherencePlans();
     const path = "/clients/client/meal-adherence";
     const none = (days: number) => ({ date: adherenceDate(days), has_plan: false, in_progress: days === 0,
@@ -377,7 +377,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Adherence is for the current care team and only while shared. Neither the admin role nor a place on the
   // team opens it to admins.
-  it("meal-adherence: the client, assigned staff and dietitian with sharing on; never admins", async () => {
+  it("Given meal adherence, when accounts request access, then only the client and shared assigned care team qualify", async () => {
     await seedAdherencePlans();
     const path = "/clients/client/meal-adherence";
     const range = { from: adherenceDate(-6), to: adherenceDate(0) };
@@ -497,7 +497,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Each protection must be enough on its own, and a refusal must not reveal a weight.
-  it("weight-history: refused without privacy acceptance, assignment or an active account; refusals audited without weights", async () => {
+  it("Given weight history, when consent, assignment or account activity is missing, then denials are audited without weights", async () => {
     const path = "/clients/client/weight-history";
     const weights = /71\.5|72\.25|weight_kg/;
     await db.doc("client_intakes/client/versions/1").set({ client_id: "client", version: 1,
@@ -583,7 +583,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Anyone can register, so a role sent by the app must be ignored: everyone starts as a client.
-  it("registers a default client role from Firebase identity without accepting client role input", async () => {
+  it("Given a Firebase identity, when registration requests a role, then only the default client role is granted", async () => {
     const identity = await auth.createUser({ uid: "new", email: "new@fitnep.test", password: "Password!123" });
     const [first, second] = await Promise.all([accounts.provision(identity), accounts.provision(identity)]);
     assert.equal(first.role, "client"); assert.deepEqual(first, second);
@@ -597,7 +597,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Consent can be withdrawn while a photo is on its way, so it is checked again before the photo is saved or
   // returned.
-  it("keeps progress photo reads private and checks consent again during uploads and downloads", async () => {
+  it("Given private progress photos, when files are uploaded or downloaded, then consent is checked again", async () => {
     const png = Buffer.from("89504e470d0a1a0a", "hex");
     const assets = new Map<string, Buffer>();
     let onRead: (() => Promise<unknown>) | undefined;
@@ -669,7 +669,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
   // Nothing may be stored without the client's consent: no photo, no record and no unfinished upload, also
   // when it is withdrawn during the upload.
-  it("validates and saves scheduled meal photos only with owner consent", async () => {
+  it("Given scheduled meal photos, when uploads are submitted, then only valid photos with owner consent are saved", async () => {
     const meal = await seedMealPhotoPlan();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
     const path = "/clients/client/records/meal-photos/scheduled";
@@ -765,7 +765,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // Consent must be the client's own, recorded choice. Turning on one kind of sharing must not turn on
   // another.
-  it("keeps Support Chat consent off by default, independent and audited once per actual change", async () => {
+  it("Given default Support Chat consent, when the owner changes it, then it starts off and each independent change is audited once", async () => {
     const path = "/privacy/preferences";
     const preferences = async (uid: string) =>
       (await request(api).get(path).set(bearer(uid)).expect(200)).body.data.preferences;
@@ -825,7 +825,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // Regression protection: meal photos are for the client and assigned staff only, never the dietitian or an
   // admin. Withdrawn consent or a new team ends access at once, even during a download.
-  it("protects scheduled meal photo metadata and previews after sharing and assignment change", async () => {
+  it("Given meal photo metadata and previews, when sharing or assignment changes, then access follows current permissions", async () => {
     const meal = await seedMealPhotoPlan();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
     const assets = new Map<string, Buffer>();
@@ -926,7 +926,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Repeated tries at admin pages can be an attack, so each refusal is logged, but never with the token.
-  it("rejects clients, staff and dietitians at administrative endpoints and logs all attempts", async () => {
+  it("Given clients, staff and dietitians, when they call admin endpoints, then every attempt is denied and logged", async () => {
     for (const uid of ["client", "staff", "dietitian"]) {
       denied(await request(api).get("/admin/users").set(bearer(uid)));
       denied(await request(api).patch("/admin/users/other").set(bearer(uid)).send({ role: "admin" }));
@@ -946,7 +946,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     await request(api).get("/admin/audit-logs").set(bearer("ceo")).expect(200);
   });
   // Nobody may raise their own role, and an admin cannot lock themselves out by accident.
-  it("blocks self escalation and ordinary profile role/status edits", async () => {
+  it("Given an ordinary profile, when a user edits role or status, then self-escalation and protected edits fail", async () => {
     denied(await request(api).patch("/profile/me").set(bearer("client")).send({ role: "admin" }));
     denied(await request(api).patch("/admin/users/ceo").set(bearer("ceo")).send({ role: "client" }));
     denied(await request(api).patch("/admin/users/ceo").set(bearer("ceo")).send({ account_status: "inactive" }));
@@ -957,7 +957,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     }
   });
   // A token stays valid for up to an hour. Taking a role away must work at once, not when the token expires.
-  it("applies a role change on the next request using the SAME old ID token and audits before/after", async () => {
+  it("Given a role change, when the old token is reused, then the next request applies the new role and both states are audited", async () => {
     const tokenBefore = tokens.staff;
     denied(await request(api).get("/admin/users").set(bearer("staff")));
     denied(await request(api).get("/ADMIN/USERS/").set(bearer("staff")));
@@ -982,7 +982,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     for (const row of changes) { assert.equal(row.user_id, "ceo"); assert.equal(row.record_id, "staff"); assert(row.timestamp instanceof Timestamp); }
   });
   // Deactivating must also end direct Firestore access, not only the API.
-  it("deactivation denies the next request and activation restores the account", async () => {
+  it("Given an active account, when it is deactivated and restored, then access stops immediately and resumes on activation", async () => {
     await request(api).patch("/admin/users/staff").set(bearer("ceo")).send({ account_status: "inactive" }).expect(200);
     denied(await request(api).get("/session").set(bearer("staff")));
     denied(await request(api).get("/notifications").set(bearer("staff")));
@@ -994,7 +994,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // A health record needs all of these together. A dietitian who changes role loses the old assignment as
   // well.
-  it("enforces assignment, role revision, owner identity and consent before reading records", async () => {
+  it("Given private records, when a read is requested, then assignment, role revision, ownership and consent are checked first", async () => {
     const assignment = "/admin/clients/client/assignment";
     await request(api).put(assignment).set(bearer("ceo")).send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     const assigned = await request(api).get("/clients/assigned").set(bearer("staff")).expect(200);
@@ -1019,7 +1019,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // Restoring must not rewrite what the client was given. Two restores at the same moment may create one
   // draft only.
-  it("restores an older diet plan as one new draft without changing existing versions or the published plan", async () => {
+  it("Given an older plan, when it is restored, then one new draft appears without changing existing versions or publication", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     const share = (enabled: boolean) => request(api).patch("/privacy/preferences").set(bearer("client"))
@@ -1111,7 +1111,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.match((await restore(1, submitted.revision).expect(400)).body.error, /read-only/);
   });
   // Diet plans are professional advice: only the client's own dietitian writes them.
-  it("only an assigned dietitian can create/edit plans, and only authorized accounts can read them", async () => {
+  it("Given client plans, when accounts request access, then only assigned dietitians write and only authorized accounts read", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     await request(api).get("/clients/client/profile").set(bearer("staff")).expect(200);
@@ -1258,7 +1258,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   for (const layout of planLayouts) {
     // Clients must only ever get content that was reviewed exactly as it stands.
-    it(`US32 publishes only submitted ${layout.name} plans, never draft, returned or revised ones`, async () => {
+    it(`Given US32 ${layout.name} plans, when publication is requested, then only submitted plans qualify`, async () => {
       await preparePublication();
       const refusePublication = async (plan: SavedPlan, status: string) => {
         const before = await storedPlan(plan.id);
@@ -1290,7 +1290,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
     // The review is the last check before a client follows the plan, so it belongs to the assigned staff, not
     // to the author or an admin.
-    it(`lets only assigned staff publish or return a submitted ${layout.name} plan`, async () => {
+    it(`Given a submitted ${layout.name} plan, when a reviewer publishes or returns it, then only assigned staff succeed`, async () => {
       await preparePublication();
       const reason = "Add a snack on day 2.";
       const draft = await createPlan(layout, "Staff review");
@@ -1350,7 +1350,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   // Patient safety: allergies can change after a plan was written, so conflicts are checked when it is saved,
   // submitted and published. An accepted conflict needs a written reason, which stays out of the general
   // audit list.
-  it("blocks meal plan food conflicts and rechecks a saved draft before review", async () => {
+  it("Given a conflicting food, when a plan is saved or sent for review, then conflicts block progress even in saved drafts", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     const path = "/clients/client/diet-plans";
@@ -1473,7 +1473,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
     assert.deepEqual(history.body.data.diet_plan.foods, revised.body.data.plan.foods);
   });
   // Everyone can reach Firestore without the app, so its rules must refuse what the API refuses.
-  it("denies direct Firestore role escalation, other-account reads and audit writes/deletes", async () => {
+  it("Given direct Firestore access, when users escalate roles, read other accounts or alter audits, then all attempts fail", async () => {
     const base = "http://" + dbHost + "/v1/projects/" + project + "/databases/(default)/documents/";
     const headers = { ...bearer("client"), "Content-Type": "application/json" };
     assert.equal((await fetch(base + "users/client", { headers })).status, 403);
@@ -1494,7 +1494,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // Without a verified address, anyone could register with somebody else's. Setting up the account stays
   // possible.
-  it("blocks unverified email accounts from protected data while keeping account provisioning available", async () => {
+  it("Given an unverified email, when the account requests access, then provisioning works but protected data stays private", async () => {
     await auth.updateUser("client", { emailVerified: false });
     // Force a new sign-in so this is a genuine unverified Firebase token.
     const response = await fetch("http://" + authHost + "/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo", {
@@ -1531,7 +1531,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // The chat is between the client and their assigned staff. The dietitian needs an escalation, and admins
   // never get in.
-  it("lets the client and currently assigned staff into ordinary Support Chat", async () => {
+  it("Given ordinary Support Chat, when accounts open it, then the client and currently assigned staff have access", async () => {
     const chat = new SupportChatService(db, new FirestoreAuditWriter(db));
     const preferences = new FirestorePrivacyPreferencesRepository(db, new FirestoreAuditWriter(db));
     const consent = (shareSupportChat: boolean) => preferences.updateSharing("client", { shareSupportChat }, clientConsent);
@@ -1623,7 +1623,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   }
 
   // The sender comes from the signed-in account, so nobody can write in another person's name.
-  it("sends Support Chat messages from the client and assigned staff with server-side sender details", async () => {
+  it("Given a client and assigned staff, when they send chat messages, then the server supplies sender details", async () => {
     await openChat();
     await db.doc("users/staff").update({ full_name: "Sita Staff" });
     const clientRequest = newChatRequestId();
@@ -1753,7 +1753,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Clients agreed to share chosen messages with their dietitian, not the whole conversation, so quotes and
   // staff messages must stay hidden too.
-  it("shares only the client messages staff select, direct replies and the dietitian's own messages", async () => {
+  it("Given a chat escalation, when the dietitian opens it, then only selected client messages, direct replies and their own messages appear", async () => {
     await openEscalationChat();
     const routine = await say("client", "Routine message");
     const staffText = await say("staff", "Staff only note");
@@ -1822,7 +1822,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Consent covers only what the client was told. The earlier wording never mentioned the dietitian.
-  it("asks for consent again under the current wording before a dietitian reads anything", async () => {
+  it("Given outdated consent wording, when a dietitian requests chat history, then fresh consent is required first", async () => {
     // Sharing turned on by an older app, or before versions existed, never named the dietitian.
     await openChat();
     const text = await say("client", "Breakfast makes me unwell");
@@ -1860,7 +1860,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Withdrawn consent ends the dietitian's access for good. Agreeing again later applies to new escalations
   // only.
-  it("closes an open escalation when consent is withdrawn and never restores it", async () => {
+  it("Given an open escalation, when consent is withdrawn, then the escalation closes permanently", async () => {
     await openEscalationChat();
     const text = await say("client", "Breakfast makes me unwell");
     await escalate({ message_ids: [text] }).expect(200);
@@ -1893,7 +1893,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // The dietitian needs the chat only while a concern is open. A later concern must not reopen an earlier
   // one's messages.
-  it("ends access when an escalation is resolved; a new one shares only its own messages", async () => {
+  it("Given a resolved escalation, when a new one opens, then access covers only newly shared messages", async () => {
     await openEscalationChat();
     const first = await say("client", "First concern");
     await escalate({ reason: "First reason", message_ids: [first] }).expect(200);
@@ -1921,7 +1921,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // A concern was shared with one dietitian. Neither a successor nor a return to the team may reopen it.
-  it("ends a reassigned dietitian's escalation for good, and admins never read the chat", async () => {
+  it("Given an escalated chat, when the dietitian is reassigned, then their access ends permanently and admins remain excluded", async () => {
     await openEscalationChat();
     const text = await say("client", "Breakfast makes me unwell");
     await escalate({ message_ids: [text] }).expect(200);
@@ -1987,7 +1987,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Owner decision: a care conversation is a record, so nobody can remove a message from the other side. Old
   // app versions still ask for it.
-  it("refuses every request to delete a Support Chat message for everyone, for every role", async () => {
+  it("Given any chat role, when it requests deletion for everyone, then the server refuses", async () => {
     await openEscalationChat();
     const chat = "/support-chat/client";
     const seen = await say("client", "Staff already saw this");
@@ -2019,7 +2019,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // An edit keeps the original text, and it is refused once the time is over. "Delete for me" never changes
   // what others see.
-  it("enforces the edit time, and hides deleted messages only for the requested viewer", async () => {
+  it("Given a chat message, when a viewer edits or deletes it, then edit deadlines apply and deletion affects only that viewer", async () => {
     await extraStaff("other-staff");
     await openChat(["staff", "other-staff"]);
     const clientMessage = await say("client", "Original text");
@@ -2054,7 +2054,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Messages deleted under the old rules must not come back for people who were told they were gone.
-  it("keeps Support Chat messages hidden that were deleted before deletion was removed", async () => {
+  it("Given legacy deleted chat messages, when deletion support changes, then those messages remain hidden", async () => {
     await openChat();
     const chat = "/support-chat/client";
     const history = (uid: string, before?: string) => request(api).get(chat + "/messages").set(bearer(uid))
@@ -2094,7 +2094,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // The later version only marked a message as removed. No remaining action may bring it back.
-  it("keeps messages hidden that the later delete action removed for everyone", async () => {
+  it("Given messages previously deleted for everyone, when chat loads, then they remain hidden", async () => {
     await openChat();
     const older = await say("client", "Keep this message");
     const requestId = newChatRequestId();
@@ -2127,7 +2127,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Being on the team once is not enough: access ends with the assignment or the account.
-  it("refuses Support Chat messages from anyone but the client and current, assigned, active staff", async () => {
+  it("Given a chat sender, when they submit a message, then only the client and active assigned staff succeed", async () => {
     await openChat(["staff", "ceo"]);
     await extraStaff("other-staff");
     const before = await db.doc("conversations/client").get();
@@ -2152,7 +2152,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // The client gave two separate consents, so one must never stand in for the other.
-  it("lets the client send only with Support Chat consent, independent of meal-photo consent", async () => {
+  it("Given a client message, when the client sends it, then chat consent is required independently of meal photos", async () => {
     await openChat(["staff"], false);
     const meal = await seedMealPhotoPlan();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kMR8AAAAASUVORK5CYII=", "base64");
@@ -2189,7 +2189,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // The chat opens with the first published plan. An early request must not create the conversation itself.
-  it("refuses messages while Support Chat is locked and creates nothing", async () => {
+  it("Given locked Support Chat, when a message is sent, then the request fails without creating a record", async () => {
     await request(api).put("/admin/clients/client/assignment").set(bearer("ceo"))
       .send({ dietitian_id: "dietitian", staff_ids: ["staff"] }).expect(200);
     await request(api).patch("/privacy/preferences").set(bearer("client"))
@@ -2205,7 +2205,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Regression protection: after a lost answer the app sends the message again. It must not appear twice, and
   // a reused ID must not replace the first text.
-  it("returns the stored message for an identical retry and refuses different text under the same request ID", async () => {
+  it("Given a saved message ID, when a request repeats, then identical text returns the message and different text fails", async () => {
     await openChat();
     const requestId = newChatRequestId();
     const first = (await sendChat("client", "Hello", requestId).expect(201)).body.data.message;
@@ -2244,7 +2244,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // A file removed under the old rules must not be readable by its address or return through a repeated
   // upload.
-  it("blocks the download of an attachment deleted earlier and prevents an upload retry from restoring it", async () => {
+  it("Given a deleted attachment, when download or upload is retried, then the file remains inaccessible", async () => {
     await openChat();
     let downloads = 0;
     const media = chatAttachmentApi(
@@ -2266,7 +2266,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // The same owner decision holds for files and photos, and the client's photo record always stays.
-  it("refuses to delete an attachment or a meal photo for everyone, and hides an attachment for one viewer only", async () => {
+  it("Given an attachment or meal photo, when deletion is requested, then global deletion fails and attachment hiding stays private", async () => {
     await openChat();
     await shareMealPhotos();
     const media = chatAttachmentApi(async (_id, fileName, _contentType, bytes) => ({
@@ -2294,7 +2294,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Regression protection: hiding a photo for oneself once hid it from everybody.
-  it("hides a meal photo only from the person who chose Delete for me, for the client and for staff", async () => {
+  it("Given a meal photo, when staff or a client choose Delete for me, then only that viewer loses access", async () => {
     await extraStaff("other-staff");
     await openChat(["staff", "other-staff"]);
     await shareMealPhotos();
@@ -2348,7 +2348,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Photos hidden by that earlier mistake must come back without changing the stored data.
-  it("shows meal photos again that Delete for me had hidden from everyone, except to those who hid them", async () => {
+  it("Given a photo hidden globally by mistake, when the chat reloads, then only viewers who hid it still miss it", async () => {
     await openChat();
     await shareMealPhotos();
     const addPhoto = async (index: number) => supportChatPhotoMessageId("client",
@@ -2369,7 +2369,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // A file may hold health information: it must not be cached, its storage address must not leak, and refused
   // requests must not even read it.
-  it("downloads a Support Chat attachment with private headers only for the client and assigned staff", async () => {
+  it("Given a chat attachment, when a download is requested, then only the client and assigned staff receive it with private headers", async () => {
     await openChat();
     const name = "आहार.png";
     let assetId: string | undefined;
@@ -2448,7 +2448,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
 
   // Without photo consent staff must not learn that a photo exists: their page, its cursor and the audit
   // entry hold the text messages only. The client always sees everything.
-  it("returns text and photo messages to the client and to staff with both consents, and hides photos from staff otherwise", async () => {
+  it("Given text and photo messages, when staff read client chat, then photos require both consents", async () => {
     await openChat();
     await shareMealPhotos();
     const meal = await seedMealPhotoPlan();
@@ -2526,7 +2526,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
 
   // Payments are for the client and those who verify them. Being on the care team does not open them.
-  it("checks each workflow's owner fields and restricts financial data to its owner or authorized business admin", async () => {
+  it("Given workflow records, when accounts request financial data, then ownership is checked and only owners or authorized business admins qualify", async () => {
     const data = { sender_id: "staff", recipient_id: "client", assignee_id: "client",
       participant_ids: ["client", "other"], title: "Protected record", body: "Record details" };
     for (const collection of ["payments", "tasks", "conversations", "messages"]) {
@@ -2548,7 +2548,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // An assignment ends when an account is deactivated. Reactivating it must not quietly bring back access to
   // health records.
-  it("allows assignment without a package and rejects stale dietitian grants across both APIs", async () => {
+  it("Given a client without a package, when assignment changes, then assignment succeeds and both APIs deny stale dietitian grants", async () => {
     const legacy = "/admin/clients/client/assignment";
     const current = "/admin/client-assignments/client";
     const team = { dietitian_id: "dietitian", staff_ids: ["staff"] };
@@ -2592,7 +2592,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // Only the assigned dietitian plans consultations, and a cancelled one must not count as a finished
   // onboarding step.
-  it("schedules and cancels consultations for the care team", async () => {
+  it("Given a care team, when consultations are scheduled and cancelled, then the team sees both changes", async () => {
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });
@@ -2663,7 +2663,7 @@ suite("RBAC with real Firebase identities, Firestore transactions and rules", ()
   });
   // A completed consultation allows a plan to be published, so it cannot be recorded early, by someone else,
   // twice or after a cancellation.
-  it("lets only the assigned dietitian complete a scheduled consultation", async () => {
+  it("Given a scheduled consultation, when completion is requested, then only the assigned dietitian succeeds", async () => {
     await db.doc("client_assignments/client").set({
       active: true, client_id: "client", dietitian_id: "dietitian", staff_ids: ["staff"],
     });

@@ -60,7 +60,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // An unfinished intake is private: the dietitian reads submitted versions only, and only while the client
   // shares them. Drafts still save without an active membership.
-  it("resumes verified owner drafts without exposing them to the assigned dietitian", async () => {
+  it("Given a verified intake owner, when they resume a draft, then the assigned dietitian still cannot read it", async () => {
     const api = request(createNotificationApp({
       authVerifier: new FirebaseAuthVerifier(accounts),
       notificationRepository: new InMemoryNotificationRepository(),
@@ -175,7 +175,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // The reminder ends only when a weight was really submitted, not when a draft is saved, and never for
   // another client.
-  it("keeps the weight reminder schedule owner-only and completes only the submitted period", async () => {
+  it("Given a private weight schedule, when the owner submits a weight, then only that period completes", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const other = await intakeTestToken(auth, "other-client");
     const preferences = db.doc("users/client/preferences/notifications");
@@ -237,7 +237,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Care decisions refer to one intake version, so submitted versions never change, a repeated request adds
   // nothing, and a review of an outdated version is refused.
-  it("submits one version per operation, preserves history, and blocks stale review", async () => {
+  it("Given an intake operation, when submission repeats, then one version persists with history and stale reviews fail", async () => {
     const { api, draft, owner, submit } = await submissionFixture();
     const dietitian = await intakeTestToken(auth, "dietitian");
     const replacement = await intakeTestToken(auth, "replacement");
@@ -353,7 +353,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Onboarding order: payment comes before the intake. A dietitian assigned later still gets one intake
   // notice, not one for every earlier version.
-  it("requires payment for intake submission and sends one notice after assignment", async () => {
+  it("Given an intake form, when a client submits it, then payment is required and assignment triggers one notice", async () => {
     const { draft, submit } = await submissionFixture();
     const clientNotices = async () => {
       const snapshot = await db.collection("notifications")

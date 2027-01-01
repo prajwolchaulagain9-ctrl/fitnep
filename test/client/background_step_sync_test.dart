@@ -264,7 +264,7 @@ void main() {
 
   // "Background saving is on" must never be shown while nothing is scheduled.
   testWidgets(
-    'Health Data says that background saving is off without Remember me, and not running after a failure',
+    'Given background saving, when login is temporary or sync fails, then Health Data shows off or stopped respectively',
     (tester) async {
       phone
         ..steps[0] = 1234
@@ -323,7 +323,7 @@ void main() {
 
   // The session and Android's permission can end while FitNep is away.
   testWidgets(
-    'Health Data checks background saving again when the client returns',
+    'Given an open Health Data page, when the client returns, then background saving is checked again',
     (tester) async {
       phone.background = 'granted';
       await tester.runAsync(
@@ -376,7 +376,7 @@ void main() {
   );
 
   testWidgets(
-    'Health Data offers background saving and keeps the last reading when a newer one fails',
+    'Given a previous reading, when a refresh fails, then Health Data keeps it and offers background saving',
     (tester) async {
       phone.steps[0] = 1234;
       await tester.runAsync(

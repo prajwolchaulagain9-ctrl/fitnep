@@ -62,7 +62,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     .where("target_type", "==", "meal_library_item").get()).docs.map(doc => doc.data());
 
   // A different answer would reveal that another dietitian's meal exists.
-  it("returns the same 404 for a random meal ID and another dietitian's meal, changing nothing", async () => {
+  it("Given an unknown or foreign meal ID, when a dietitian requests it, then both return 404 without changes", async () => {
     const other = (await create("dietitian-b", "b-meal").expect(201)).body.data.meal;
     const before = (await db.doc(`users/dietitian-b/meal_library/${other.id}`).get()).data();
     const beforeEvents = (await libraryEvents()).length;

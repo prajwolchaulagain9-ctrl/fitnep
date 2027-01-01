@@ -127,7 +127,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Each condition alone must end the access at once: the client's consent, an active account and the current
   // assignment.
-  it("stops listing a client as soon as sharing, the account or the assignment ends", async () => {
+  it("Given a listed client, when sharing, account access or assignment ends, then the dashboard removes the client", async () => {
     const ids = async () => (await pendingReviews("dietitian")).body.data.reviews.map((row: { client_id: string }) => row.client_id);
     await new FirestorePrivacyPreferencesRepository(db).updateSharing("c-draft", { shareNutritionRecords: false });
     await accounts.change(admin, "c-locked", { account_status: "inactive" });

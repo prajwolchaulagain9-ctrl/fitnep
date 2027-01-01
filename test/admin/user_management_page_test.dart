@@ -35,45 +35,47 @@ void main() {
 
   // These switches lock people out or open payments and plan reviews, so a slip
   // of the finger must change nothing, and one switch must not change another.
-  testWidgets('access is changed only after the admin confirms, and exactly '
-      'the named access', (tester) async {
-    final accounts = await open(tester);
-    for (final (control, question, change) in [
-      (
-        'Account active',
-        "Deactivate Sita Staff's account?",
-        {'account_status': 'inactive'},
-      ),
-      (
-        'Can verify payments',
-        'Give payment verification access for Sita Staff?',
-        {'payments_verify': true},
-      ),
-      (
-        'Plan review queue access',
-        'Give plan review queue access for Sita Staff?',
-        {'plans_review': true},
-      ),
-    ]) {
-      // The list starts with the staff member.
-      final toggle = find.widgetWithText(SwitchListTile, control).first;
-      accounts.changes.clear();
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(find.text(question), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(accounts.changes, isEmpty, reason: control);
+  testWidgets(
+    'Given a named permission, when an admin confirms the change, then only that permission changes',
+    (tester) async {
+      final accounts = await open(tester);
+      for (final (control, question, change) in [
+        (
+          'Account active',
+          "Deactivate Sita Staff's account?",
+          {'account_status': 'inactive'},
+        ),
+        (
+          'Can verify payments',
+          'Give payment verification access for Sita Staff?',
+          {'payments_verify': true},
+        ),
+        (
+          'Plan review queue access',
+          'Give plan review queue access for Sita Staff?',
+          {'plans_review': true},
+        ),
+      ]) {
+        // The list starts with the staff member.
+        final toggle = find.widgetWithText(SwitchListTile, control).first;
+        accounts.changes.clear();
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(find.text(question), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(accounts.changes, isEmpty, reason: control);
 
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirm'));
-      await tester.pumpAndSettle();
-      expect(accounts.changes, [
-        ['PATCH', 'admin/users/staff-1', change],
-      ]);
-    }
-  });
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+        expect(accounts.changes, [
+          ['PATCH', 'admin/users/staff-1', change],
+        ]);
+      }
+    },
+  );
 }
 
 class _Accounts extends Fake implements AuthorizationRepository {

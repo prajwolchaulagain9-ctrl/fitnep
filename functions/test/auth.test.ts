@@ -25,7 +25,7 @@ function verifier(role: UserRole, tokenClaims: Record<string, unknown> = {},
 }
 // A token lives on after a role change. The role therefore comes from the stored account, never from the
 // token.
-it("canonical accounts supply exactly one role; token claims cannot override it", async () => {
+it("Given a canonical account, when token claims conflict, then only the single account role applies", async () => {
   for (const role of ["client", "staff", "dietitian", "admin"] as UserRole[]) {
     const user = await verifier(role, { role: "owner" }).verifyIdToken("signed-token");
     assert.equal(user.role, role); assert.equal(user.roleRevision, 1);

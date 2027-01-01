@@ -45,51 +45,52 @@ void main() {
   group('My attendance card', () {
     // Attendance uses the server's time, never the phone's. The app must not
     // say "Checked in" before the server confirmed it.
-    testWidgets('one tap checks in, once, and shows the server’s time', (
-      tester,
-    ) async {
-      final api = AttendanceApi(_mondayMorning, [_openMorning()])
-        ..results['m'] = _checkedIn;
-      await _open(tester, api);
-      expect(
-        _textIn(tester, _card),
-        containsAllInOrder([
-          'My attendance',
-          'Today, in Nepal time',
-          'Morning shift',
-          '7:00 AM – 3:00 PM',
-          'Check-in open',
-          'Check in',
-        ]),
-      );
-      final gate = Completer<void>();
-      api.wait = (method) => method == 'POST' ? gate.future : Future.value();
-      await tester.tap(_checkIn);
-      await tester.tap(_checkIn, warnIfMissed: false);
-      await tester.pump();
-      // Nothing is claimed before the server has answered.
-      expect(find.text('Saving…'), findsOneWidget);
-      expect(find.textContaining('Checked in'), findsNothing);
-      expect(tester.widget<FilledButton>(_checkIn).onPressed, isNull);
+    testWidgets(
+      'Given a staff member, when they tap check-in once, then one check-in shows the server time',
+      (tester) async {
+        final api = AttendanceApi(_mondayMorning, [_openMorning()])
+          ..results['m'] = _checkedIn;
+        await _open(tester, api);
+        expect(
+          _textIn(tester, _card),
+          containsAllInOrder([
+            'My attendance',
+            'Today, in Nepal time',
+            'Morning shift',
+            '7:00 AM – 3:00 PM',
+            'Check-in open',
+            'Check in',
+          ]),
+        );
+        final gate = Completer<void>();
+        api.wait = (method) => method == 'POST' ? gate.future : Future.value();
+        await tester.tap(_checkIn);
+        await tester.tap(_checkIn, warnIfMissed: false);
+        await tester.pump();
+        // Nothing is claimed before the server has answered.
+        expect(find.text('Saving…'), findsOneWidget);
+        expect(find.textContaining('Checked in'), findsNothing);
+        expect(tester.widget<FilledButton>(_checkIn).onPressed, isNull);
 
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(api.count('POST staff/attendance/check-in'), 1);
-      expect(api.bodies, [
-        {'shift_id': 'm'},
-      ]);
-      expect(_plain(_snack(tester)), 'Checked in at 6:45 AM, Nepal time.');
-      final texts = _textIn(tester, _card);
-      expect(
-        texts,
-        containsAllInOrder(['Checked in', 'Early', 'Check-in', '6:45 AM']),
-      );
-      expect(texts, containsAllInOrder(['Before the start', '15 min']));
-      // No running timer: hours appear after the check-out.
-      expect(texts, isNot(contains('Total time recorded')));
-      expect(_checkIn, findsNothing);
-      expect(_checkOut, findsOneWidget);
-    });
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(api.count('POST staff/attendance/check-in'), 1);
+        expect(api.bodies, [
+          {'shift_id': 'm'},
+        ]);
+        expect(_plain(_snack(tester)), 'Checked in at 6:45 AM, Nepal time.');
+        final texts = _textIn(tester, _card);
+        expect(
+          texts,
+          containsAllInOrder(['Checked in', 'Early', 'Check-in', '6:45 AM']),
+        );
+        expect(texts, containsAllInOrder(['Before the start', '15 min']));
+        // No running timer: hours appear after the check-out.
+        expect(texts, isNot(contains('Total time recorded')));
+        expect(_checkIn, findsNothing);
+        expect(_checkOut, findsOneWidget);
+      },
+    );
   });
 }
 

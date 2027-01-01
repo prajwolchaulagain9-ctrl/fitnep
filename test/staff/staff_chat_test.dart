@@ -46,68 +46,78 @@ void main() {
 
     // Privacy: the dietitian receives what staff chose and nothing more, so no
     // message may be selected beforehand.
-    testWidgets('shares the reason and only the client messages selected', (
-      tester,
-    ) async {
-      final server = thread();
-      await _open(tester, server);
-      await openForm(tester);
-      expect(find.text(SupportChatScreenText.escalateMessage), findsOneWidget);
-      // Only the client's own text messages are offered, none chosen.
-      expect(
-        tester
-            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
-            .map((tile) => (tile.key, tile.value)),
-        [
-          (const Key('chat_escalation_message_m4'), false),
-          (const Key('chat_escalation_message_m1'), false),
-        ],
-      );
-      expect(tester.widget<FilledButton>(find.byKey(submit)).onPressed, isNull);
-      await tester.enterText(find.byKey(reason), ' Unwell after breakfast ');
-      await tester.pumpAndSettle();
-      expect(find.text('Share the reason only'), findsOneWidget);
-      await tapShown(tester, choice('m1'));
-      expect(find.text('Share the reason and 1 message'), findsOneWidget);
-      await tapShown(tester, find.byKey(submit));
-      expect(server.escalationChanges.single.$1, 'escalate');
-      expect(server.escalationChanges.single.$2, {
-        'reason': 'Unwell after breakfast',
-        'message_ids': ['m1'],
-      });
-      expect(find.byKey(submit), findsNothing);
-      expect(
-        find.text(
-          'Concern sent to the dietitian. The client has been notified.',
-        ),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      'Given selected client messages, when staff escalate the chat, then only those messages and the reason are shared',
+      (tester) async {
+        final server = thread();
+        await _open(tester, server);
+        await openForm(tester);
+        expect(
+          find.text(SupportChatScreenText.escalateMessage),
+          findsOneWidget,
+        );
+        // Only the client's own text messages are offered, none chosen.
+        expect(
+          tester
+              .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+              .map((tile) => (tile.key, tile.value)),
+          [
+            (const Key('chat_escalation_message_m4'), false),
+            (const Key('chat_escalation_message_m1'), false),
+          ],
+        );
+        expect(
+          tester.widget<FilledButton>(find.byKey(submit)).onPressed,
+          isNull,
+        );
+        await tester.enterText(find.byKey(reason), ' Unwell after breakfast ');
+        await tester.pumpAndSettle();
+        expect(find.text('Share the reason only'), findsOneWidget);
+        await tapShown(tester, choice('m1'));
+        expect(find.text('Share the reason and 1 message'), findsOneWidget);
+        await tapShown(tester, find.byKey(submit));
+        expect(server.escalationChanges.single.$1, 'escalate');
+        expect(server.escalationChanges.single.$2, {
+          'reason': 'Unwell after breakfast',
+          'message_ids': ['m1'],
+        });
+        expect(find.byKey(submit), findsNothing);
+        expect(
+          find.text(
+            'Concern sent to the dietitian. The client has been notified.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   // Staff who are taken off a client must not keep reading a conversation that
   // was already open.
-  testWidgets('losing access hides messages already on screen', (tester) async {
-    final server = FakeSupportChatServer()
-      ..pages = {
-        null: ([chatText('m1', 'Private')], null),
-      };
-    await _open(tester, server);
-    expect(find.text('Private'), findsOneWidget);
-    server.historyStatus = 403;
-    await tester.tap(find.byTooltip('Refresh chat'));
-    await tester.pumpAndSettle();
-    expect(find.text('Private'), findsNothing);
-    expect(find.byKey(_input), findsNothing);
-    expect(
-      find.text(SupportChatScreenText.staffUnavailableTitle),
-      findsOneWidget,
-    );
-    expect(
-      find.text(SupportChatScreenText.staffUnavailableMessage),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'Given visible chat messages, when staff lose access, then the messages disappear',
+    (tester) async {
+      final server = FakeSupportChatServer()
+        ..pages = {
+          null: ([chatText('m1', 'Private')], null),
+        };
+      await _open(tester, server);
+      expect(find.text('Private'), findsOneWidget);
+      server.historyStatus = 403;
+      await tester.tap(find.byTooltip('Refresh chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Private'), findsNothing);
+      expect(find.byKey(_input), findsNothing);
+      expect(
+        find.text(SupportChatScreenText.staffUnavailableTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.text(SupportChatScreenText.staffUnavailableMessage),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Future<void> _open(

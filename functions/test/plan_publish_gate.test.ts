@@ -70,7 +70,7 @@ const password = "FitNEP-emulator-test-123!";
 
   // The agreed order: payment, intake, consultation, plan. No role and no older record may skip a step, and
   // client, dietitian and admin must see the same progress.
-  it("keeps all roles in sync through payment, intake, consultation and both publishing workflows", async () => {
+  it("Given payment, intake and consultation, when either publishing workflow runs, then all roles see consistent progress", async () => {
     const client = (await auth.getUserByEmail(email("sita"))).uid;
     const base = `/clients/${client}`;
     const plansPath = `${base}/diet-plans`;

@@ -51,65 +51,65 @@ class _VoiceRecorder extends Fake implements SupportChatVoiceRecorder {
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  testWidgets('the client reads staff replies and sends a message', (
-    tester,
-  ) async {
-    final server = _clientServer()
-      ..pages = {
-        null: (
-          [
-            chatText('m1', 'Is tea allowed?'),
-            chatText(
-              'm2',
-              'Yes, without sugar.',
-              sender: 'staff-1',
-              role: 'staff',
-              name: 'Hari',
-            ),
-          ],
-          null,
-        ),
-      };
-    await _open(tester, server);
-    expect(find.text('Hari · Staff'), findsOneWidget);
-    expect(find.text('Quick replies'), findsOneWidget);
-    expect(find.text('Suggested replies'), findsNothing);
-    expect(find.byTooltip('Sent'), findsOneWidget);
-    expect(find.textContaining('coming soon'), findsNothing);
+  testWidgets(
+    'Given staff replies, when the client opens chat, then they can read replies and send a message',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: (
+            [
+              chatText('m1', 'Is tea allowed?'),
+              chatText(
+                'm2',
+                'Yes, without sugar.',
+                sender: 'staff-1',
+                role: 'staff',
+                name: 'Hari',
+              ),
+            ],
+            null,
+          ),
+        };
+      await _open(tester, server);
+      expect(find.text('Hari · Staff'), findsOneWidget);
+      expect(find.text('Quick replies'), findsOneWidget);
+      expect(find.text('Suggested replies'), findsNothing);
+      expect(find.byTooltip('Sent'), findsOneWidget);
+      expect(find.textContaining('coming soon'), findsNothing);
 
-    await tester.enterText(find.byKey(_input), ' Thank you ');
-    await tester.pump();
-    await tester.tap(find.byKey(_send));
-    await tester.pumpAndSettle();
-    expect(server.sent.single['text'], 'Thank you');
-    expect(find.text('Thank you'), findsOneWidget);
-    // The newest message is last, above the notice and the message box.
-    double y(Finder finder) => tester.getTopLeft(finder).dy;
-    expect(
-      y(find.text('Is tea allowed?')),
-      lessThan(y(find.text('Yes, without sugar.'))),
-    );
-    expect(
-      y(find.text('Yes, without sugar.')),
-      lessThan(y(find.text('Thank you'))),
-    );
-    expect(y(find.text('Thank you')), lessThan(y(find.byKey(_emergency))));
-    expect(y(find.byKey(_emergency)), lessThan(y(find.byKey(_input))));
-    // Only this client's own conversation is ever asked for.
-    expect(server.requests.map((request) => request.path).toSet(), {
-      'support-chat/asha',
-      'support-chat/asha/messages',
-      'support-chat/asha/escalation',
-      'support-chat/asha/receipts',
-    });
-  });
+      await tester.enterText(find.byKey(_input), ' Thank you ');
+      await tester.pump();
+      await tester.tap(find.byKey(_send));
+      await tester.pumpAndSettle();
+      expect(server.sent.single['text'], 'Thank you');
+      expect(find.text('Thank you'), findsOneWidget);
+      // The newest message is last, above the notice and the message box.
+      double y(Finder finder) => tester.getTopLeft(finder).dy;
+      expect(
+        y(find.text('Is tea allowed?')),
+        lessThan(y(find.text('Yes, without sugar.'))),
+      );
+      expect(
+        y(find.text('Yes, without sugar.')),
+        lessThan(y(find.text('Thank you'))),
+      );
+      expect(y(find.text('Thank you')), lessThan(y(find.byKey(_emergency))));
+      expect(y(find.byKey(_emergency)), lessThan(y(find.byKey(_input))));
+      // Only this client's own conversation is ever asked for.
+      expect(server.requests.map((request) => request.path).toSet(), {
+        'support-chat/asha',
+        'support-chat/asha/messages',
+        'support-chat/asha/escalation',
+        'support-chat/asha/receipts',
+      });
+    },
+  );
 
   // Nobody can delete a message for everyone (owner decision). The escalation
   // events are for the dietitian only, so the client's app must not request
   // them.
   testWidgets(
-    'seen messages can be deleted privately, and the client never asks for '
-    'the escalation events',
+    'Given seen messages, when the client deletes one privately, then no escalation events are requested',
     (tester) async {
       final server = _clientServer()
         ..pages = {
@@ -139,7 +139,7 @@ void main() {
   // Editing is allowed shortly after sending; deleting only ever hides the
   // message from the person who chose it.
   testWidgets(
-    'a recently sent unseen message can be edited or deleted for me only',
+    'Given a recent unseen message, when the client manages it, then editing and private deletion are available',
     (tester) async {
       final server = _clientServer()
         ..pages = {
@@ -206,7 +206,7 @@ void main() {
   // The same account can be open on two devices, so a message hidden on one has
   // to disappear from the other.
   testWidgets(
-    'an open chat refreshes when a sent message is removed elsewhere',
+    'Given an open chat, when a sent message is removed elsewhere, then the chat refreshes',
     (tester) async {
       final server = _clientServer()
         ..pages = {
@@ -227,77 +227,80 @@ void main() {
 
   // The chat opens with the first published plan. Until then the app must not
   // even ask for messages.
-  testWidgets('before the first published plan the chat is locked', (
-    tester,
-  ) async {
-    final server = _clientServer()..locked = true;
-    await _open(tester, server);
-    expect(find.byKey(const Key('client_chat_locked')), findsOneWidget);
-    expect(find.text(SupportChatScreenText.lockedTitle), findsOneWidget);
-    expect(find.text(SupportChatScreenText.lockedMessage), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Quick replies'), findsNothing);
-    expect(server.historyReads, 0);
-  });
+  testWidgets(
+    'Given no published plan, when the client opens chat, then access is locked',
+    (tester) async {
+      final server = _clientServer()..locked = true;
+      await _open(tester, server);
+      expect(find.byKey(const Key('client_chat_locked')), findsOneWidget);
+      expect(find.text(SupportChatScreenText.lockedTitle), findsOneWidget);
+      expect(find.text(SupportChatScreenText.lockedMessage), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Quick replies'), findsNothing);
+      expect(server.historyReads, 0);
+    },
+  );
 
   // Turning sharing off ends access for staff, but the client never loses their
   // own history.
-  testWidgets('with sharing off the client can read but not write', (
-    tester,
-  ) async {
-    final server = _clientServer()
-      ..canSend = false
-      ..pages = {
-        null: ([chatText('m1', 'Earlier message')], null),
-      };
-    await _open(tester, server);
-    expect(find.text('Earlier message'), findsOneWidget);
-    expect(find.byKey(_sharingOff), findsOneWidget);
-    expect(find.byKey(_attachments), findsNothing);
-    expect(find.text(SupportChatScreenText.sharingOff), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Quick replies'), findsNothing);
-    // The emergency notice stays.
-    expect(find.byKey(_emergency), findsOneWidget);
+  testWidgets(
+    'Given sharing turned off, when the client opens chat, then messages are readable but sending is disabled',
+    (tester) async {
+      final server = _clientServer()
+        ..canSend = false
+        ..pages = {
+          null: ([chatText('m1', 'Earlier message')], null),
+        };
+      await _open(tester, server);
+      expect(find.text('Earlier message'), findsOneWidget);
+      expect(find.byKey(_sharingOff), findsOneWidget);
+      expect(find.byKey(_attachments), findsNothing);
+      expect(find.text(SupportChatScreenText.sharingOff), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Quick replies'), findsNothing);
+      // The emergency notice stays.
+      expect(find.byKey(_emergency), findsOneWidget);
 
-    // Turning it on in Privacy preferences opens the message box on return.
-    await tester.tap(find.text(SupportChatScreenText.openPrivacyPreferences));
-    await tester.pumpAndSettle();
-    expect(find.text('privacy page'), findsOneWidget);
-    server.canSend = true;
-    await tester.tap(find.byTooltip('Back'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(_sharingOff), findsNothing);
-    expect(find.byKey(_input), findsOneWidget);
-  });
+      // Turning it on in Privacy preferences opens the message box on return.
+      await tester.tap(find.text(SupportChatScreenText.openPrivacyPreferences));
+      await tester.pumpAndSettle();
+      expect(find.text('privacy page'), findsOneWidget);
+      server.canSend = true;
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_sharingOff), findsNothing);
+      expect(find.byKey(_input), findsOneWidget);
+    },
+  );
 
   // A photo message hides through its own message ID; mixing it up with the
   // photo's ID would hide the wrong one or fail.
-  testWidgets('a meal photo is deleted for me only, and the others stay', (
-    tester,
-  ) async {
-    final server = _clientServer()
-      ..pages = {
-        null: ([chatPhoto('photo-1'), chatPhoto('photo-2')], null),
-      };
-    await _open(tester, server);
-    // The chat is built from the newest message up.
-    await tester.longPress(find.text('View meal photo').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Delete for everyone'), findsNothing);
-    await tester.tap(find.text('Delete for me'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete for me'));
-    await tester.pumpAndSettle();
-    final change = server.requests.singleWhere(
-      (request) => request.method == 'PATCH',
-    );
-    expect(change.path, endsWith('/messages/message-of-photo-2'));
-    expect(change.data, {'action': 'hide'});
-    await tester.tap(find.text('View meal photo'));
-    await tester.pumpAndSettle();
-    expect(find.text('photo photo-1'), findsOneWidget);
-  });
+  testWidgets(
+    'Given several meal photos, when the client deletes one privately, then the others remain',
+    (tester) async {
+      final server = _clientServer()
+        ..pages = {
+          null: ([chatPhoto('photo-1'), chatPhoto('photo-2')], null),
+        };
+      await _open(tester, server);
+      // The chat is built from the newest message up.
+      await tester.longPress(find.text('View meal photo').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete for everyone'), findsNothing);
+      await tester.tap(find.text('Delete for me'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete for me'));
+      await tester.pumpAndSettle();
+      final change = server.requests.singleWhere(
+        (request) => request.method == 'PATCH',
+      );
+      expect(change.path, endsWith('/messages/message-of-photo-2'));
+      expect(change.data, {'action': 'hide'});
+      await tester.tap(find.text('View meal photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('photo photo-1'), findsOneWidget);
+    },
+  );
 }
 
 Future<ProviderContainer> _open(

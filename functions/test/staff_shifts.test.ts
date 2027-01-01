@@ -4,7 +4,7 @@ import { shiftWindow } from "../src/staff_shifts";
 
 describe("staff shift schedule", () => {
   // Attendance and lateness are measured from these times. The night shift belongs to the date it starts on.
-  it("uses the official Nepal times, and ends the night shift the next day", () => {
+  it("Given official Nepal shift times, when a night shift is scheduled, then it ends the next day", () => {
     const window = (type: "morning" | "evening" | "night") => {
       const { startsAt, endsAt } = shiftWindow("2027-01-31", type);
       return [startsAt.toISOString(), endsAt.toISOString()];

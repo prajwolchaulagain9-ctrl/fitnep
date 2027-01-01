@@ -125,7 +125,7 @@ void main() {
       'Checked against your recorded allergies and dietary restrictions.';
 
   testWidgets(
-    'Searches permitted foods and scales nutrition to the suggested serving',
+    'Given permitted foods, when a client searches, then nutrition scales to the suggested serving',
     (tester) async {
       await open(tester, empty: false);
       expect(find.text(screening), findsNothing);
@@ -140,127 +140,134 @@ void main() {
     },
   );
 
-  testWidgets('Empty results open the Staff Support route', (tester) async {
-    await open(tester, empty: true);
-    expect(find.text('No suitable alternative found.'), findsOneWidget);
-    await tester.tap(find.text('Open Staff Support'));
-    await tester.pumpAndSettle();
-    expect(find.text('Support chat'), findsOneWidget);
-  });
+  testWidgets(
+    'Given empty results, when the client requests help, then Staff Support opens',
+    (tester) async {
+      await open(tester, empty: true);
+      expect(find.text('No suitable alternative found.'), findsOneWidget);
+      await tester.tap(find.text('Open Staff Support'));
+      await tester.pumpAndSettle();
+      expect(find.text('Support chat'), findsOneWidget);
+    },
+  );
 
-  testWidgets('Shows screening only for screened results that match search', (
-    tester,
-  ) async {
-    await open(
-      tester,
-      empty: false,
-      api: _Api(
-        false,
-        metadata: {
-          'restrictions_checked': true,
-          'empty_reason': 'restrictions-conflict',
-        },
-      ),
-    );
-    expect(find.text(screening), findsOneWidget);
-    expect(find.text('Quinoa (cooked)'), findsOneWidget);
-    expect(find.textContaining('Dahi'), findsNothing);
-    expect(find.text('No compatible alternatives'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'dahi');
-    await tester.pump();
-    expect(find.textContaining('No matches'), findsOneWidget);
-    expect(find.text(screening), findsNothing);
-    expect(find.text('No compatible alternatives'), findsNothing);
-  });
-
-  testWidgets('Empty results explain the reason they were given', (
-    tester,
-  ) async {
-    for (final (reason, title) in [
-      ('restrictions-conflict', 'No compatible alternatives'),
-      ('restriction-information-required', 'More information needed'),
-      ('future-code', 'No suitable alternative found.'),
-      ({'unexpected': true}, 'No suitable alternative found.'),
-    ]) {
-      await tester.pumpWidget(const SizedBox());
+  testWidgets(
+    'Given screened foods, when the client searches, then only matching screened results show screening',
+    (tester) async {
       await open(
         tester,
-        empty: true,
+        empty: false,
         api: _Api(
-          true,
-          metadata: {'empty_reason': reason, 'restrictions_checked': true},
+          false,
+          metadata: {
+            'restrictions_checked': true,
+            'empty_reason': 'restrictions-conflict',
+          },
         ),
       );
-      expect(find.text(title), findsOneWidget);
+      expect(find.text(screening), findsOneWidget);
+      expect(find.text('Quinoa (cooked)'), findsOneWidget);
+      expect(find.textContaining('Dahi'), findsNothing);
+      expect(find.text('No compatible alternatives'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'dahi');
+      await tester.pump();
+      expect(find.textContaining('No matches'), findsOneWidget);
       expect(find.text(screening), findsNothing);
-      expect(find.text('Try again'), findsNothing);
-      expect(find.text('Review intake'), findsNothing);
-      expect(find.byType(TextField), findsNothing);
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-      expect(find.text(title), findsNothing);
-      expect(find.text('Find alternatives'), findsOneWidget);
-    }
-  });
+      expect(find.text('No compatible alternatives'), findsNothing);
+    },
+  );
 
-  testWidgets('Loading and connection failure recover through retry', (
-    tester,
-  ) async {
-    final api = _Api(false)..firstRequest = Completer();
-    await open(tester, empty: false, api: api, loading: true);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    api.firstRequest!.completeError(
-      const AuthorizationRequestFailure(
-        'Check your internet connection and try again.',
-        host: 'example.test',
-        type: DioExceptionType.connectionError,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Check your internet connection'),
-      findsOneWidget,
-    );
-    expect(find.text('No compatible alternatives'), findsNothing);
-    await tester.tap(find.text('Try again'));
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
-    expect(api.requests, 2);
-    expect(find.text('Quinoa (cooked)'), findsOneWidget);
-  });
+  testWidgets(
+    'Given no alternatives, when results load, then the supplied reason appears',
+    (tester) async {
+      for (final (reason, title) in [
+        ('restrictions-conflict', 'No compatible alternatives'),
+        ('restriction-information-required', 'More information needed'),
+        ('future-code', 'No suitable alternative found.'),
+        ({'unexpected': true}, 'No suitable alternative found.'),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await open(
+          tester,
+          empty: true,
+          api: _Api(
+            true,
+            metadata: {'empty_reason': reason, 'restrictions_checked': true},
+          ),
+        );
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(screening), findsNothing);
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('Review intake'), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsNothing);
+        expect(find.text('Find alternatives'), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'Given a failed connection, when the client retries discovery, then loading recovers',
+    (tester) async {
+      final api = _Api(false)..firstRequest = Completer();
+      await open(tester, empty: false, api: api, loading: true);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      api.firstRequest!.completeError(
+        const AuthorizationRequestFailure(
+          'Check your internet connection and try again.',
+          host: 'example.test',
+          type: DioExceptionType.connectionError,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Check your internet connection'),
+        findsOneWidget,
+      );
+      expect(find.text('No compatible alternatives'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(api.requests, 2);
+      expect(find.text('Quinoa (cooked)'), findsOneWidget);
+    },
+  );
 
   for (final (width, theme) in [
     (320.0, AppTheme.light),
     (360.0, AppTheme.dark),
   ]) {
-    testWidgets('Discovery fits $width at 2× with a keyboard inset', (
-      tester,
-    ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 640);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetViewInsets);
-      await open(
-        tester,
-        empty: false,
-        api: _Api(false, metadata: {'restrictions_checked': true}),
-        theme: theme,
-        largeText: true,
-      );
-      final search = find.byType(TextField);
-      await tester.ensureVisible(search);
-      await tester.showKeyboard(search);
-      tester.view.viewInsets = const FakeViewPadding(bottom: 270);
-      await tester.enterText(search, 'quinoa');
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text(screening));
-      expect(tester.takeException(), isNull);
-      expect(find.text('Quinoa (cooked)'), findsOneWidget);
-      await tester.ensureVisible(find.byTooltip('Close'));
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-      expect(find.text('Find alternatives'), findsOneWidget);
-    });
+    testWidgets(
+      'Given a $width pixel screen at 2x text, when the keyboard opens, then discovery fits',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 640);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetViewInsets);
+        await open(
+          tester,
+          empty: false,
+          api: _Api(false, metadata: {'restrictions_checked': true}),
+          theme: theme,
+          largeText: true,
+        );
+        final search = find.byType(TextField);
+        await tester.ensureVisible(search);
+        await tester.showKeyboard(search);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 270);
+        await tester.enterText(search, 'quinoa');
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text(screening));
+        expect(tester.takeException(), isNull);
+        expect(find.text('Quinoa (cooked)'), findsOneWidget);
+        await tester.ensureVisible(find.byTooltip('Close'));
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Find alternatives'), findsOneWidget);
+      },
+    );
   }
 }

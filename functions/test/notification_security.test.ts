@@ -5,7 +5,7 @@ import { PrivacyAcceptanceError, privacyPolicyVersion, validatePrivacyAcceptance
 
 // Consent is valid only for the current policy text, and a client under 18 also needs a guardian's
 // confirmation.
-it("validates the current policy and guardian confirmation before registration", () => {
+it("Given a registration request, when policy acceptance is checked, then current wording and guardian confirmation are enforced", () => {
   const form = {
     age: 17,
     privacy_policy_version: privacyPolicyVersion,
