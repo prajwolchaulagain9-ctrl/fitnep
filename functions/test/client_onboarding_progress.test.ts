@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { deriveClientOnboardingProgress } from "../src/client_onboarding_progress";
 
 // Onboarding is finished when the client can really use a plan. A plan still in review is not one.
-it("completes the plan step only for a published plan after intake and consultation", () => {
+it("Given intake and consultation progress, when the plan step is evaluated, then only a published plan completes it", () => {
   const published = deriveClientOnboardingProgress({
     registered: true, membershipStatus: "active", intakeStatus: "reviewed",
     consultationStatus: "completed",

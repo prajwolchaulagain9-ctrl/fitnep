@@ -22,7 +22,7 @@ const pair = { kind: "food_approval", original_food_id: rice, alternative_food_i
 const pairLabels = { [rice]: "Cooked white rice", [brownRice]: "Cooked brown rice" };
 const active = { status: "active", revision: 1, food_labels: pairLabels } as const;
 
-it("gives the same relationship a stable ID and distinguishes reverse pairs, exclusions and client scopes", () => {
+it("Given an approval relationship, when its ID is derived, then direction, exclusions and client scope distinguish stable IDs", () => {
   assert.equal(approvalRecordId(pair), approvalRecordId({
     alternative_food_id: brownRice, original_food_id: rice, kind: "food_approval",
   }));
@@ -39,7 +39,7 @@ it("gives the same relationship a stable ID and distinguishes reverse pairs, exc
 const projectId = "demo-fitnep";
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Food alternative approvals with Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given food alternatives, when dietitians change approvals, then eligibility and history reflect the authorized scope", () => {
   let app: App, db: Firestore, api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
   const owner = { uid: "approval-dietitian-a", role: "dietitian" } as const;
@@ -151,7 +151,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return result.body.data.food.id as string;
   }
 
-  it("requires verified dietitian access and rejects owner overrides and malformed queries", async () => {
+  it("Given approval queries, when callers supply identity and filters, then only verified dietitians with valid owner scope succeed", async () => {
     for (const path of [endpoint, historyEndpoint]) {
       await request(api).get(path).expect(401);
       for (const uid of [client, "approval-admin", "approval-staff", "approval-unverified"]) {
@@ -179,7 +179,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("keeps existing exchange lists opt-in and reads directional pairs and active approvals only", async () => {
+  it("Given existing exchange lists, when approvals are read, then lists remain opt-in and only active directional pairs appear", async () => {
     const listId = await createList();
     assert.deepEqual((await get(endpoint).expect(200)).body.data, { approvals: [], next_cursor: null });
     await saveApproval(pair);
@@ -219,7 +219,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(archived.body.data.lists[0].items[0].food_id, rice);
   });
 
-  it("keeps custom foods private and gates client scopes on the current assignment", async () => {
+  it("Given private custom foods, when client scopes are requested, then ownership and current assignment restrict access", async () => {
     const food = await createFood(owner.uid);
     await saveApproval({ ...pair, alternative_food_id: food });
     const own = await get(endpoint, owner.uid, { food_id: rice, kind: "food_approval" }).expect(200);
@@ -253,7 +253,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("appends immutable historical snapshots with actor, server time and optional reason", async () => {
+  it("Given an approval change, when history is appended, then immutable snapshots include actor, server time and optional reason", async () => {
     const id = await db.runTransaction(async tx => appendApprovalHistory(db, tx, owner, pair, null, active));
     const old = await db.runTransaction(async tx => appendApprovalHistory(db, tx, owner, pair, active, {
       status: "revoked", revision: 2, food_labels: { ...pairLabels, [rice]: "Renamed rice" },
@@ -293,7 +293,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("pages through sparse history with stable order at the same server timestamp", async () => {
+  it("Given sparse events with equal timestamps, when history is paged, then order stays stable", async () => {
     const scope = approvalScope(db, owner.uid);
     const batch = db.batch();
     for (let i = 1; i <= 52; i++) {
@@ -317,7 +317,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(sparse.next_cursor, first.next_cursor);
   });
 
-  it("paginates active client exclusions by stable ID without crossing scopes", async () => {
+  it("Given active client exclusions, when pages are requested, then IDs stay ordered within scope", async () => {
     await Promise.all(foodCatalogueSeed.slice(0, 51).map(food => saveApproval({
       kind: "client_exclusion", client_id: anotherClient, alternative_food_id: food.id,
     }, other)));
@@ -331,7 +331,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await get(endpoint, other, { ...query, client_id: client, after: first.next_cursor }).expect(403);
   });
 
-  it("rejects invalid stored timestamps without serving the corrupted record", async () => {
+  it("Given invalid stored timestamps, when an approval is read, then the corrupt record is withheld", async () => {
     const ref = approvalDocument(pair);
     await ref.update({ created_at: "invalid", updated_at: FieldValue.serverTimestamp() });
     try {
@@ -341,7 +341,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("creates, revokes and reactivates directional approvals with idempotent writes and exact audit revisions", async () => {
+  it("Given directional approvals, when creation, revocation and reactivation repeat, then writes are idempotent with exact audit revisions", async () => {
     const source = "quinoa-cooked", alternative = "pearl-barley-cooked";
     const approval = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
     assert.deepEqual(await decision(source, alternative), { approved: false, reason: "no_approval" });
@@ -384,7 +384,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await get(historyEndpoint, client, { food_id: alternative }).expect(403);
   });
 
-  it("rejects forged mutation input and foreign or unavailable references", async () => {
+  it("Given forged input or unavailable or foreign references, when an approval changes, then the mutation fails", async () => {
     const input = { ...pair, revision: 0, status: "active" };
     await request(api).put(endpoint).send(input).expect(401);
     for (const uid of [client, "approval-staff", "approval-admin", "approval-unverified"]) {
@@ -412,7 +412,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await change({ kind: "exchange_list_approval", exchange_list_id: "missing-list" }, 0).expect(400);
   });
 
-  it("uses current list membership and distinguishes revoking an approval from blocking the pair", async () => {
+  it("Given current list membership, when an approval is revoked, then revocation remains distinct from blocking a pair", async () => {
     const source = "lentils-boiled", alternative = "chickpeas-boiled", third = "black-beans-boiled";
     const individual = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
     const block = { ...individual, kind: "food_pair_exclusion" } as const;
@@ -475,7 +475,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(await decision(source, unapproved.alternative_food_id), { approved: false, reason: "no_approval" });
   });
 
-  it("applies plan, source, group and combined exclusions without a source-selection bypass", async () => {
+  it("Given plan, source and group exclusions, when sources are selected, then individual and combined restrictions hold", async () => {
     const source = "apple-raw", alternateSource = "banana-ripe", alternative = "guava-country-raw";
     const individual = { kind: "food_approval", original_food_id: source, alternative_food_id: alternative } as const;
     const alternate = { ...individual, original_food_id: alternateSource };
@@ -554,7 +554,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("uses owned custom foods and keeps revocation possible once the food disappears", async () => {
+  it("Given an owned custom food, when it disappears, then the owner can still revoke approval", async () => {
     const custom = await createFood(owner.uid);
     const food = { kind: "food_approval", original_food_id: "bulgur-cooked", alternative_food_id: custom } as const;
     const listId = await createList("custom-availability", [food.original_food_id, custom]);
@@ -604,7 +604,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("checks exclusions beyond the configuration page and batches multiple candidate foods", async () => {
+  it("Given multiple candidate foods, when eligibility is batched, then exclusions beyond the first page apply", async () => {
     const scope = { client_id: anotherClient, kind: "client_exclusion" };
     const first = (await get(endpoint, other, scope).expect(200)).body.data;
     const second = (await get(endpoint, other, { ...scope, after: first.next_cursor }).expect(200)).body.data;
@@ -626,7 +626,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual((await probe.get()).get("decision"), decisions.get(alternative));
   });
 
-  it("normalizes optional reasons and preserves a 500-character Nepali reason across retries", async () => {
+  it("Given optional approval reasons, when writes repeat, then normalization preserves a 500-character Nepali reason", async () => {
     const approval = {
       kind: "food_approval", original_food_id: "pineapple-raw", alternative_food_id: "papaya-ripe",
     } as const;
@@ -656,7 +656,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await get(historyEndpoint, client, { food_id: approval.original_food_id }).expect(403);
   });
 
-  it("returns the committed revision even if a later transition finishes before the response", async t => {
+  it("Given a committed transition, when another finishes before the response, then the original revision is returned", async t => {
     const approval = {
       kind: "food_approval", original_food_id: "avocado-raw", alternative_food_id: "mango-ripe",
     } as const;
@@ -689,7 +689,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(first.created_at, second.created_at);
   });
 
-  it("serializes concurrent transitions and rolls back a configuration write when audit creation fails", async t => {
+  it("Given concurrent transitions, when audit creation fails, then writes serialize and the failed change rolls back", async t => {
     const approval = { kind: "food_approval", original_food_id: "almonds-plain", alternative_food_id: "cashews-raw" } as const;
     const [first, retry] = await Promise.all([change(approval, 0).expect(200), change(approval, 0).expect(200)]);
     assert.deepEqual(first.body.data.approval, retry.body.data.approval);
@@ -718,7 +718,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
 
-  it("applies all three audiences to foods and lists for current and newly assigned clients", async () => {
+  it("Given all three audiences, when food and list approvals are evaluated, then current and newly assigned clients follow audience rules", async () => {
     const original = "blueberries-raw";
     const listSource = "zucchini-boiled-with-skin";
     const modes = [
@@ -766,7 +766,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("intersects overlapping audiences and gives independent exclusions priority", async () => {
+  it("Given overlapping audiences, when eligibility is resolved, then audiences intersect and independent exclusions prevail", async () => {
     const original = "chicken-breast-roasted", alternative = "turkey-breast-roasted";
     const direct = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
     const firstList = await createList("audience-overlap-a", [original, alternative]);
@@ -827,7 +827,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("validates audience inputs and protects audience management reads", async () => {
+  it("Given audience management, when callers read or submit selections, then access and input are validated", async () => {
     const relation = { kind: "food_approval", original_food_id: "avocado-raw", alternative_food_id: "carrot-raw" } as const;
     const input = { ...relation, status: "active", revision: 0 };
     const put = (fields: Record<string, unknown>, uid = owner.uid as string) => request(api).put(endpoint)
@@ -874,7 +874,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await approvalDocument(relation).get()).exists, false);
   });
 
-  it("filters historical selections and requires explicit reselection after a client returns", async () => {
+  it("Given a returning client, when historical selections are filtered, then explicit reselection is required", async () => {
     const original = "avocado-raw", alternative = "cucumber-raw-with-peel";
     const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
     const history = async () => {
@@ -933,7 +933,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("binds positive selections to an assignment lifecycle and safely manages obsolete selections", async () => {
+  it("Given positive selections, when an assignment ends, then obsolete selections cannot transfer to a new assignment", async () => {
     const original = "red-bell-pepper-raw", alternative = "cucumber-raw-with-peel";
     const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
     const created = (await setAudience(approval, 0, "selected_only", [client, peerClient]).expect(200)).body.data.approval;
@@ -973,7 +973,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(await decision(original, alternative, client), denied);
   });
 
-  it("normalizes audience updates, preserves history, and fails closed on malformed stored audiences", async t => {
+  it("Given audience updates, when data is saved and read, then history survives normalization and malformed audiences deny access", async t => {
     const original = "black-beans-boiled", alternative = "chickpeas-boiled";
     const approval = { kind: "food_approval", original_food_id: original, alternative_food_id: alternative } as const;
     const legacy = (await change(approval, 0).expect(200)).body.data.approval;
@@ -1037,7 +1037,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal(old.after.audience_mode, undefined);
   });
 
-  it("accepts 100 selections and deduplicates overlapping clients across bounded management and history reads", async t => {
+  it("Given 100 overlapping selections, when management and history load, then bounded reads deduplicate clients", async t => {
     const source = foodCatalogueSeed.at(-1)!.id;
     const alternatives = foodCatalogueSeed.slice(-9, -1).map(food => food.id);
     const groups: string[][] = [];
@@ -1119,7 +1119,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return entries;
   }
 
-  it("projects both sides of individual approval changes and omits unrelated audience edits and private data", async () => {
+  it("Given individual approval changes, when a timeline loads, then both sides appear without unrelated edits or private data", async () => {
     await assign(timelineClient, owner.uid);
     await assign(timelinePeer, owner.uid);
     const alternative = await createFood(owner.uid, "Timeline rice patties");
@@ -1179,7 +1179,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.ok(storedHistory.some((entry: DocumentData) => entry.after.audience_client_ids?.includes(timelinePeer)));
   });
 
-  it("combines exchange list audience actions with each manual exclusion scope", async () => {
+  it("Given exchange list audience actions, when manual exclusions apply, then each scope is respected", async () => {
     await assign(newClient, owner.uid);
     try {
       const listId = await createList("timeline-exchanges");
@@ -1235,7 +1235,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("requires a current lifecycle and recognizes reselection without recovering the earlier timeline", async () => {
+  it("Given a reassigned client, when they are reselected, then only the current assignment timeline appears", async () => {
     const query = { client_id: timelineClient, include_general_changes: "true" };
     await request(api).get(clientHistoryEndpoint).query(query).expect(401);
     for (const uid of [timelineClient, other, "approval-admin", "approval-staff", "approval-unverified"]) {
@@ -1289,7 +1289,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(await clientTimeline(timelineClient, { ...food, include_general_changes: "true" }), []);
   });
 
-  it("merges bounded pages across timestamp and ID ties, sparse filters and assignment changes", async t => {
+  it("Given tied events and assignment changes, when sparse timeline pages merge, then timestamp and ID ordering stays stable", async t => {
     const general = approvalScope(db, other).history;
     const manual = approvalScope(db, other, anotherClient).history;
     const exclusion = { ...pair, kind: "client_exclusion", client_id: anotherClient } as const;
@@ -1403,7 +1403,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("applies inclusive Nepal dates and matches food IDs from historical exchange list snapshots", async () => {
+  it("Given historical exchange list snapshots, when history is filtered, then Nepal dates are inclusive and historic food IDs match", async () => {
     const list = { kind: "exchange_list_approval", exchange_list_id: "timeline-historical-list" } as const;
     const history = approvalScope(db, other).history;
     const previous = { ...active, exchange_list_name: "Former breakfast list", exchange_list_revision: 1,
@@ -1439,7 +1439,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     }
   });
 
-  it("takes a managed exchange list through discovery, confirmation and both histories", async () => {
+  it("Given a managed exchange list, when a client discovers and confirms a swap, then both histories record it", async () => {
     const quinoa = "quinoa-cooked";
     const foods = resolvePlanFoodItems([{ food_id: rice, amount: 200 }]);
     const meals = [{ title: "Lunch", items: foods }, { title: "Dinner", items: foods }];

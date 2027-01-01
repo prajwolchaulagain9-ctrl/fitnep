@@ -182,219 +182,205 @@ ClientIntake _intake({
 );
 
 void main() {
-  group('Diet Plan Builder', () {
-    // Patient safety: a food that conflicts with a reported allergy or
-    // restriction needs the dietitian's own written reason, never a silent
-    // acceptance.
-    testWidgets(
-      "Given food conflicts, when the plan is checked, then it warns about each conflict until each has a written reason",
-      (tester) async {
-        final saved = await _pumpBuilder(
-          tester,
-          intake: _intake(allergies: ['Peanuts'], restrictions: 'Vegetarian'),
-          days: [
-            DietPlanDay(
-              meals: [
-                DietPlanMeal(
-                  title: 'Lunch',
-                  foods: [
-                    DietPlanFood.manual(
-                      name: 'Peanut butter toast',
-                      unit: 'slice',
-                      amount: 1,
-                    ),
-                    const DietPlanFood(
-                      foodId: 'chicken-breast-roasted',
-                      name: 'Chicken breast (roasted)',
-                      unit: 'g',
-                      amount: 100,
-                    ),
-                    _rice,
-                  ],
-                ),
-              ],
-            ),
-          ],
-        );
-        // The server's conflicts, shown on each food with Remove and
-        // Acknowledge (manual foods are checked by name too).
-        expect(
-          find.byKey(const ValueKey('plan_meal_warnings_0')),
-          findsNothing,
-        );
-        expect(
-          find.text(
-            'Day 1, Lunch: Peanut butter toast - Allergy conflict: peanut',
+  // Patient safety: a food that conflicts with a reported allergy or
+  // restriction needs the dietitian's own written reason, never a silent
+  // acceptance.
+  testWidgets(
+    "Given food conflicts, when the plan is checked, then it warns about each conflict until each has a written reason",
+    (tester) async {
+      final saved = await _pumpBuilder(
+        tester,
+        intake: _intake(allergies: ['Peanuts'], restrictions: 'Vegetarian'),
+        days: [
+          DietPlanDay(
+            meals: [
+              DietPlanMeal(
+                title: 'Lunch',
+                foods: [
+                  DietPlanFood.manual(
+                    name: 'Peanut butter toast',
+                    unit: 'slice',
+                    amount: 1,
+                  ),
+                  const DietPlanFood(
+                    foodId: 'chicken-breast-roasted',
+                    name: 'Chicken breast (roasted)',
+                    unit: 'g',
+                    amount: 100,
+                  ),
+                  _rice,
+                ],
+              ),
+            ],
           ),
-          findsOneWidget,
-        );
-        expect(
-          find.text(
-            'Day 1, Lunch: Chicken breast (roasted) - '
-            "Conflicts with the client's vegetarian diet",
-          ),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Rice (cooked) -'), findsNothing);
-        await _tap(tester, find.byKey(const Key('plan_review_day')));
-        expect(find.byKey(const Key('plan_review_allergies')), findsOneWidget);
-        expect(
-          find.byKey(const Key('plan_review_restrictions')),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('Keep editing'));
-        await tester.pumpAndSettle();
+        ],
+      );
+      // The server's conflicts, shown on each food with Remove and
+      // Acknowledge (manual foods are checked by name too).
+      expect(find.byKey(const ValueKey('plan_meal_warnings_0')), findsNothing);
+      expect(
+        find.text(
+          'Day 1, Lunch: Peanut butter toast - Allergy conflict: peanut',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Day 1, Lunch: Chicken breast (roasted) - '
+          "Conflicts with the client's vegetarian diet",
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Rice (cooked) -'), findsNothing);
+      await _tap(tester, find.byKey(const Key('plan_review_day')));
+      expect(find.byKey(const Key('plan_review_allergies')), findsOneWidget);
+      expect(find.byKey(const Key('plan_review_restrictions')), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
 
-        await _tap(
-          tester,
-          find.widgetWithText(TextButton, 'Acknowledge').first,
-        );
-        await tester.enterText(
-          find.widgetWithText(
-            TextFormField,
-            'Reason for keeping this food (required)',
-          ),
-          'Client tolerates peanut butter, confirmed by the doctor.',
-        );
-        await tester.tap(find.text('Confirm acknowledgement'));
-        await tester.pumpAndSettle();
-        expect(find.text('Food warning acknowledged.'), findsOneWidget);
-        await _tap(tester, find.byKey(const Key('plan_review_day')));
-        expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
-        expect(
-          find.byKey(const Key('plan_review_restrictions')),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('Keep editing'));
-        await tester.pumpAndSettle();
-
-        await _tap(tester, find.byKey(const Key('plan_builder_save')));
-        final acknowledgements = planFoodAcknowledgements(saved.single.days);
-        expect(acknowledgements, hasLength(1));
-        expect(acknowledgements.single, {
-          'food_id': saved.single.days.single.meals.single.foods.first.foodId,
-          'conflict': 'allergy:peanut',
-          'reason': 'Client tolerates peanut butter, confirmed by the doctor.',
-        });
-      },
-    );
-
-    // Fix 3: as on the server (`planFoodAllergenTags`), the catalogue's
-    // current tags for the exact food ID come first, then the saved tags.
-    // Manual and custom foods only ever use their own tags.
-    List<DietPlanDay> lunch(List<DietPlanFood> foods) => [
-      DietPlanDay(
-        meals: [DietPlanMeal(title: 'Lunch', foods: foods)],
-      ),
-    ];
-
-    // Fix 5: the server matches a written reason by food ID and conflict, so
-    // the builder shows one acknowledgement on every use it covers.
-    const taggedPaneer = DietPlanFood(
-      foodId: 'paneer-plain',
-      name: 'Paneer',
-      unit: 'g',
-      amount: 50,
-      allergenTags: ['milk'],
-    );
-    const paneerReason = 'Client tolerates paneer, confirmed by the doctor.';
-    const paneerPayload = {
-      'food_id': 'paneer-plain',
-      'conflict': 'allergy:milk',
-      'reason': paneerReason,
-    };
-    final acknowledgeButton = find.widgetWithText(TextButton, 'Acknowledge');
-    final acknowledgedText = find.text('Food warning acknowledged.');
-
-    Future<void> acknowledgeFirst(
-      WidgetTester tester, {
-      int uses = 1,
-      String reason = paneerReason,
-    }) async {
-      await _tap(tester, acknowledgeButton.first);
-      final note = find.byKey(const Key('plan_acknowledgement_uses'));
-      if (uses == 1) {
-        expect(note, findsNothing);
-      } else {
-        expect(
-          tester.widget<Text>(note).data,
-          contains('covers all $uses places'),
-        );
-      }
+      await _tap(tester, find.widgetWithText(TextButton, 'Acknowledge').first);
       await tester.enterText(
         find.widgetWithText(
           TextFormField,
           'Reason for keeping this food (required)',
         ),
-        reason,
+        'Client tolerates peanut butter, confirmed by the doctor.',
       );
       await tester.tap(find.text('Confirm acknowledgement'));
       await tester.pumpAndSettle();
+      expect(find.text('Food warning acknowledged.'), findsOneWidget);
+      await _tap(tester, find.byKey(const Key('plan_review_day')));
+      expect(find.byKey(const Key('plan_review_allergies')), findsNothing);
+      expect(find.byKey(const Key('plan_review_restrictions')), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.byKey(const Key('plan_builder_save')));
+      final acknowledgements = planFoodAcknowledgements(saved.single.days);
+      expect(acknowledgements, hasLength(1));
+      expect(acknowledgements.single, {
+        'food_id': saved.single.days.single.meals.single.foods.first.foodId,
+        'conflict': 'allergy:peanut',
+        'reason': 'Client tolerates peanut butter, confirmed by the doctor.',
+      });
+    },
+  );
+
+  // Fix 3: as on the server (`planFoodAllergenTags`), the catalogue's
+  // current tags for the exact food ID come first, then the saved tags.
+  // Manual and custom foods only ever use their own tags.
+  List<DietPlanDay> lunch(List<DietPlanFood> foods) => [
+    DietPlanDay(
+      meals: [DietPlanMeal(title: 'Lunch', foods: foods)],
+    ),
+  ];
+
+  // Fix 5: the server matches a written reason by food ID and conflict, so
+  // the builder shows one acknowledgement on every use it covers.
+  const taggedPaneer = DietPlanFood(
+    foodId: 'paneer-plain',
+    name: 'Paneer',
+    unit: 'g',
+    amount: 50,
+    allergenTags: ['milk'],
+  );
+  const paneerReason = 'Client tolerates paneer, confirmed by the doctor.';
+  const paneerPayload = {
+    'food_id': 'paneer-plain',
+    'conflict': 'allergy:milk',
+    'reason': paneerReason,
+  };
+  final acknowledgeButton = find.widgetWithText(TextButton, 'Acknowledge');
+  final acknowledgedText = find.text('Food warning acknowledged.');
+
+  Future<void> acknowledgeFirst(
+    WidgetTester tester, {
+    int uses = 1,
+    String reason = paneerReason,
+  }) async {
+    await _tap(tester, acknowledgeButton.first);
+    final note = find.byKey(const Key('plan_acknowledgement_uses'));
+    if (uses == 1) {
+      expect(note, findsNothing);
+    } else {
+      expect(
+        tester.widget<Text>(note).data,
+        contains('covers all $uses places'),
+      );
     }
-
-    // The server counts only the reasons sent with a save, so a reopened plan
-    // has to send its earlier ones again.
-    testWidgets(
-      "Given a saved plan, when it reopens and saves again, then it keeps its reasons",
-      (tester) async {
-        final intake = _intake(allergies: ['Milk']);
-        var saved = await _pumpBuilder(
-          tester,
-          intake: intake,
-          days: lunch([taggedPaneer, _rice, taggedPaneer]),
-        );
-        await acknowledgeFirst(tester, uses: 2);
-        await _tap(tester, find.byKey(const Key('plan_builder_save')));
-        final days = saved.single.days;
-
-        await tester.pumpWidget(const SizedBox());
-        saved = await _pumpBuilder(tester, intake: intake, days: days);
-        expect(acknowledgedText, findsNWidgets(2));
-        expect(acknowledgeButton, findsNothing);
-        await _tap(tester, find.byKey(const Key('plan_builder_save')));
-        expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
-      },
+    await tester.enterText(
+      find.widgetWithText(
+        TextFormField,
+        'Reason for keeping this food (required)',
+      ),
+      reason,
     );
+    await tester.tap(find.text('Confirm acknowledgement'));
+    await tester.pumpAndSettle();
+  }
 
-    testWidgetsForEach(
-      "Given the plan builder in both modes at 320 px and 2x text, when it opens, then it fits the screen",
-      bothModes,
-      (tester, mode) async {
-        await _pumpBuilder(
-          tester,
-          mode: mode,
-          textScale: 2,
-          size: const Size(320, 640),
-        );
-        expect(tester.takeException(), isNull);
-        await tester.dragUntilVisible(
-          find.byKey(const Key('plan_review_day')),
-          find.byKey(const Key('plan_builder_scroll')),
-          const Offset(0, -200),
-        );
-        expect(tester.takeException(), isNull);
-        // The Review day dialog, the Add food choice and the manual form.
-        await _tap(tester, find.byKey(const Key('plan_review_day')));
-        expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Keep editing'));
-        await tester.pumpAndSettle();
-        await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
-        expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
-        expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
-        await tester.dragUntilVisible(
-          find.byKey(const Key('manual_food_nutrition_toggle')),
-          find
-              .descendant(
-                of: find.byKey(const Key('manual_food_form')),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-          const Offset(0, -100),
-        );
-        expect(tester.takeException(), isNull);
-      },
-    );
-  });
+  // The server counts only the reasons sent with a save, so a reopened plan
+  // has to send its earlier ones again.
+  testWidgets(
+    "Given a saved plan, when it reopens and saves again, then it keeps its reasons",
+    (tester) async {
+      final intake = _intake(allergies: ['Milk']);
+      var saved = await _pumpBuilder(
+        tester,
+        intake: intake,
+        days: lunch([taggedPaneer, _rice, taggedPaneer]),
+      );
+      await acknowledgeFirst(tester, uses: 2);
+      await _tap(tester, find.byKey(const Key('plan_builder_save')));
+      final days = saved.single.days;
+
+      await tester.pumpWidget(const SizedBox());
+      saved = await _pumpBuilder(tester, intake: intake, days: days);
+      expect(acknowledgedText, findsNWidgets(2));
+      expect(acknowledgeButton, findsNothing);
+      await _tap(tester, find.byKey(const Key('plan_builder_save')));
+      expect(planFoodAcknowledgements(saved.single.days), [paneerPayload]);
+    },
+  );
+
+  testWidgetsForEach(
+    "Given the plan builder in both modes at 320 px and 2x text, when it opens, then it fits the screen",
+    bothModes,
+    (tester, mode) async {
+      await _pumpBuilder(
+        tester,
+        mode: mode,
+        textScale: 2,
+        size: const Size(320, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.dragUntilVisible(
+        find.byKey(const Key('plan_review_day')),
+        find.byKey(const Key('plan_builder_scroll')),
+        const Offset(0, -200),
+      );
+      expect(tester.takeException(), isNull);
+      // The Review day dialog, the Add food choice and the manual form.
+      await _tap(tester, find.byKey(const Key('plan_review_day')));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('plan_add_food_0')));
+      expect(find.byKey(const Key('plan_add_food_sheet')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tap(tester, find.byKey(const Key('plan_add_food_manual')));
+      expect(find.byKey(const Key('manual_food_form')), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.byKey(const Key('manual_food_nutrition_toggle')),
+        find
+            .descendant(
+              of: find.byKey(const Key('manual_food_form')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(0, -100),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

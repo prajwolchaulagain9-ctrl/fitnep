@@ -14,7 +14,7 @@ import { resetFirestoreEmulator } from "./reset_firestore_emulator";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Shared plan templates with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a shared plan template, when another dietitian uses it, then the original remains protected", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
@@ -63,7 +63,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Templates are shared for reading and copying. Only the dietitian who wrote one is responsible for its
   // content.
-  it("lets other dietitians view, use and duplicate but never edit or delete the original", async () => {
+  it("Given a shared template, when other dietitians use or duplicate it, then they can view but cannot edit or delete the original", async () => {
     const original = (await create("dietitian-a", "shared").expect(201)).body.data.template;
     const stored = (await db.doc(`plan_templates/${original.id}`).get()).data();
 

@@ -23,7 +23,7 @@ const path = "/clients/client/activity-days";
 const phone = "phone-aaaa";
 const careTeam = ["dietitian", "staff"];
 
-suite("A client's daily step history with Firestore transactions", () => {
+suite("Given a client step history, when activity is saved, shared or deleted, then ownership and consent govern access", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;
@@ -92,7 +92,7 @@ suite("A client's daily step history with Firestore transactions", () => {
 
   // Saving is the client's own record and does not depend on sharing. A real 0 and a missing day (null) are
   // different answers.
-  it("stores one total per Nepal day while sharing is off, and lists missing days as null", async () => {
+  it("Given sharing is off, when activity is saved, then each Nepal day has one total and missing days are null", async () => {
     const saved = await save([reading(ago(2), 7420), reading(ago(0), 0)]).expect(200);
     assert.equal(saved.headers["cache-control"], "no-store");
     assert.deepEqual(saved.body.data, { today: ago(0), days: [
@@ -117,7 +117,7 @@ suite("A client's daily step history with Firestore transactions", () => {
 
   // Sharing opens the history to the assigned care team only. Admins are refused even when they are on that
   // team.
-  it("opens to the assigned dietitian and staff only while shared, and never to an admin", async () => {
+  it("Given activity history, when the care team requests access, then only assigned staff and dietitians can read shared data", async () => {
     await save([reading(ago(1), 7420)]).expect(200);
     for (const uid of [...careTeam, "ceo", "other-staff", "other-dietitian", "other-client"]) await read(uid).expect(403);
     assert.equal((await read("dietitian").expect(403)).body.code, "activity-sharing-required");
@@ -160,7 +160,7 @@ suite("A client's daily step history with Firestore transactions", () => {
 
   // A client's deletion is permanent. Stopping after one batch, or an old upload bringing days back, would
   // break that promise.
-  it("deletes a history larger than one batch, for its owner alone and for good", async () => {
+  it("Given multiple batches of activity, when the owner deletes history, then all their records stay deleted", async () => {
     // 650 days: three pages of the deletion.
     const writer = db.bulkWriter();
     const old = Date.now() - 40 * dayMillis;
@@ -205,7 +205,7 @@ suite("A client's daily step history with Firestore transactions", () => {
     assert.deepEqual(await steps(), [null, null, 25]);
   });
 
-  describe("with a deletion-only session on the hosted server", () => {
+  describe("Given a deletion-only session, when the client declines the policy, then they can still erase their own history", () => {
     let hosted: ReturnType<typeof createNotificationApp>;
     /** Moves only the session clock, so sign-in tokens stay valid. */
     let ahead: number;
@@ -226,7 +226,7 @@ suite("A client's daily step history with Firestore transactions", () => {
 
     // Refusing the policy must not take away the right to delete. This short session may do that one thing
     // and nothing else.
-    it("lets a client who refuses the policy delete only their own history", async () => {
+    it("Given a client who declined the policy, when they delete activity, then only their history is removed", async () => {
       await refuse();
       await request(hosted).post("/sessions/start").set(bearer("client")).send({}).expect(403);
       const opened = await open().expect(200);

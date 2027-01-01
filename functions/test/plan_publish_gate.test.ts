@@ -14,7 +14,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 const project = "demo-fitnep";
 const password = "FitNEP-emulator-test-123!";
 
-(authHost && firestoreHost ? describe : describe.skip)("Six-stage onboarding across real Auth and Firestore", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a six-stage onboarding flow, when a plan is published, then the care team sees consistent progress", () => {
   const app = () => initializeApp({ projectId: project }, "onboarding-journey");
   let firebase: ReturnType<typeof app>, auth: Auth, db: Firestore;
   let api: ReturnType<typeof request>;
@@ -70,7 +70,7 @@ const password = "FitNEP-emulator-test-123!";
 
   // The agreed order: payment, intake, consultation, plan. No role and no older record may skip a step, and
   // client, dietitian and admin must see the same progress.
-  it("keeps all roles in sync through payment, intake, consultation and both publishing workflows", async () => {
+  it("Given payment, intake and consultation, when either publishing workflow runs, then all roles see consistent progress", async () => {
     const client = (await auth.getUserByEmail(email("sita"))).uid;
     const base = `/clients/${client}`;
     const plansPath = `${base}/diet-plans`;

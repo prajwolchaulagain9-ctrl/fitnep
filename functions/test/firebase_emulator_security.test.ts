@@ -32,7 +32,7 @@ const emulatorDescribe =
     ? describe.skip
     : describe;
 
-emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
+emulatorDescribe("Given Firebase accounts, when clients access stored records, then identity and consent restrict access", () => {
   let firebaseApp: App;
   let auth: Auth;
   let firestore: Firestore;
@@ -93,7 +93,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // The app writes these settings straight to Firestore, so the rules are the only protection against other
   // accounts and invalid values.
-  it("allows only active owners to read and merge valid reminder preferences", async () => {
+  it("Given reminder preferences, when accounts read or merge them, then only active owners with valid data succeed", async () => {
     await Promise.all([
       firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
       firestore.doc("users/dietitian-1").set({ role: "dietitian", account_status: "active" }),
@@ -156,7 +156,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // Weights also go straight to Firestore. The rules must keep them private and refuse a silent overwrite: a
   // replacement has to carry the previous value.
-  it("protects daily weights and permits only valid owner writes", async () => {
+  it("Given daily weights, when accounts access them, then records stay private and only valid owner writes succeed", async () => {
     await Promise.all([
       firestore.doc("users/client-a").set({ role: "client", account_status: "active" }),
       firestore.doc("users/client-b").set({ role: "client", account_status: "active" }),
@@ -200,7 +200,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // An admin knows the first password, so it opens nothing but the page that replaces it, and it never
   // appears in the history.
-  it("creates staff with an audited temporary password and requires a different password before granting access", async () => {
+  it("Given new staff, when an admin issues an audited temporary password, then access requires a different password", async () => {
     const admin = bearer(await signIn("admin@fitnep.test"));
     const client = bearer(await signIn("client-a@fitnep.test"));
     const directory = "/admin/staff-accounts";
@@ -273,7 +273,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // Regression protection: someone who left must lose access at once, open sessions included. Reactivating
   // brings back the same account, but never an old session.
-  it("deactivates and reactivates the same staff account, revokes sessions, and keeps its history", async () => {
+  it("Given a staff account, when an admin deactivates and restores it, then sessions are revoked and history survives", async () => {
     const admin = bearer(await signIn("admin@fitnep.test"));
     const directory = "/admin/staff-accounts";
     const historyPath = `${directory}/history`;
@@ -353,7 +353,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // The date is proof of consent, so the server sets it once and later requests cannot move it. Clients under
   // 18 also need a guardian's confirmation.
-  it("stores the server acceptance date once and requires confirmation for minors", async () => {
+  it("Given policy acceptance, when clients confirm it, then the server dates it once and minors require guardian confirmation", async () => {
     const acceptanceStore = new FirestorePrivacyAcceptanceStore(firestore);
     const reference = firestore.collection("privacy_acceptances").doc("client-a");
     const form = {
@@ -376,7 +376,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // Withdrawing consent stops new records and care-team reading, but it is not a deletion: the client keeps
   // their own data.
-  it("withdrawal blocks new records and dietitian reads without deleting existing data", async () => {
+  it("Given existing records, when consent is withdrawn, then new records and dietitian reads stop while data remains", async () => {
     await auth.updateUser("client-a", { emailVerified: true });
     await new FirestorePrivacyAcceptanceStore(firestore).recordForClient("client-a", {
       age: 18,
@@ -438,7 +438,7 @@ emulatorDescribe("Firebase Auth and Firestore recipient isolation", () => {
 
   // Checks the whole path with real tokens: neither the API nor direct Firestore access may show one client
   // another client's notifications.
-  it("enforces ownership with real emulator ID tokens and persisted records", async () => {
+  it("Given persisted records, when emulator ID tokens identify callers, then ownership controls access", async () => {
     const [clientAToken, clientBToken, dietitianToken] = await Promise.all([
       signIn("client-a@fitnep.test"),
       signIn("client-b@fitnep.test"),

@@ -6,7 +6,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { FirestorePackageService } from "../src/package_membership_service";
 
 const enabled = process.env.FITNEP_RUN_TRIGGER_TESTS === "true" && process.env.FIRESTORE_EMULATOR_HOST;
-(enabled ? describe : describe.skip)("Package verified-payment Firestore trigger", () => {
+(enabled ? describe : describe.skip)("Given a pending membership, when Firestore processes verification, then the selected package activates once", () => {
   const app = initializeApp({ projectId: "demo-fitnep" }, "package-trigger-check");
   const db = getFirestore(app);
   const service = new FirestorePackageService(db);
@@ -15,7 +15,7 @@ const enabled = process.env.FITNEP_RUN_TRIGGER_TESTS === "true" && process.env.F
   });
   after(async () => { await deleteApp(app); });
   // Paid days start when the payment was verified. A repeated request must not extend or restart them.
-  it("waits for verification, activates the selected membership, and safely replays", async () => {
+  it("Given a selected membership, when payment verification succeeds, then activation runs once across replays", async () => {
     const selected = await service.select("trigger-package-client", "trigger-package", "trigger-selection-0001");
     const payment = db.collection("payments").doc("package-trigger-payment");
     await payment.set({ membership_id: selected.id, recipient_id: "trigger-package-client", amount_npr: 1000, currency: "NPR", status: "paid", verified: false });

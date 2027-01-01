@@ -34,39 +34,36 @@ import '../support/support_chat_server.dart';
 import '../admin/admin_fakes.dart' show pendingPayment;
 
 void main() {
-  group('staff tabs and permissions', () {
-    // These pages lead to clients' chats, plans and photos. Even admins have no
-    // permission for them.
-    test('staff workspace pages are for staff only', () {
-      for (final path in [
-        AppRoutes.staffHome,
-        AppRoutes.staffPlans,
-        AppRoutes.staffClientPlans('asha'),
-        AppRoutes.staffChat,
-        AppRoutes.staffClientChat('asha'),
-        AppRoutes.staffShifts,
-        AppRoutes.staffAttendance,
-        AppRoutes.staffMealPhotos,
-        AppRoutes.staffClientMealPhotos('asha'),
-      ]) {
-        final permission = permissionForRoute(path)!;
-        for (final role in FitNepRole.values) {
-          expect(
-            AuthorizationService(role).hasPermission(permission),
-            role == FitNepRole.staff,
-            reason: '$path for ${role.name}',
-          );
-        }
+  // These pages lead to clients' chats, plans and photos. Even admins have no
+  // permission for them.
+  test('Given staff workspace pages, when other roles open them, then access is denied', () {
+    for (final path in [
+      AppRoutes.staffHome,
+      AppRoutes.staffPlans,
+      AppRoutes.staffClientPlans('asha'),
+      AppRoutes.staffChat,
+      AppRoutes.staffClientChat('asha'),
+      AppRoutes.staffShifts,
+      AppRoutes.staffAttendance,
+      AppRoutes.staffMealPhotos,
+      AppRoutes.staffClientMealPhotos('asha'),
+    ]) {
+      final permission = permissionForRoute(path)!;
+      for (final role in FitNepRole.values) {
+        expect(
+          AuthorizationService(role).hasPermission(permission),
+          role == FitNepRole.staff,
+          reason: '$path for ${role.name}',
+        );
       }
-    });
+    }
   });
 
-  group('navigation', () {
-    // Until the temporary password is replaced, no staff page may open, not
-    // even by its address.
-    testWidgets('a required password change shows no staff tabs', (
-      tester,
-    ) async {
+  // Until the temporary password is replaced, no staff page may open, not
+  // even by its address.
+  testWidgets(
+    'Given a required password change, when the workspace opens, then staff tabs stay hidden',
+    (tester) async {
       final harness = await _StaffHarness.open(tester, passwordChange: true);
       expect(find.byType(ChangeStaffPasswordPage), findsOneWidget);
       expect(find.byType(StaffBottomNavigation), findsNothing);
@@ -77,8 +74,8 @@ void main() {
         expect(find.byType(ChangeStaffPasswordPage), findsOneWidget);
         expect(find.byType(StaffBottomNavigation), findsNothing);
       }
-    });
-  });
+    },
+  );
 }
 
 /// A signed-in staff member whose permissions can change while the app is

@@ -63,40 +63,42 @@ void main() {
 
   // Both reminders are stored in one record, so saving one must not overwrite
   // the other.
-  testWidgets('Changing meal reminder time preserves the weight reminder', (
-    tester,
-  ) async {
-    final db = FakeFirebaseFirestore();
-    final repo = ReminderPreferencesRepository(db);
-    await repo.save(_uid, weightEnabled: true);
-    await _openSettings(tester, db);
-    expect(find.text('15 minutes before'), findsOneWidget);
+  testWidgets(
+    'Given a weight reminder, when meal reminder time changes, then the weight reminder stays unchanged',
+    (tester) async {
+      final db = FakeFirebaseFirestore();
+      final repo = ReminderPreferencesRepository(db);
+      await repo.save(_uid, weightEnabled: true);
+      await _openSettings(tester, db);
+      expect(find.text('15 minutes before'), findsOneWidget);
 
-    await _tap(tester, 'Meal reminder time');
-    await _tap(tester, '30 minutes before');
-    expect(find.byType(SimpleDialog), findsNothing);
-    expect(find.text('30 minutes before'), findsOneWidget);
-    final saved = await repo.readFromServer(_uid);
-    expect(saved.mealMinutesBefore, 30);
-    expect(saved.weightEnabled, isTrue);
-  });
+      await _tap(tester, 'Meal reminder time');
+      await _tap(tester, '30 minutes before');
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.text('30 minutes before'), findsOneWidget);
+      final saved = await repo.readFromServer(_uid);
+      expect(saved.mealMinutesBefore, 30);
+      expect(saved.weightEnabled, isTrue);
+    },
+  );
 
   // The same rule in the other direction.
-  testWidgets('Toggling weight reminders leaves meal settings unchanged', (
-    tester,
-  ) async {
-    final db = FakeFirebaseFirestore();
-    final repo = ReminderPreferencesRepository(db);
-    await repo.save(_uid, mealEnabled: true, mealMinutesBefore: 10);
-    await _openSettings(tester, db);
+  testWidgets(
+    'Given meal reminder settings, when weight reminders are toggled, then meal settings stay unchanged',
+    (tester) async {
+      final db = FakeFirebaseFirestore();
+      final repo = ReminderPreferencesRepository(db);
+      await repo.save(_uid, mealEnabled: true, mealMinutesBefore: 10);
+      await _openSettings(tester, db);
 
-    for (final enabled in [true, false]) {
-      await _tap(tester, 'Weight update reminders');
-      final saved = await repo.readFromServer(_uid);
-      expect(saved.weightEnabled, enabled);
-      expect(saved.mealEnabled, isTrue);
-      expect(saved.mealMinutesBefore, 10);
-      expect(find.text('10 minutes before'), findsOneWidget);
-    }
-  });
+      for (final enabled in [true, false]) {
+        await _tap(tester, 'Weight update reminders');
+        final saved = await repo.readFromServer(_uid);
+        expect(saved.weightEnabled, enabled);
+        expect(saved.mealEnabled, isTrue);
+        expect(saved.mealMinutesBefore, 10);
+        expect(find.text('10 minutes before'), findsOneWidget);
+      }
+    },
+  );
 }

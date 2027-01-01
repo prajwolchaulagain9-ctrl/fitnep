@@ -52,140 +52,129 @@ class _MockWeightRepository extends WeightRepository {
 }
 
 void main() {
-  group('weight chart periods', () {
-    final records = [
-      _daysAgo('v5', 1, 70.2),
-      _daysAgo('v4', 3, 70.8),
-      _daysAgo('v3', 20, 71.5),
-      _daysAgo('v2', 100, 73),
-      // Two weights on one Nepal day: only the later one is plotted.
-      _daysAgo('v1', 100, 74, earlier: true),
-    ];
+  final records = [
+    _daysAgo('v5', 1, 70.2),
+    _daysAgo('v4', 3, 70.8),
+    _daysAgo('v3', 20, 71.5),
+    _daysAgo('v2', 100, 73),
+    // Two weights on one Nepal day: only the later one is plotted.
+    _daysAgo('v1', 100, 74, earlier: true),
+  ];
 
-    // Reading weight history is an audited health read, so changing the period
-    // must not read it again.
-    testWidgets(
-      "Given the wellness page, when it opens, then it defaults to 7 days and switches periods without reloading",
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final api = _HistoryApi(records);
-        await tester.pumpWidget(_app(api));
-        await tester.pumpAndSettle();
-        await _showMeasurement(tester, _chart);
-        await tester.pumpAndSettle();
+  // Reading weight history is an audited health read, so changing the period
+  // must not read it again.
+  testWidgets(
+    "Given the wellness page, when it opens, then it defaults to 7 days and switches periods without reloading",
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final api = _HistoryApi(records);
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      await _showMeasurement(tester, _chart);
+      await tester.pumpAndSettle();
 
-        expect(_selectedPeriod(tester), WeightPeriod.week);
-        expect(_chartDates(tester), [_dayAgo(3), _dayAgo(1)]);
-        expect(_chartValues(tester), [70.8, 70.2]);
-        final chart = tester.widget<TrendLineChart>(_chart);
-        expect(chart.showValueAxis, isTrue);
-        expect(chart.interactive, isTrue);
-        expect(chart.unit, ' kg');
-        expect(
-          tester.getSemantics(_chart).label,
-          startsWith('Weight trend, last 7 days. 2 entries from '),
-        );
+      expect(_selectedPeriod(tester), WeightPeriod.week);
+      expect(_chartDates(tester), [_dayAgo(3), _dayAgo(1)]);
+      expect(_chartValues(tester), [70.8, 70.2]);
+      final chart = tester.widget<TrendLineChart>(_chart);
+      expect(chart.showValueAxis, isTrue);
+      expect(chart.interactive, isTrue);
+      expect(chart.unit, ' kg');
+      expect(
+        tester.getSemantics(_chart).label,
+        startsWith('Weight trend, last 7 days. 2 entries from '),
+      );
 
-        await _choose(tester, WeightPeriod.month);
-        expect(_selectedPeriod(tester), WeightPeriod.month);
-        expect(_chartDates(tester), [_dayAgo(20), _dayAgo(3), _dayAgo(1)]);
+      await _choose(tester, WeightPeriod.month);
+      expect(_selectedPeriod(tester), WeightPeriod.month);
+      expect(_chartDates(tester), [_dayAgo(20), _dayAgo(3), _dayAgo(1)]);
 
-        await _choose(tester, WeightPeriod.allTime);
-        expect(_selectedPeriod(tester), WeightPeriod.allTime);
-        expect(_chartDates(tester), [
-          _dayAgo(100),
-          _dayAgo(20),
-          _dayAgo(3),
-          _dayAgo(1),
-        ]);
-        expect(_chartValues(tester), [73, 71.5, 70.8, 70.2]);
+      await _choose(tester, WeightPeriod.allTime);
+      expect(_selectedPeriod(tester), WeightPeriod.allTime);
+      expect(_chartDates(tester), [
+        _dayAgo(100),
+        _dayAgo(20),
+        _dayAgo(3),
+        _dayAgo(1),
+      ]);
+      expect(_chartValues(tester), [73, 71.5, 70.8, 70.2]);
 
-        await _choose(tester, WeightPeriod.week);
-        expect(_chartDates(tester), hasLength(2));
-        await _showMeasurement(tester, find.text('Weight · 74 kg'));
-        expect(find.byIcon(Icons.straighten_outlined), findsNWidgets(5));
-        expect(api.paths, hasLength(1), reason: 'periods never reload');
-        semantics.dispose();
-      },
-    );
-  });
+      await _choose(tester, WeightPeriod.week);
+      expect(_chartDates(tester), hasLength(2));
+      await _showMeasurement(tester, find.text('Weight · 74 kg'));
+      expect(find.byIcon(Icons.straighten_outlined), findsNWidgets(5));
+      expect(api.paths, hasLength(1), reason: 'periods never reload');
+      semantics.dispose();
+    },
+  );
 
-  group('meal adherence', () {
-    // The server calculates the percentages; the app only shows them. Meals
-    // that are not due yet must not look missed.
-    testWidgets(
-      "Given meal adherence, when it shows, then it shows today so far, upcoming meals, and past days",
-      (tester) async {
-        final semantics = tester.ensureSemantics();
-        final api = _HistoryApi(const [], adherence: _weekWithPlan);
-        await tester.pumpWidget(_app(api));
-        await tester.pumpAndSettle();
-        expect(api.adherenceQueries, [
-          {'from': '2026-12-12', 'to': '2026-12-18'},
-        ]);
-        await _showAdherence(tester, _adherence);
-        final card = find.descendant(
-          of: _adherence,
-          matching: find.byType(Text),
-        );
-        String texts() => tester
-            .widgetList<Text>(card)
-            .map((text) => text.data ?? '')
-            .join(' | ');
+  // The server calculates the percentages; the app only shows them. Meals
+  // that are not due yet must not look missed.
+  testWidgets(
+    "Given meal adherence, when it shows, then it shows today so far, upcoming meals, and past days",
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final api = _HistoryApi(const [], adherence: _weekWithPlan);
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
+      expect(api.adherenceQueries, [
+        {'from': '2026-12-12', 'to': '2026-12-18'},
+      ]);
+      await _showAdherence(tester, _adherence);
+      final card = find.descendant(of: _adherence, matching: find.byType(Text));
+      String texts() => tester
+          .widgetList<Text>(card)
+          .map((text) => text.data ?? '')
+          .join(' | ');
 
-        // Today is provisional and labelled so.
-        expect(find.text('So far today'), findsOneWidget);
-        expect(find.text('In progress'), findsOneWidget);
-        expect(find.text('50%'), findsOneWidget);
-        expect(
-          find.text(
-            '1 meal is not due yet. It is not counted until its time has '
-            'passed or you record it.',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .getSemantics(
-                find.byKey(const Key('client_wellness_adherence_today')),
-              )
-              .label,
-          'So far today, 50 percent. 1 logged, 0 skipped, 1 not recorded, '
-          '1 upcoming.',
-        );
-        // Past days use the server's percentages, newest first.
-        expect(find.text('67%'), findsOneWidget);
-        expect(find.text('0%'), findsOneWidget);
-        expect(find.text('No plan'), findsNWidgets(4));
-        expect(find.text('Upcoming 1'), findsOneWidget);
-        expect(find.text('Upcoming 0'), findsNothing);
-        expect(find.text('Logged 2'), findsOneWidget);
-        expect(find.text('Skipped 1'), findsOneWidget);
-        final localizations = MaterialLocalizations.of(
-          tester.element(find.byType(ClientWellnessPage)),
-        );
-        final dec17 = localizations.formatMediumDate(
-          DateTime.utc(2026, 12, 17),
-        );
-        final dec12 = localizations.formatMediumDate(
-          DateTime.utc(2026, 12, 12),
-        );
-        expect(
-          tester
-              .getSemantics(
-                find.byKey(
-                  const ValueKey('client_wellness_adherence_day_2026-12-17'),
-                ),
-              )
-              .label,
-          '$dec17, 67 percent. 2 logged, 1 skipped, 0 not recorded.',
-        );
-        expect(texts().indexOf(dec17), lessThan(texts().indexOf(dec12)));
-        expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
-        semantics.dispose();
-      },
-    );
-  });
+      // Today is provisional and labelled so.
+      expect(find.text('So far today'), findsOneWidget);
+      expect(find.text('In progress'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      expect(
+        find.text(
+          '1 meal is not due yet. It is not counted until its time has '
+          'passed or you record it.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSemantics(
+              find.byKey(const Key('client_wellness_adherence_today')),
+            )
+            .label,
+        'So far today, 50 percent. 1 logged, 0 skipped, 1 not recorded, '
+        '1 upcoming.',
+      );
+      // Past days use the server's percentages, newest first.
+      expect(find.text('67%'), findsOneWidget);
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('No plan'), findsNWidgets(4));
+      expect(find.text('Upcoming 1'), findsOneWidget);
+      expect(find.text('Upcoming 0'), findsNothing);
+      expect(find.text('Logged 2'), findsOneWidget);
+      expect(find.text('Skipped 1'), findsOneWidget);
+      final localizations = MaterialLocalizations.of(
+        tester.element(find.byType(ClientWellnessPage)),
+      );
+      final dec17 = localizations.formatMediumDate(DateTime.utc(2026, 12, 17));
+      final dec12 = localizations.formatMediumDate(DateTime.utc(2026, 12, 12));
+      expect(
+        tester
+            .getSemantics(
+              find.byKey(
+                const ValueKey('client_wellness_adherence_day_2026-12-17'),
+              ),
+            )
+            .label,
+        '$dec17, 67 percent. 2 logged, 1 skipped, 0 not recorded.',
+      );
+      expect(texts().indexOf(dec17), lessThan(texts().indexOf(dec12)));
+      expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+      semantics.dispose();
+    },
+  );
 }
 
 Widget _app(

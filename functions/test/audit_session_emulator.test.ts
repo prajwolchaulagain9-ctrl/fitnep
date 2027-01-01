@@ -24,7 +24,7 @@ const emulatorDescribe = authHost && firestoreHost ? describe : describe.skip;
 const buildSha = "6f0c245a96be24dcc4e3247e46f5a6e4890b41f6";
 const password = "SyntheticFitnep123!";
 
-emulatorDescribe("Day 1 persisted audit and platform sessions", () => {
+emulatorDescribe("Given verified sessions, when accounts interact with audit records, then the server controls session history", () => {
   let firebase: App;
   let auth: Auth;
   let firestore: Firestore;
@@ -103,7 +103,7 @@ emulatorDescribe("Day 1 persisted audit and platform sessions", () => {
 
   // A Firebase token alone is not a session. An ended session stays ended until a new sign-in, and the audit
   // log must never hold a token or session ID that could be reused.
-  it("a verified session persists server-owned audit metadata and cannot be forged or reopened after logout", async () => {
+  it("Given a verified session, when it starts and ends, then server audit data resists forgery and logout is final", async () => {
     await request(api).get("/healthz").expect(200);
     await request(api).post("/sessions/start").send({}).expect(401);
     const session = await start();
@@ -133,7 +133,7 @@ emulatorDescribe("Day 1 persisted audit and platform sessions", () => {
 
   // Only real use keeps a session alive. Otherwise an unattended phone that refreshes by itself would stay
   // signed in for ever.
-  it("polling, repeated start and API reconstruction do not reset human inactivity", async () => {
+  it("Given an idle session, when polling, restart or API reconstruction occurs, then inactivity continues", async () => {
     const session = await start();
     const account = firestore.doc("users/day1-client-a");
     const projectedActivity = async () => ((await account.get()).get("last_activity_at") as Timestamp).toMillis();
@@ -163,7 +163,7 @@ emulatorDescribe("Day 1 persisted audit and platform sessions", () => {
   });
 
   // An audit log is only evidence while nobody, not even an admin, can write or change it.
-  it("app accounts cannot append, read, modify or delete audit/session documents through the SDK", async () => {
+  it("Given an app account, when it accesses audit or session documents through the SDK, then all reads and writes fail", async () => {
     const session = await start();
     const admin = await start("day1-admin");
     const events = await firestore.collection("audit_events").get();

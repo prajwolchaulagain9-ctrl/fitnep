@@ -32,7 +32,7 @@ function fixture() {
 
 // Regression protection: body photos have their own consent. Only the client and the current dietitian may
 // see them, never staff, admins or an earlier dietitian.
-it("keeps progress photos between the owner and current dietitian with separate consent", async () => {
+it("Given progress photos, when access is requested, then separate consent limits sharing to the owner and current dietitian", async () => {
   const { access, state } = fixture();
   for (const actor of [client, dietitian]) await access.assertCanRead(actor, client.uid, "shareProgressPhotos");
   for (const actor of [otherClient, staff, admin]) {
@@ -51,7 +51,7 @@ it("keeps progress photos between the owner and current dietitian with separate 
 
 // Regression protection: every health read must be recorded. If the audit entry cannot be saved, the data is
 // not returned either.
-it("returns no health result when authorization or audit persistence fails", async () => {
+it("Given a health request, when authorization or audit storage fails, then no result is returned", async () => {
   const { access } = fixture();
   let loaded = false;
   const reader = new AuditedHealthReadService(access, {

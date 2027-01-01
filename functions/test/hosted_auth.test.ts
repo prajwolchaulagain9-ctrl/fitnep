@@ -12,7 +12,7 @@ const environment = { FIREBASE_WEB_API_KEY: "synthetic-public-project-key" };
 
 // The answer must not tell a stranger whether an address has an account. A broken e-mail set-up is still
 // reported, or nobody would notice it.
-it("hosted recovery preserves enumeration protection without hiding configuration failures", async () => {
+it("Given hosted recovery, when an address is submitted, then account existence stays private and configuration errors surface", async () => {
   for (const failure of ["EMAIL_NOT_FOUND", "USER_DISABLED"]) {
     const app = mountHostedAuth(auth, firestore, verifier, environment,
       async () => new Response(JSON.stringify({ error: { message: failure } }), { status: 400 }));
@@ -24,7 +24,7 @@ it("hosted recovery preserves enumeration protection without hiding configuratio
   await request(app).post("/auth/recovery/request").send({ email: "synthetic@fitnep.test" }).expect(503);
 });
 // Reset codes must not appear in answers, and callers cannot choose a role or another person's account.
-it("expired reset codes and unsupported payloads cannot succeed or leak upstream details", async () => {
+it("Given expired reset codes or unsupported payloads, when recovery runs, then requests fail without upstream details", async () => {
   const app = mountHostedAuth(auth, firestore, verifier, environment,
     async () => new Response(JSON.stringify({ error: { message: "EXPIRED_OOB_CODE" } }), { status: 400 }));
   const response = await request(app).post("/auth/recovery/verify").send({ code: "expired-synthetic-code" }).expect(404);

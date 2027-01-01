@@ -103,13 +103,12 @@ Map<String, dynamic> _exception(
 };
 
 void main() {
-  group('missing checkout', () {
-    // Attendance decides paid hours, so an admin's time needs a reason the
-    // staff member can read and a separate internal note. Cancelling must send
-    // nothing.
-    testWidgets('a verified finish time needs a reason and a confirmation', (
-      tester,
-    ) async {
+  // Attendance decides paid hours, so an admin's time needs a reason the
+  // staff member can read and a separate internal note. Cancelling must send
+  // nothing.
+  testWidgets(
+    'Given a missing finish time, when an admin verifies it, then a reason and confirmation are required',
+    (tester) async {
       final api = _Server([_missing()]);
       await _open(tester, api);
       await _tap(tester, _card('m'));
@@ -176,8 +175,8 @@ void main() {
       // Back on the list, it no longer waits.
       await _tap(tester, find.byType(BackButton));
       expect(find.byKey(const Key('attendance_review_empty')), findsOneWidget);
-    });
-  });
+    },
+  );
 }
 
 String _plain(String text) => text.replaceAll('\u202f', ' ');

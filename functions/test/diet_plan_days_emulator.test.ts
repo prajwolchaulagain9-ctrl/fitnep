@@ -26,7 +26,7 @@ function catalogueDetails(foodId: string) {
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Day-wise diet plan content across the real workflow", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given a day-wise diet plan, when it moves through review, then publication and food safety rules apply", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
@@ -124,7 +124,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // Publishing the first plan opens the chat for good. Later plans must not move that date or create a second
   // conversation.
-  it("records the Support Chat unlock when the first valid plan is published and never changes it", async () => {
+  it("Given a locked Support Chat, when valid plans are published, then only the first publication sets the unlock time", async () => {
     const conversation = chatUnlock();
     const first = await submittedPlan("First plan");
     const second = await submittedPlan("Second plan");
@@ -183,7 +183,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // While a revision is written or reviewed, the client keeps seeing the published plan and never unapproved
   // advice.
-  it("sends a revised plan through review, return and publication without exposing drafts", async () => {
+  it("Given a revised plan, when reviewers return and publish it, then drafts stay private", async () => {
     const plansPath = "/clients/client/diet-plans";
     const created = await request(api).post(plansPath).set(bearer("dietitian"))
       .send({ title: "Reviewed plan", description: "Initial guidance.", draft: true,
@@ -350,7 +350,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
 
   // A reason belongs to a food in this plan. Once every use was removed, adding the food again is a new
   // decision and needs a new reason.
-  it("needs a new reason when a food is removed everywhere and added back, in both layouts", async () => {
+  it("Given a food removed from every meal, when it is added back, then both layouts require a new reason", async () => {
     await db.doc("client_intakes/client").update({ allergies: ["Milk", "Peanuts"] });
     type Item = Record<string, unknown>;
     // Two more foods with the catalogue food's name but their own IDs. The custom one has two conflicts.

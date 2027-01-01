@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   // Protects the approved palette and the WCAG AA contrast: 4.5:1 for text, 3:1
   // for control outlines.
-  test('FitNep palettes keep text and controls readable in both modes', () {
+  test('Given both FitNep palettes, when text and controls render, then contrast keeps them readable', () {
     expect(AppTheme.light.scaffoldBackgroundColor, const Color(0xFFF5F5EC));
     expect(AppTheme.light.colorScheme.primary, const Color(0xFF52613B));
     expect(AppTheme.dark.scaffoldBackgroundColor, const Color(0xFF0B0C0F));

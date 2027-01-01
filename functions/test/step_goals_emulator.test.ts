@@ -18,7 +18,7 @@ const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
 const path = "/clients/client/step-goal";
 
-suite("A client's own daily step goal with Firestore transactions", () => {
+suite("Given a private step goal, when activity sharing changes, then only the owner retains access", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;
@@ -70,7 +70,7 @@ suite("A client's own daily step goal with Firestore transactions", () => {
     .set(bearer("client")).send({ share_activity_data }).expect(200);
 
   // Sharing activity shares the steps, never the goal: that is private even from the care team.
-  it("belongs to its client alone, also while activity is shared", async () => {
+  it("Given shared activity, when another account requests step goals, then only the client has access", async () => {
     await save(8000, 0).expect(200);
     for (const shared of [true, false]) {
       await shareActivity(shared);

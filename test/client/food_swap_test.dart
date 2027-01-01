@@ -148,32 +148,33 @@ const screening =
 void main() {
   registerSwapRestrictionFlow();
 
-  testWidgets('Preview without options explains the reason it was given', (
-    tester,
-  ) async {
-    for (final (reason, title) in [
-      ('restrictions-conflict', 'No compatible alternatives'),
-      ('restriction-information-required', 'More information needed'),
-      (null, 'No approved swap with matching calories'),
-      ('future-reason', 'No approved swap with matching calories'),
-      (42, 'No approved swap with matching calories'),
-    ]) {
-      await tester.pumpWidget(const SizedBox());
-      await _openSwap(
-        tester,
-        _Api()..options = {'options': [], 'empty_reason': ?reason},
-      );
-      expect(find.textContaining(title), findsOneWidget, reason: '$reason');
-      expect(find.text('Confirm swap'), findsNothing);
-      expect(find.text(screening), findsNothing);
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-      expect(find.byType(FoodSwapButton), findsOneWidget);
-    }
-  });
+  testWidgets(
+    'Given no swap options, when the preview opens, then the supplied reason appears',
+    (tester) async {
+      for (final (reason, title) in [
+        ('restrictions-conflict', 'No compatible alternatives'),
+        ('restriction-information-required', 'More information needed'),
+        (null, 'No approved swap with matching calories'),
+        ('future-reason', 'No approved swap with matching calories'),
+        (42, 'No approved swap with matching calories'),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await _openSwap(
+          tester,
+          _Api()..options = {'options': [], 'empty_reason': ?reason},
+        );
+        expect(find.textContaining(title), findsOneWidget, reason: '$reason');
+        expect(find.text('Confirm swap'), findsNothing);
+        expect(find.text(screening), findsNothing);
+        await tester.tap(find.byTooltip('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(FoodSwapButton), findsOneWidget);
+      }
+    },
+  );
 
   testWidgets(
-    'Sign-in, access and connection failures keep their own message',
+    'Given sign-in, access or connection failures, when a swap fails, then each shows its own message',
     (tester) async {
       for (final (status, type, message) in [
         (401, DioExceptionType.badResponse, 'Your session has ended.'),
@@ -211,7 +212,7 @@ void main() {
 
   for (final version in [2, 3]) {
     testWidgets(
-      'Stale swap reloads Meals before previewing against v$version',
+      'Given a stale swap, when Meals reloads, then the next preview uses v$version',
       (tester) async {
         final api = _Api()..confirmation = Completer();
         final latest = Completer<ClientMealSchedule>();
@@ -266,120 +267,118 @@ void main() {
     );
   }
 
-  testWidgets('Swap search fits at 320 pixels with large text and a keyboard', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 640);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetViewInsets);
-    final api = _Api()
-      ..options = {
-        ...preview,
-        'restrictions_checked': true,
-        'options': [
-          for (var i = 0; i < 6; i++)
-            {
-              'token': '$i',
-              'replacement': {...quinoa, 'name': 'Quinoa $i'},
-            },
-        ],
-      };
-    await _openSwap(tester, api, theme: AppTheme.dark, largeText: true);
-    final search = find.byType(TextField);
-    await tester.ensureVisible(search);
-    await tester.showKeyboard(search);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 270);
-    await tester.enterText(search, 'dahi');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('No matches'), findsOneWidget);
-    expect(find.text('No compatible alternatives'), findsNothing);
-    expect(find.text(screening), findsNothing);
-    await tester.enterText(search, 'quinoa 1');
-    await tester.pumpAndSettle();
-    final matching = find.text('Quinoa 1');
-    await tester.ensureVisible(matching);
-    await tester.tap(matching);
-    tester.view.resetViewInsets();
-    await tester.pumpAndSettle();
-    expect(find.text('Confirm swap').hitTestable(), findsOneWidget);
-    expect(find.text('Quinoa 0'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  test(
-    'API transport keeps swap codes, authorization, and network failures',
-    () async {
-      final dio = Dio(BaseOptions(baseUrl: 'https://example.test/'));
-      addTearDown(dio.close);
-      final container = ProviderContainer(
-        overrides: [
-          authorizationRepositoryProvider.overrideWithValue(
-            AuthorizationRepository(dio, _Firestore()),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final day = clientMealDayFromJson(schedule)!;
-      for (final (status, code) in [
-        (400, 'restrictions-conflict'),
-        (400, 'restriction-information-required'),
-        (400, 'swap-unavailable'),
-        (401, 'unauthenticated'),
-        (403, 'permission-denied'),
-        (null, null),
-      ]) {
-        final type = status == null
-            ? DioExceptionType.connectionError
-            : DioExceptionType.badResponse;
-        final interceptor = InterceptorsWrapper(
-          onRequest: (options, handler) {
-            handler.reject(
-              DioException(
-                requestOptions: options,
-                type: type,
-                response: status == null
-                    ? null
-                    : Response(
-                        requestOptions: options,
-                        statusCode: status,
-                        data: {'code': code, 'error': 'Server error.'},
-                      ),
-              ),
-            );
-          },
-        );
-        dio.interceptors.add(interceptor);
-        await expectLater(
-          container.read(foodSwapProvider)(
-            'client',
-            day,
-            'meal-0',
-            0,
-            token: 'token',
-          ),
-          throwsA(
-            isA<AuthorizationRequestFailure>()
-                .having((error) => error.apiCode, 'code', code)
-                .having(
-                  (error) => error.isAccessDenied,
-                  'access denied',
-                  status == 401 || status == 403,
-                )
-                .having(
-                  (error) => error.isConnectionFailure,
-                  'connection failure',
-                  status == null,
-                ),
-          ),
-        );
-        dio.interceptors.remove(interceptor);
-      }
+  testWidgets(
+    'Given a 320 pixel screen with large text, when the keyboard opens, then swap search fits',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      final api = _Api()
+        ..options = {
+          ...preview,
+          'restrictions_checked': true,
+          'options': [
+            for (var i = 0; i < 6; i++)
+              {
+                'token': '$i',
+                'replacement': {...quinoa, 'name': 'Quinoa $i'},
+              },
+          ],
+        };
+      await _openSwap(tester, api, theme: AppTheme.dark, largeText: true);
+      final search = find.byType(TextField);
+      await tester.ensureVisible(search);
+      await tester.showKeyboard(search);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 270);
+      await tester.enterText(search, 'dahi');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No matches'), findsOneWidget);
+      expect(find.text('No compatible alternatives'), findsNothing);
+      expect(find.text(screening), findsNothing);
+      await tester.enterText(search, 'quinoa 1');
+      await tester.pumpAndSettle();
+      final matching = find.text('Quinoa 1');
+      await tester.ensureVisible(matching);
+      await tester.tap(matching);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm swap').hitTestable(), findsOneWidget);
+      expect(find.text('Quinoa 0'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 
-  test('the daily view changes only the selected meal and keeps the published plan', () {
+  test('Given a swap request, when transport errors occur, then swap codes, authorization and network failures remain distinct', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'https://example.test/'));
+    addTearDown(dio.close);
+    final container = ProviderContainer(
+      overrides: [
+        authorizationRepositoryProvider.overrideWithValue(
+          AuthorizationRepository(dio, _Firestore()),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final day = clientMealDayFromJson(schedule)!;
+    for (final (status, code) in [
+      (400, 'restrictions-conflict'),
+      (400, 'restriction-information-required'),
+      (400, 'swap-unavailable'),
+      (401, 'unauthenticated'),
+      (403, 'permission-denied'),
+      (null, null),
+    ]) {
+      final type = status == null
+          ? DioExceptionType.connectionError
+          : DioExceptionType.badResponse;
+      final interceptor = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          handler.reject(
+            DioException(
+              requestOptions: options,
+              type: type,
+              response: status == null
+                  ? null
+                  : Response(
+                      requestOptions: options,
+                      statusCode: status,
+                      data: {'code': code, 'error': 'Server error.'},
+                    ),
+            ),
+          );
+        },
+      );
+      dio.interceptors.add(interceptor);
+      await expectLater(
+        container.read(foodSwapProvider)(
+          'client',
+          day,
+          'meal-0',
+          0,
+          token: 'token',
+        ),
+        throwsA(
+          isA<AuthorizationRequestFailure>()
+              .having((error) => error.apiCode, 'code', code)
+              .having(
+                (error) => error.isAccessDenied,
+                'access denied',
+                status == 401 || status == 403,
+              )
+              .having(
+                (error) => error.isConnectionFailure,
+                'connection failure',
+                status == null,
+              ),
+        ),
+      );
+      dio.interceptors.remove(interceptor);
+    }
+  });
+
+  test('Given a published plan, when a daily meal is swapped, then only the selected meal changes', () {
     final day = clientMealDayFromJson({
       ...schedule,
       'food_swaps': [
@@ -401,7 +400,7 @@ void main() {
 
   // Legacy IDs belong to another catalogue, so sending one could look up the
   // wrong food's alternatives.
-  test('only nutrition catalogue foods carry an ID for alternatives', () {
+  test('Given foods from different sources, when alternatives are requested, then only nutrition catalogue foods carry an ID', () {
     final day = clientMealDayFromJson({
       ...schedule,
       'plan': {
@@ -444,7 +443,7 @@ void main() {
   });
 
   testWidgets(
-    'review compares both servings and sends only the selected token on confirmation',
+    'Given a swap review, when the client compares servings and confirms, then only the selected token is sent',
     (tester) async {
       final api = _Api();
       await _openSwap(tester, api);
@@ -488,24 +487,25 @@ void main() {
     },
   );
 
-  testWidgets('confirmation completing during dismissal leaves meals open', (
-    tester,
-  ) async {
-    final pending = Completer<Map<String, dynamic>>();
-    final api = _Api()..confirmation = pending;
-    await _openSwap(tester, api);
-    await tester.tap(find.text('Quinoa'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm swap'));
-    await tester.pump();
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pump();
-    pending.complete({'confirmed': true});
-    await tester.pumpAndSettle();
-    expect(find.byType(FoodSwapButton), findsOneWidget);
-    expect(find.text('Review swap'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'Given a pending confirmation, when it completes during dismissal, then Meals stays open',
+    (tester) async {
+      final pending = Completer<Map<String, dynamic>>();
+      final api = _Api()..confirmation = pending;
+      await _openSwap(tester, api);
+      await tester.tap(find.text('Quinoa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm swap'));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump();
+      pending.complete({'confirmed': true});
+      await tester.pumpAndSettle();
+      expect(find.byType(FoodSwapButton), findsOneWidget);
+      expect(find.text('Review swap'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void registerSwapRestrictionFlow({bool resizeView = true}) {
@@ -526,7 +526,7 @@ void registerSwapRestrictionFlow({bool resizeView = true}) {
     ),
   ]) {
     testWidgets(
-      'Recovers from $reason without reusing the rejected selection',
+      'Given a swap rejected for $reason, when the client recovers, then the rejected selection is discarded',
       (tester) async {
         if (resizeView) {
           tester.view.devicePixelRatio = 1;

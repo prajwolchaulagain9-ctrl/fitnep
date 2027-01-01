@@ -23,7 +23,7 @@ const attachmentError = (status: number) => (error: unknown) =>
 
 // Regression protection: the file's real content must match its name and type, so a disguised or oversized
 // file never reaches the other person.
-it("rejects empty, oversized, unsupported, mismatched and corrupt image uploads", async () => {
+it("Given empty, oversized, unsupported, mismatched or corrupt images, when chat uploads run, then validation rejects them", async () => {
   const input = await png();
   await assert.rejects(prepareSupportChatAttachment("file.png", "image/png", Buffer.alloc(0)), attachmentError(400));
   await assert.rejects(prepareSupportChatAttachment("file.png", "image/png",
@@ -41,7 +41,7 @@ it("rejects empty, oversized, unsupported, mismatched and corrupt image uploads"
 
 // Regression protection: a PDF can carry scripts or hidden files. Such a file must be refused before anyone
 // can open it.
-it("rejects malformed or active PDFs before storage", async () => {
+it("Given malformed or active PDFs, when chat uploads run, then validation rejects them before storage", async () => {
   const input = await pdf();
   for (const bytes of [await png(), input.subarray(0, 40), await pdf(true)]) {
     await assert.rejects(prepareSupportChatAttachment("Notes.pdf", "application/pdf", bytes), attachmentError(400));

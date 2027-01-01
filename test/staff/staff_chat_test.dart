@@ -15,40 +15,39 @@ import '../support/support_chat_server.dart';
 const _input = Key('staff_chat_input');
 
 void main() {
-  group('escalating a concern', () {
-    const submit = Key('chat_escalation_submit');
-    const reason = Key('chat_escalation_reason');
-    Finder choice(String id) => find.byKey(Key('chat_escalation_message_$id'));
-    FakeSupportChatServer thread() => FakeSupportChatServer()
-      ..pages = {
-        null: (
-          [
-            chatText('m1', 'Breakfast makes me unwell'),
-            chatText('m2', 'Hello', sender: 'staff-1', role: 'staff'),
-            chatText('m3', 'An answer', sender: 'd1', role: 'dietitian'),
-            chatPhoto('photo-1'),
-            chatText('m4', 'Can I swap the oats?'),
-          ],
-          null,
-        ),
-      };
-    Future<void> openForm(WidgetTester tester) async {
-      await tester.tap(find.byKey(const Key('chat_escalate_concern')));
-      await tester.pumpAndSettle();
-    }
+  const submit = Key('chat_escalation_submit');
+  const reason = Key('chat_escalation_reason');
+  Finder choice(String id) => find.byKey(Key('chat_escalation_message_$id'));
+  FakeSupportChatServer thread() => FakeSupportChatServer()
+    ..pages = {
+      null: (
+        [
+          chatText('m1', 'Breakfast makes me unwell'),
+          chatText('m2', 'Hello', sender: 'staff-1', role: 'staff'),
+          chatText('m3', 'An answer', sender: 'd1', role: 'dietitian'),
+          chatPhoto('photo-1'),
+          chatText('m4', 'Can I swap the oats?'),
+        ],
+        null,
+      ),
+    };
+  Future<void> openForm(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('chat_escalate_concern')));
+    await tester.pumpAndSettle();
+  }
 
-    Future<void> tapShown(WidgetTester tester, Finder finder) async {
-      await tester.ensureVisible(finder);
-      await tester.pumpAndSettle();
-      await tester.tap(finder);
-      await tester.pumpAndSettle();
-    }
+  Future<void> tapShown(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
 
-    // Privacy: the dietitian receives what staff chose and nothing more, so no
-    // message may be selected beforehand.
-    testWidgets('shares the reason and only the client messages selected', (
-      tester,
-    ) async {
+  // Privacy: the dietitian receives what staff chose and nothing more, so no
+  // message may be selected beforehand.
+  testWidgets(
+    'Given selected client messages, when staff escalate the chat, then only those messages and the reason are shared',
+    (tester) async {
       final server = thread();
       await _open(tester, server);
       await openForm(tester);
@@ -82,32 +81,35 @@ void main() {
         ),
         findsOneWidget,
       );
-    });
-  });
+    },
+  );
 
   // Staff who are taken off a client must not keep reading a conversation that
   // was already open.
-  testWidgets('losing access hides messages already on screen', (tester) async {
-    final server = FakeSupportChatServer()
-      ..pages = {
-        null: ([chatText('m1', 'Private')], null),
-      };
-    await _open(tester, server);
-    expect(find.text('Private'), findsOneWidget);
-    server.historyStatus = 403;
-    await tester.tap(find.byTooltip('Refresh chat'));
-    await tester.pumpAndSettle();
-    expect(find.text('Private'), findsNothing);
-    expect(find.byKey(_input), findsNothing);
-    expect(
-      find.text(SupportChatScreenText.staffUnavailableTitle),
-      findsOneWidget,
-    );
-    expect(
-      find.text(SupportChatScreenText.staffUnavailableMessage),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'Given visible chat messages, when staff lose access, then the messages disappear',
+    (tester) async {
+      final server = FakeSupportChatServer()
+        ..pages = {
+          null: ([chatText('m1', 'Private')], null),
+        };
+      await _open(tester, server);
+      expect(find.text('Private'), findsOneWidget);
+      server.historyStatus = 403;
+      await tester.tap(find.byTooltip('Refresh chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Private'), findsNothing);
+      expect(find.byKey(_input), findsNothing);
+      expect(
+        find.text(SupportChatScreenText.staffUnavailableTitle),
+        findsOneWidget,
+      );
+      expect(
+        find.text(SupportChatScreenText.staffUnavailableMessage),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Future<void> _open(

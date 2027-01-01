@@ -8,7 +8,7 @@ const food = (food_id: string, amount = 100) => resolvePlanFoodItems([{ food_id,
 const rice = food("bhat-cooked", 200);
 const quinoa = food("quinoa-cooked");
 
-it("matches a Nepal catalogue portion against USDA nutrition and checks the rounded amount", () => {
+it("Given a Nepal catalogue portion, when USDA nutrition is matched, then the rounded serving is checked", () => {
   const match = matchServing(rice, quinoa, 0)!;
   assert.equal(match.original.kcal, 258);
   assert.equal(match.replacement.amount, 215);
@@ -19,7 +19,7 @@ it("matches a Nepal catalogue portion against USDA nutrition and checks the roun
   assert.ok(matchServing(food("bhat-cooked", 0.01), quinoa, 10));
 });
 
-it("checks tolerance at the precision each caller can display", () => {
+it("Given different display precisions, when callers compare servings, then tolerance follows displayed precision", () => {
   const small = food("bhat-cooked", 1.4);
   assert.equal(matchServing(small, quinoa, 5)?.replacement.amount, 1.51);
   assert.equal(matchServing(small, quinoa, 5, 0), null);
@@ -28,20 +28,20 @@ it("checks tolerance at the precision each caller can display", () => {
   assert.equal(matchServing(food(rice.food_id, 0), quinoa), null);
 });
 
-it("keeps unique legacy names and declines ambiguous or unknown aliases", () => {
+it("Given legacy food names, when aliases resolve, then only unique matches survive", () => {
   assert.equal(alternativeSource("Rice")?.id, rice.food_id);
   assert.equal(alternativeSource("ओट्स"), undefined);
   assert.equal(alternativeSource("Unknown food"), undefined);
 });
 
 // An unsafe swap must never be offered, and an unclear answer never counts as safe.
-describe("allergy and dietary screening of alternatives", () => {
+describe("Given dietary declarations, when alternatives are screened, then allergens and restrictions are respected", () => {
   const saved = { client_id: "client", status: "submitted", allergies: [],
     restrictions: { dietary_restrictions: "None" } };
   const check = (id: string, data: Record<string, unknown> | undefined) =>
     savedAlternativeFilter("client", data)(catalogueFoodById(id)!);
 
-  it("requires usable persisted declarations and accepts explicit none and legacy records", () => {
+  it("Given persisted declarations, when screening runs, then unusable data fails while explicit none and legacy records pass", () => {
     const rice = "bhat-cooked";
     for (const data of [undefined, { ...saved, status: "draft" }, { ...saved, status: "information_requested" },
       { ...saved, client_id: "another-client" }, { ...saved, allergies: undefined },
@@ -56,7 +56,7 @@ describe("allergy and dietary screening of alternatives", () => {
     assert.equal(check("dahi-plain", { food_allergies: " दूध ", dietary_restrictions: "None" }), "restrictions-conflict");
   });
 
-  it("screens catalogue allergens by identity and keeps specific allergens distinct", () => {
+  it("Given catalogue allergens, when foods are screened, then specific identities remain distinct", () => {
     const examples = [
       ["  दूध  ", "dahi-plain", "bhat-cooked"],
       ["Doodh", "milk-buffalo", "bhat-cooked"],
@@ -82,7 +82,7 @@ describe("allergy and dietary screening of alternatives", () => {
     assert.equal(check("momo-paneer-cooked", { ...saved, allergies: ["soy; Milk and WHEAT"] }), "restrictions-conflict");
   });
 
-  it("combines diet markers and exclusions without enforcing ordinary preferences and dislikes", () => {
+  it("Given diet markers and exclusions, when foods are screened, then ordinary preferences and dislikes stay optional", () => {
     const submitted = { ...saved, submitted_at: "2026-01-01T00:00:00Z" };
     const data = { ...submitted, allergies: ["milk"], restrictions: "No sesame; Gluten-free",
       answers: { dietary_preference: "Vegetarian", disliked_foods: "Quinoa" },
@@ -104,7 +104,7 @@ describe("allergy and dietary screening of alternatives", () => {
     assert.equal(check("quinoa-cooked", { ...saved, restrictions: "Lactose intolerance" }), undefined);
   });
 
-  it("screens declared single-ingredient catalogue aliases without merging allergen identities", () => {
+  it("Given single-ingredient aliases, when foods are screened, then allergen identities stay separate", () => {
     const custom = { ...catalogueFoodById("bhat-cooked")!, id: "custom-" + "a".repeat(64),
       name: "Snack", is_custom: true };
     const screen = (allergy: string, tag: string) =>
@@ -127,7 +127,7 @@ describe("allergy and dietary screening of alternatives", () => {
     }
   });
 
-  it("requires information for unresolved tags and preserves explicit empty declarations", () => {
+  it("Given unresolved tags, when declarations are checked, then missing information differs from explicit empty values", () => {
     const custom = { ...catalogueFoodById("bhat-cooked")!, id: "custom-" + "a".repeat(64),
       name: "Snack", is_custom: true };
     const milk = savedAlternativeFilter("client", { ...saved, allergies: ["milk"] });
@@ -147,7 +147,7 @@ describe("allergy and dietary screening of alternatives", () => {
       { ...custom, allergen_tags: ["paneer"] }), "restrictions-conflict");
   });
 
-  it("uses custom food declarations without borrowing tags from a same-named catalogue food", () => {
+  it("Given a custom food with a catalogue namesake, when screening runs, then only custom declarations apply", () => {
     const rice = catalogueFoodById("bhat-cooked")!;
     const custom = { ...rice, id: "custom-" + "a".repeat(64), is_custom: true };
     const screen = savedAlternativeFilter("client", { ...saved, allergies: ["dairy", "cashew"] });

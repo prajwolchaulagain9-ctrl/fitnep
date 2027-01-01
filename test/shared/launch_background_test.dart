@@ -15,7 +15,7 @@ void main() {
     ('-night', AppTheme.dark),
   ]) {
     test(
-      'Android 12 ${theme.brightness.name} wordmark fits the mask without a badge',
+      'Given Android 12 in ${theme.brightness.name} mode, when the splash screen renders, then the wordmark fits the mask without a badge',
       () async {
         const resources = 'android/app/src/main/res';
         final styles = File('$resources/values$qualifier-v31/styles.xml');

@@ -74,131 +74,124 @@ class FakeAuthorizationRepository extends Fake
 }
 
 void main() {
-  group('WeightRequestController', () {
-    // The request must name the right client and staff member and start as
-    // pending.
-    test("Given update data, when requestUpdate runs, then it creates a weight update request", () async {
-      final repository = FakeAuthorizationRepository();
-      final controller = WeightRequestController();
+  // The request must name the right client and staff member and start as
+  // pending.
+  test("Given weight update data, when WeightRequestController.requestUpdate runs, then it creates a weight update request", () async {
+    final repository = FakeAuthorizationRepository();
+    final controller = WeightRequestController();
 
-      final request = await controller.requestUpdate(
-        WeightRequestParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-          message: 'Please record your weight.',
-        ),
-      );
+    final request = await controller.requestUpdate(
+      WeightRequestParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+        message: 'Please record your weight.',
+      ),
+    );
 
-      expect(request.id, 'req-001');
-      expect(request.status, WeightUpdateRequestStatus.pending);
-      expect(repository.lastRequestUpdate?.clientId, 'client-1');
-      expect(repository.lastRequestUpdate?.staffId, 'staff-1');
-      expect(
-        repository.lastRequestUpdate?.message,
-        'Please record your weight.',
-      );
-    });
-
-    // This only checks that completing a request does not fail. The fake
-    // repository keeps no status, so the saved result is not checked here.
-    test("Given a weight update request, when completeRequest runs, then the request is marked completed", () async {
-      final repository = FakeAuthorizationRepository();
-      final controller = WeightRequestController();
-
-      await controller.completeRequest(
-        WeightRequestParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-          requestId: 'req-001',
-        ),
-      );
-
-      // Should not throw
-      expect(true, isTrue);
-    });
+    expect(request.id, 'req-001');
+    expect(request.status, WeightUpdateRequestStatus.pending);
+    expect(repository.lastRequestUpdate?.clientId, 'client-1');
+    expect(repository.lastRequestUpdate?.staffId, 'staff-1');
+    expect(repository.lastRequestUpdate?.message, 'Please record your weight.');
   });
 
-  group('WeightEntryController', () {
-    // Staff may enter a weight only while the client's permission is active;
-    // the next test covers the refusal.
-    test("Given an active weight permission, when hasActivePermission runs, then it returns true", () async {
-      final repository = FakeAuthorizationRepository();
-      repository.permissions = [
-        WeightEntryPermission(
-          id: 'perm-001',
-          clientId: 'client-1',
-          staffId: 'staff-1',
-          grantedAt: DateTime.utc(2026, 12, 18, 8, 0),
-          expiresAt: DateTime.utc(2027, 12, 18, 8, 0),
-          isActive: true,
-        ),
-      ];
+  // This only checks that completing a request does not fail. The fake
+  // repository keeps no status, so the saved result is not checked here.
+  test("Given a weight update request, when WeightRequestController.completeRequest runs, then the request is marked completed", () async {
+    final repository = FakeAuthorizationRepository();
+    final controller = WeightRequestController();
 
-      final controller = WeightEntryController();
-      final hasPermission = await controller.hasActivePermission(
-        WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-      );
+    await controller.completeRequest(
+      WeightRequestParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+        requestId: 'req-001',
+      ),
+    );
 
-      expect(hasPermission, isTrue);
-    });
+    // Should not throw
+    expect(true, isTrue);
+  });
 
-    test("Given no active weight permission, when hasActivePermission runs, then it returns false", () async {
-      final repository = FakeAuthorizationRepository();
-      repository.permissions = [];
+  // Staff may enter a weight only while the client's permission is active;
+  // the next test covers the refusal.
+  test("Given an active weight permission, when WeightEntryController.hasActivePermission runs, then it returns true", () async {
+    final repository = FakeAuthorizationRepository();
+    repository.permissions = [
+      WeightEntryPermission(
+        id: 'perm-001',
+        clientId: 'client-1',
+        staffId: 'staff-1',
+        grantedAt: DateTime.utc(2026, 12, 18, 8, 0),
+        expiresAt: DateTime.utc(2027, 12, 18, 8, 0),
+        isActive: true,
+      ),
+    ];
 
-      final controller = WeightEntryController();
-      final hasPermission = await controller.hasActivePermission(
-        WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-      );
+    final controller = WeightEntryController();
+    final hasPermission = await controller.hasActivePermission(
+      WeightEntryParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+      ),
+    );
 
-      expect(hasPermission, isFalse);
-    });
+    expect(hasPermission, isTrue);
+  });
 
-    test("Given permission data, when grantPermission runs, then it creates a weight entry permission", () async {
-      final repository = FakeAuthorizationRepository();
-      final controller = WeightEntryController();
+  test("Given no active weight permission, when WeightEntryController.hasActivePermission runs, then it returns false", () async {
+    final repository = FakeAuthorizationRepository();
+    repository.permissions = [];
 
-      final permission = await controller.grantPermission(
-        WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-      );
+    final controller = WeightEntryController();
+    final hasPermission = await controller.hasActivePermission(
+      WeightEntryParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+      ),
+    );
 
-      expect(permission.id, 'perm-001');
-      expect(permission.isActive, true);
-      expect(repository.permissions.length, 1);
-    });
+    expect(hasPermission, isFalse);
+  });
 
-    // This checks that the entry reaches the repository. The source and the
-    // permission reference it passes on are not checked here.
-    test("Given staff weight data, when enterWeight runs, then it calls the repository with the staff source and permission reference", () async {
-      final repository = FakeAuthorizationRepository();
-      final controller = WeightEntryController();
+  test("Given permission data, when WeightEntryController.grantPermission runs, then it creates a weight entry permission", () async {
+    final repository = FakeAuthorizationRepository();
+    final controller = WeightEntryController();
 
-      await controller.enterWeight(
-        params: WeightEntryParams(
-          clientId: 'client-1',
-          repository: repository,
-          staffId: 'staff-1',
-        ),
-        weightKg: 70.5,
-        measurementDate: '2026-12-18',
-        permissionReference: 'perm-001',
-      );
+    final permission = await controller.grantPermission(
+      WeightEntryParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+      ),
+    );
 
-      expect(repository.enterStaffWeightCalled, isTrue);
-    });
+    expect(permission.id, 'perm-001');
+    expect(permission.isActive, true);
+    expect(repository.permissions.length, 1);
+  });
+
+  // This checks that the entry reaches the repository. The source and the
+  // permission reference it passes on are not checked here.
+  test("Given staff weight data, when WeightEntryController.enterWeight runs, then it calls the repository with the staff source and permission reference", () async {
+    final repository = FakeAuthorizationRepository();
+    final controller = WeightEntryController();
+
+    await controller.enterWeight(
+      params: WeightEntryParams(
+        clientId: 'client-1',
+        repository: repository,
+        staffId: 'staff-1',
+      ),
+      weightKg: 70.5,
+      measurementDate: '2026-12-18',
+      permissionReference: 'perm-001',
+    );
+
+    expect(repository.enterStaffWeightCalled, isTrue);
   });
 }

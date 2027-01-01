@@ -27,7 +27,7 @@ function session(idToken, uid) {
 
 // A reset is often the answer to a stolen password, so the code, the old password and every old session must
 // stop working.
-test('real Auth reset is single-use, changes credentials and denies both old sessions', async () => {
+test('Given two active sessions, when Firebase resets the password, then the code expires and both sessions lose access', async () => {
   await fetch(`http://${functionsHost}`).catch(() => assert.fail(
     `Include the Functions emulator: nothing answers at ${functionsHost}. Use npm run test:emulator:all.`,
   ));

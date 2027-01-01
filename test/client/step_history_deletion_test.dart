@@ -155,32 +155,30 @@ void main() {
   });
   const success = 'Your step history is deleted';
 
-  group('Without the current privacy policy', () {
-    // Refusing the privacy policy must not take away the right to delete one's
-    // data, and deleting must not count as accepting.
-    testWidgets(
-      'Given a client who does not accept, when they delete from the privacy step, then only the deletion-only session is used and nothing is accepted',
-      (tester) async {
-        await _open(tester, declined: true);
-        expect(find.byType(StepHistoryDeletionPage), findsOneWidget);
-        expect(restricted.requests, isEmpty, reason: 'nothing before the tick');
-        await _tick(tester);
-        await _tapDelete(tester);
-        expect(find.text(success), findsOneWidget);
-        expect(find.textContaining('have not accepted'), findsOneWidget);
-        expect(restricted.log, [_start, _delete]);
-        expect(
-          restricted.requests.last.headers['X-FitNEP-Deletion-Session'],
-          StepHistoryServer.sessionId,
-        );
-        // Neither the normal API client nor the normal session was used.
-        expect(normal.requests, isEmpty);
-        expect(privacyRequests, isEmpty);
-        await tester.tap(find.byKey(StepHistoryDeletionPage.doneKey));
-        await tester.pumpAndSettle();
-        expect(find.text('Agree and continue'), findsOneWidget);
-        expect(find.byType(ClientStepHistoryPage), findsNothing);
-      },
-    );
-  });
+  // Refusing the privacy policy must not take away the right to delete one's
+  // data, and deleting must not count as accepting.
+  testWidgets(
+    'Given a client who declines the current privacy policy, when they delete from the privacy step, then only the deletion-only session is used and nothing is accepted',
+    (tester) async {
+      await _open(tester, declined: true);
+      expect(find.byType(StepHistoryDeletionPage), findsOneWidget);
+      expect(restricted.requests, isEmpty, reason: 'nothing before the tick');
+      await _tick(tester);
+      await _tapDelete(tester);
+      expect(find.text(success), findsOneWidget);
+      expect(find.textContaining('have not accepted'), findsOneWidget);
+      expect(restricted.log, [_start, _delete]);
+      expect(
+        restricted.requests.last.headers['X-FitNEP-Deletion-Session'],
+        StepHistoryServer.sessionId,
+      );
+      // Neither the normal API client nor the normal session was used.
+      expect(normal.requests, isEmpty);
+      expect(privacyRequests, isEmpty);
+      await tester.tap(find.byKey(StepHistoryDeletionPage.doneKey));
+      await tester.pumpAndSettle();
+      expect(find.text('Agree and continue'), findsOneWidget);
+      expect(find.byType(ClientStepHistoryPage), findsNothing);
+    },
+  );
 }

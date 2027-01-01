@@ -14,7 +14,7 @@ import { createFitnepDependencies } from "../src/api_factory";
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
-(authHost && firestoreHost ? describe : describe.skip)("Dietitian exchange lists with real Firebase emulators", () => {
+(authHost && firestoreHost ? describe : describe.skip)("Given dietitian exchange lists, when accounts manage or query them, then ownership and revision rules apply", () => {
   let app: App, auth: Auth, db: Firestore, accounts: FirestoreAccountService;
   let api: ReturnType<typeof createNotificationApp>;
   const tokens: Record<string, string> = {};
@@ -65,7 +65,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     .where("target_type", "==", "exchange_list").get()).docs.map(doc => doc.data());
   const summary = async (uid: string) => (await db.doc(`users/${uid}/exchange_list_state/summary`).get()).data();
 
-  it("creates, lists, updates, archives and restores a list with content-free audit events", async () => {
+  it("Given an exchange list, when its owner creates, lists, edits, archives and restores it, then audit events omit content", async () => {
     const created = await create("dietitian-a", "create-1").expect(201);
     const saved = created.body.data.list;
     assert.equal(saved.revision, 1);
@@ -134,7 +134,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
       "name", "owner_id", "request_fingerprint", "revision", "status", "updated_at"]);
   });
 
-  it("returns the same 404 for a random list ID and another dietitian's list, changing nothing", async () => {
+  it("Given an unknown or foreign list ID, when a dietitian requests it, then both return 404 without changes", async () => {
     const other = (await create("dietitian-b", "b-list").expect(201)).body.data.list;
     const before = (await db.doc(`users/dietitian-b/exchange_lists/${other.id}`).get()).data();
     const beforeEvents = (await listEvents()).length;
@@ -161,7 +161,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await request(api).delete(`/exchange-lists/${other.id}`).set(bearer("dietitian-b")).expect(404);
   });
 
-  it("refuses other roles, deactivated and re-roled dietitians", async () => {
+  it("Given a non-dietitian or inactive or reassigned account, when it requests exchange lists, then access is denied", async () => {
     for (const uid of ["admin", "staff", "client"]) {
       await list(uid).expect(403);
       await create(uid, "denied").expect(403);
@@ -179,7 +179,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await db.collection("users/dietitian-b/exchange_lists").get()).size, 0);
   });
 
-  it("uses only the owner's custom foods and never trusts sent food details", async () => {
+  it("Given custom foods, when a list is saved, then only owner records supply food details", async () => {
     const food = (await request(api).post("/food-catalogue/custom").set(bearer("dietitian-b")).send({
       name: "Test millet flakes", standard_portion_size: 30, standard_portion_unit: "g",
       calories_kcal: 110, protein_g: 3, carbohydrates_g: 22, fat_g: 1, allergen_tags: ["gluten"],
@@ -213,7 +213,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await db.collection("users/dietitian-a/exchange_lists").get()).size, 0);
   });
 
-  it("rejects contact details in names, descriptions and text quantities", async () => {
+  it("Given contact details in list fields, when the list is saved, then names, descriptions and text quantities are checked", async () => {
     for (const body of [exchange("Call 980-000-0000"),
       exchange("Test", { description: "Mail test.client@example.com" }),
       exchange("Test", { items: [{ food_id: "dal-cooked", amount_text: "phone 9800000000" },
@@ -228,7 +228,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await db.collection("users/dietitian-a/exchange_lists").get()).size, 1);
   });
 
-  it("makes creation retries idempotent and refuses stale revisions", async () => {
+  it("Given a saved list, when creation repeats or a stale edit arrives, then creation is idempotent and the edit fails", async () => {
     const first = await create("dietitian-a", "retry").expect(201);
     const second = await create("dietitian-a", "retry").expect(201);
     assert.deepEqual(second.body.data.list, first.body.data.list);
@@ -251,7 +251,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.equal((await summary("dietitian-a"))?.archived_count, 1);
   });
 
-  it("enforces the active and archive limits, also for parallel requests", async () => {
+  it("Given list limits, when parallel writes arrive, then active and archive counts stay bounded", async () => {
     await db.doc("users/dietitian-a/exchange_list_state/summary").set({ active_count: 99, archived_count: 0 });
     const results = await Promise.all(["p1", "p2", "p3"].map(id => create("dietitian-a", id, exchange(`Test ${id}`))));
     assert.deepEqual(results.map(result => result.status).sort(), [201, 400, 400]);
@@ -268,7 +268,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await request(api).post(`/exchange-lists/${saved.id}/restore`).set(bearer("dietitian-a")).send({ revision: 2 }).expect(400);
   });
 
-  it("filters by food group and status", async () => {
+  it("Given exchange lists, when group and status filters apply, then only matching lists appear", async () => {
     await create("dietitian-a", "c1", exchange("Test cereals")).expect(201);
     await create("dietitian-a", "f1", exchange("Test fruits", { food_group: "fruits",
       items: [{ food_id: "apple-raw", amount: 100 }, { food_id: "banana-ripe", amount: 80 }] })).expect(201);
@@ -283,7 +283,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await list("dietitian-a", { client_id: "client" }).expect(400);
   });
 
-  it("keeps the meal library working alongside exchange lists", async () => {
+  it("Given exchange lists, when a dietitian uses the meal library, then meals remain available", async () => {
     await create("dietitian-a", "list-1").expect(201);
     const meal = await request(api).post("/meal-library").set(bearer("dietitian-a")).send({
       title: "Test oats breakfast", meal_type: "breakfast", request_id: "meal-1",
@@ -295,7 +295,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual((await list("dietitian-a").expect(200)).body.data.counts, { active: 1, archived: 0 });
   });
 
-  it("denies direct Firestore access to list documents for every account", async () => {
+  it("Given any app account, when it accesses list documents directly, then Firestore denies access", async () => {
     const id = (await create("dietitian-a", "direct").expect(201)).body.data.list.id;
     const base = `http://${firestoreHost}/v1/projects/demo-fitnep/databases/(default)/documents/users/dietitian-a`;
     for (const uid of ["dietitian-a", "dietitian-b", "admin", "client"]) {

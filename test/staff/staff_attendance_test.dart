@@ -42,12 +42,11 @@ final _checkedIn = attendanceRecordJson(
 );
 
 void main() {
-  group('My attendance card', () {
-    // Attendance uses the server's time, never the phone's. The app must not
-    // say "Checked in" before the server confirmed it.
-    testWidgets('one tap checks in, once, and shows the server’s time', (
-      tester,
-    ) async {
+  // Attendance uses the server's time, never the phone's. The app must not
+  // say "Checked in" before the server confirmed it.
+  testWidgets(
+    'Given a staff member, when they tap check-in once, then one check-in shows the server time',
+    (tester) async {
       final api = AttendanceApi(_mondayMorning, [_openMorning()])
         ..results['m'] = _checkedIn;
       await _open(tester, api);
@@ -89,8 +88,8 @@ void main() {
       expect(texts, isNot(contains('Total time recorded')));
       expect(_checkIn, findsNothing);
       expect(_checkOut, findsOneWidget);
-    });
-  });
+    },
+  );
 }
 
 extension on String {}

@@ -22,10 +22,11 @@ final _save = find.byKey(StaffShiftFormPage.saveKey);
 final _staffField = find.byKey(StaffShiftFormPage.staffKey);
 
 void main() {
-  group('add', () {
-    // A shift for an inactive account would leave that time without anyone who
-    // can sign in.
-    testWidgets('adds a shift for an active staff member', (tester) async {
+  // A shift for an inactive account would leave that time without anyone who
+  // can sign in.
+  testWidgets(
+    'Given an active staff member, when the admin adds a shift, then the shift appears',
+    (tester) async {
       final api = _Server();
       await _open(tester, api);
       await _openForm(tester);
@@ -61,13 +62,14 @@ void main() {
         'shift_type': 'night',
       });
       expect(api.requests.last, startsWith('GET admin/staff-shifts'));
-    });
+    },
+  );
 
-    // After a lost answer the shift may already be saved. Repeating it with the
-    // same request ID cannot add it twice; a different shift needs a new ID.
-    testWidgets('an unclear answer is not success, and is safe to repeat', (
-      tester,
-    ) async {
+  // After a lost answer the shift may already be saved. Repeating it with the
+  // same request ID cannot add it twice; a different shift needs a new ID.
+  testWidgets(
+    'Given an unclear shift response, when the admin retries, then success requires confirmation and retries are safe',
+    (tester) async {
       final api = _Server();
       await _open(tester, api);
       await _openForm(tester);
@@ -92,8 +94,8 @@ void main() {
       await _tapSave(tester);
       expect(api.bodies[2]['request_id'], isNot(api.bodies[0]['request_id']));
       expect(find.textContaining('Shift added'), findsOneWidget);
-    });
-  });
+    },
+  );
 }
 
 Key _type(StaffShiftType type) => StaffShiftFormPage.typeKey(type);

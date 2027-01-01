@@ -28,41 +28,43 @@ void main() {
 
   // "Remember me" must survive a restart, and signing out must end it
   // completely.
-  testWidgets('Remembered login survives restoration until explicit sign-out', (
-    _,
-  ) async {
-    await session().signIn(
-      email: email,
-      password: 'fake-password',
-      rememberSession: true,
-    );
-    expect(preferences.rememberSession, isTrue);
+  testWidgets(
+    'Given a remembered login, when the session is restored, then access continues until sign-out',
+    (_) async {
+      await session().signIn(
+        email: email,
+        password: 'fake-password',
+        rememberSession: true,
+      );
+      expect(preferences.rememberSession, isTrue);
 
-    final restored = session();
-    await restored.restoreSession();
-    expect(tokens.currentUid, uid);
+      final restored = session();
+      await restored.restoreSession();
+      expect(tokens.currentUid, uid);
 
-    await restored.signOut();
-    expect(auth.currentUser, isNull);
-    expect(preferences.rememberSession, isNull);
-    await expectLater(tokens.readAccessToken(), throwsStateError);
-  });
+      await restored.signOut();
+      expect(auth.currentUser, isNull);
+      expect(preferences.rememberSession, isNull);
+      await expectLater(tokens.readAccessToken(), throwsStateError);
+    },
+  );
 
   // Without "Remember me", a restart must not leave a usable token on the
   // phone.
-  testWidgets('Temporary login loses account access on session restoration', (
-    _,
-  ) async {
-    await session().signIn(
-      email: email,
-      password: 'fake-password',
-      rememberSession: false,
-    );
-    expect(tokens.currentUid, uid);
-    expect(preferences.rememberSession, isFalse);
+  testWidgets(
+    'Given a temporary login, when the session is restored, then account access ends',
+    (_) async {
+      await session().signIn(
+        email: email,
+        password: 'fake-password',
+        rememberSession: false,
+      );
+      expect(tokens.currentUid, uid);
+      expect(preferences.rememberSession, isFalse);
 
-    await session().restoreSession();
-    expect(auth.currentUser, isNull);
-    await expectLater(tokens.readAccessToken(), throwsStateError);
-  });
+      await session().restoreSession();
+      expect(auth.currentUser, isNull);
+      await expectLater(tokens.readAccessToken(), throwsStateError);
+    },
+  );
 }

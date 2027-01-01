@@ -19,7 +19,7 @@ const project = "demo-fitnep";
 const suite = authHost && dbHost ? describe : describe.skip;
 const dayMillis = 86_400_000;
 
-suite("Meal adherence with Firestore transactions, rules and care-team access", () => {
+suite("Given meal adherence flags, when staff refresh their list, then only unresolved flags within scope appear", () => {
   let app: App;
   let auth: Auth;
   let db: Firestore;

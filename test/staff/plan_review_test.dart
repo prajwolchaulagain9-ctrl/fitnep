@@ -8,35 +8,33 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('plan review detail', () {
-    // The dietitian has to know what to change, so a plan cannot be returned
-    // without saying why.
-    testWidgets(
-      "Given the review return form, when staff return a plan, then a written reason is required",
-      (tester) async {
-        _useTallSurface(tester);
-        final api = _ReviewApi(detail: _detail('submitted'));
-        await tester.pumpWidget(
-          _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('return_plan')));
-        await tester.pumpAndSettle();
-        final confirm = find.byKey(const Key('confirm_return_plan'));
-        expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
-        await tester.enterText(
-          find.byKey(const Key('return_plan_reason')),
-          'Add a lunch option on day 2.',
-        );
-        await tester.pump();
-        expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
-        await tester.tap(confirm);
-        await tester.pumpAndSettle();
-        expect(api.lastAction, 'return');
-        expect(api.lastReason, 'Add a lunch option on day 2.');
-      },
-    );
-  });
+  // The dietitian has to know what to change, so a plan cannot be returned
+  // without saying why.
+  testWidgets(
+    "Given the review return form, when staff return a plan, then a written reason is required",
+    (tester) async {
+      _useTallSurface(tester);
+      final api = _ReviewApi(detail: _detail('submitted'));
+      await tester.pumpWidget(
+        _app(api, const PlanReviewPage(planId: 'p1'), plansReview: true),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('return_plan')));
+      await tester.pumpAndSettle();
+      final confirm = find.byKey(const Key('confirm_return_plan'));
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.enterText(
+        find.byKey(const Key('return_plan_reason')),
+        'Add a lunch option on day 2.',
+      );
+      await tester.pump();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(api.lastAction, 'return');
+      expect(api.lastReason, 'Add a lunch option on day 2.');
+    },
+  );
 }
 
 PlanReviewDetail _detail(String status) => PlanReviewDetail(

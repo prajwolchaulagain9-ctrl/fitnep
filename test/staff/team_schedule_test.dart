@@ -33,13 +33,12 @@ final _eveningCard = find.byKey(
 final _nightCard = find.byKey(TeamScheduleDay.shiftKey(StaffShiftType.night));
 
 void main() {
-  group('week', () {
-    // The schedule runs on Nepal dates. The test clock is a moment when Nepal
-    // and UTC have different dates, where a wrong time zone would show the
-    // wrong day.
-    testWidgets('shows the week, today, names, times and one’s own shifts', (
-      tester,
-    ) async {
+  // The schedule runs on Nepal dates. The test clock is a moment when Nepal
+  // and UTC have different dates, where a wrong time zone would show the
+  // wrong day.
+  testWidgets(
+    'Given a team schedule, when staff open it, then the week, today, names, times and personal shifts appear',
+    (tester) async {
       final semantics = tester.ensureSemantics();
       final api = await _open(tester, [
         teamShiftJson('m1', 'Asha Gurung', _monday, 'morning'),
@@ -108,38 +107,41 @@ void main() {
       // One request, with the day before the week.
       expect(api.calls, ['2027-01-30..2027-02-06']);
       semantics.dispose();
-    });
-  });
+    },
+  );
 
-  testWidgetsForEach('320 px at 2x text, both modes', bothModes, (
-    tester,
-    mode,
-  ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await _open(
-      tester,
-      [
-        teamShiftJson('n', 'Bishwokarma Tamang', _sunday, 'night', own: true),
-        teamShiftJson('s', 'Asha Gurung', _saturday, 'morning', own: true),
-      ],
-      mode: mode,
-      textScale: 2,
-    );
-    expect(tester.takeException(), isNull);
-    // The strip scrolls sideways and brings the chosen day into view.
-    for (final day in [_monday, _sunday, _saturday]) {
-      await _selectDay(tester, day);
-      final strip = tester.getRect(find.byKey(const Key('team_schedule_week')));
-      final rect = tester.getRect(_day(day));
-      expect(rect.left, greaterThanOrEqualTo(strip.left - 1));
-      expect(rect.right, lessThanOrEqualTo(strip.right + 1));
-      await _show(tester, _nightCard);
+  testWidgetsForEach(
+    'Given both colour modes, when the schedule renders at 320 pixels with 2x text, then content fits',
+    bothModes,
+    (tester, mode) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _open(
+        tester,
+        [
+          teamShiftJson('n', 'Bishwokarma Tamang', _sunday, 'night', own: true),
+          teamShiftJson('s', 'Asha Gurung', _saturday, 'morning', own: true),
+        ],
+        mode: mode,
+        textScale: 2,
+      );
       expect(tester.takeException(), isNull);
-    }
-  });
+      // The strip scrolls sideways and brings the chosen day into view.
+      for (final day in [_monday, _sunday, _saturday]) {
+        await _selectDay(tester, day);
+        final strip = tester.getRect(
+          find.byKey(const Key('team_schedule_week')),
+        );
+        final rect = tester.getRect(_day(day));
+        expect(rect.left, greaterThanOrEqualTo(strip.left - 1));
+        expect(rect.right, lessThanOrEqualTo(strip.right + 1));
+        await _show(tester, _nightCard);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }
 
 /// Newer `intl` data writes a narrow space before AM and PM.

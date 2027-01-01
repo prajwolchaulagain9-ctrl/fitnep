@@ -60,10 +60,11 @@ void main() {
     },
   );
 
-  group('the care team changes a consultation', () {
-    // Completing a consultation can unlock the diet plan and cancelling removes
-    // the appointment, so neither may happen by accident or twice.
-    testWidgets('only after confirming, and once', (tester) async {
+  // Completing a consultation can unlock the diet plan and cancelling removes
+  // the appointment, so neither may happen by accident or twice.
+  testWidgets(
+    'Given a scheduled consultation, when the care team confirms cancellation or completion, then the change runs once',
+    (tester) async {
       for (final (status, date, button, keep, confirm, change) in [
         (
           'scheduled',
@@ -105,8 +106,8 @@ void main() {
         expect(find.text('Consultation saved.'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
       }
-    });
-  });
+    },
+  );
 }
 
 Future<void> _openManaged(WidgetTester tester, _Consultations repository) =>
