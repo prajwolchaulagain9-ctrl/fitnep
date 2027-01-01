@@ -73,6 +73,8 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0")
     // connect-client uses coroutines but does not expose them.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Saves daily steps while the app is closed (HealthConnectSyncWorker).
+    implementation("androidx.work:work-runtime:2.9.0")
 }
 
 flutter {

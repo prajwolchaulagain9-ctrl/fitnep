@@ -30,8 +30,14 @@ Automated tests pass. Not tested on a phone and not deployed from this branch.
 ## US47: activity goals (in progress)
 
 **Test suite:** cut from 2,567 to 235 distinct tests on 2026-12-31, on the team leader's
-decision, and 330 since the food alternatives merge. Older test counts and test file names in this document are history. Details and
-known gaps: `docs/DEVELOPMENT_LOG.md`.
+decision. Counts on 2027-01-01:
+
+- Flutter (`test/`): 174.
+- Backend: 28 without an emulator, 129 with emulators and 3 for packages with emulators.
+- Integration (`integration_test/`): 11. Some repeat Flutter tests.
+
+Older test counts and test file names in this document are history. Details and known gaps:
+`docs/DEVELOPMENT_LOG.md`.
 
 **Validation (2026-12-30):** all US47 work, merged with `development`, passed its automated
 checks, and a debug APK was built. Results: `docs/DEVELOPMENT_LOG.md`.
@@ -40,8 +46,10 @@ checks, and a debug APK was built. Results: `docs/DEVELOPMENT_LOG.md`.
   0 failed, 2 skipped; roles suite 150 of 150 (including those 2); package emulator suite
   13 of 13.
 - App: formatting (725 files) and analysis clean; 1,943 of 1,943 tests passed.
-- **Outstanding:** testing on a physical phone, a release build, running the `integration_test`
-  files, and deployment.
+- A release APK, including background step saving, was built on 2027-01-01 without the release
+  signing key.
+- **Outstanding:** testing on a physical phone, a signed release build, the Google Play health
+  declaration, running the `integration_test` files, and deployment.
 
 Unit 1, the daily step goal, is built and tested with automated tests
 (2026-12-29); phone test and deployment open. Rules: `docs/rbac.md` (Daily step
@@ -100,8 +108,9 @@ Unit 2B, the client app for that history, is built and tested with automated tes
   app suite; the 14 also failed without Unit 2B. None failed in the validation of 2026-12-30.
 
 **Health Connect integration** (Android) is built and tested with automated tests
-(2026-12-29). Not deployed, and **never run on a phone or an Android emulator**. No release
-build was made. Results: `docs/DEVELOPMENT_LOG.md`.
+(2026-12-29). Not deployed, and **never run on a phone or an Android emulator**. A release
+APK was built on 2027-01-01, without the release signing key. Results:
+`docs/DEVELOPMENT_LOG.md`.
 
 It was merged with the Health Connect work on `development` on 2026-12-30, which added
 distance, active calories and the Daily Activity page. The validation above covers the merged
@@ -164,9 +173,9 @@ code, and its debug APK was built from it.
 
 Limitations of the integration:
 
-- No background synchronization: steps are read and saved only while the app is in use, after
-  Home or Health Data was opened. After more than 30 days without opening it, the older days
-  are not saved.
+- Background saving covers only a short time after the client leaves the app; see "Background
+  step saving" below. Everything else is saved when the app is used and Home or Health Data is
+  opened. After more than 30 days without that, the older days are not saved.
 - No iPhone support (HealthKit).
 - Several clients on one phone: the steps belong to the phone, not to a person. If two
   clients both connect, both accounts save the same phone's steps.
@@ -176,7 +185,42 @@ Limitations of the integration:
 - Distance, active calories and activity minutes have no history on the server. The app shows
   only what Health Connect still offers, at most the last 30 days.
 
-**Before a Google Play release:** reading Health Connect data must be declared in Play
+**Background step saving** (Android, 2027-01-01, ported from `origin/dilochan`). Built and
+covered by automated tests, and a release APK was built. **Never run on a phone.**
+
+- **Worker:** `HealthConnectSyncWorker.kt` (WorkManager) starts FitNep's own Dart code without
+  its screens (`syncSteps` in `lib/main.dart`, `lib/client/data/background_step_sync.dart`).
+- **Schedule:** one unique job, asked to run every 15 minutes (the shortest period Android
+  allows) with a network connection. Android decides the real time. A run does nothing while
+  FitNep is on screen, because the open app saves by itself.
+- **Permission:** Android's separate "read in the background" permission. FitNep asks only when
+  the client taps "Allow background saving" on Health Data, never while connecting. It can be
+  removed in Health Connect settings. Some Health Connect versions do not have it.
+- **What is saved:** the totals of today and yesterday, each from Nepal midnight, added up by
+  Health Connect. They go through the same `PUT /clients/:id/activity-days` as from the open
+  app. Steps only, whatever the client shares. Missing days are left out.
+- **Session limit:** a run uses only the session the app left behind. The hosted server ends a
+  session after 15 minutes without use, and a run never starts or renews one. So expect about
+  one background save after the client leaves the app, and sometimes none. Saving all day would
+  need an approved backend change.
+- **Retries:** at most three per period, each after a longer wait, and only after a connection
+  failure, a failed reading, 429 or a server error. A refusal is not repeated.
+- **Cancelled** when the client disconnects, signs out, or removes the steps or background
+  permission, and when a run finds no usable session. Opening FitNep schedules it again if
+  everything needed is there.
+- **No duplicates:** only one job can exist, and every save is a day's whole total under the same
+  installation ID. Saving a day twice never adds steps.
+- **Without "Remember me"** nothing runs in the background, and Health Data says so.
+- **Status on Health Data:** "on" appears only after Android stored the schedule. Otherwise it
+  says off, not available or not running. "On" does not promise that a run has saved anything.
+
+Not verified on a phone: the permission screen, when Android really runs the job, and saving
+after the app is closed. Battery saver, Doze and some manufacturers' battery settings can delay
+or stop the job, and after "Force stop" it cannot run until FitNep is opened again. FitNep does
+not ask to be excluded from battery restrictions.
+
+**Before a Google Play release:** reading Health Connect data, and reading it in the background
+(`READ_HEALTH_DATA_IN_BACKGROUND`), must be declared in Play
 Console (what is read and why), with a privacy policy that covers it. Check Google's current
 requirements first. This has not been done. The Privacy Policy text names only the step count.
 Activity minutes, distance and active calories are explained on the permission page, not in
@@ -211,7 +255,7 @@ Remaining limitations:
   `auth-emulator.test.cjs`, not run for the single units, passed in the validation of
   2026-12-30.
 
-Not built: background sync, iPhone support, the care-team history screen (and
+Not built: iPhone support, the care-team history screen (and
 clearing it when access ends), weekly summaries, workouts, US49 charts.
 
 ## Client engagement and Water Tracker (2026-12-26)

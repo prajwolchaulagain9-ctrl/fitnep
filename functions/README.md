@@ -385,7 +385,7 @@ Every test file runs in at least one of these commands (exact lists:
 | Command | What it runs | Emulators |
 |---|---|---|
 | `npm test` | Type check, test build, then the 28 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks, food swap servings and the Support Chat limits | None |
-| `npm run test:emulator` | 22 emulator test files with 128 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, exchange lists, food alternative approvals and swaps, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
+| `npm run test:emulator` | 22 emulator test files with 129 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, exchange lists, food alternative approvals and swaps, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
 | `npm run test:packages:emulator` | `package_emulator.test.ts` only: 3 tests for packages and payments | Auth, Firestore |
 
 No test runs in two of these commands, so run all three. CI does. The suite was
@@ -540,16 +540,22 @@ The client app reads, saves and deletes (`lib/client/data/step_history_repositor
 app has no history screen for dietitians and staff yet, although `GET` supports them.
 
 The Android app sends `PUT` with the totals it read from Health Connect
-(`lib/client/providers/step_upload.dart`). Not yet tried on a phone.
+(`lib/client/providers/step_upload.dart`). After the app is closed, an Android background worker
+can send them too (`lib/client/data/background_step_sync.dart`). Not yet tried on a phone.
 
 - Steps only, for today and up to 29 days before it, as whole totals of Nepal days. Never
   activity minutes, never mock data, and a day without data is left out, not sent as 0.
 - One random `installation_id` per account and phone. It stays the same after disconnecting
   and connecting again. `observed_at` is the time just before the phone was read.
-- All readable days once per Nepal day, in between only changed totals.
-- Only while the client has Health Connect connected and the app is in use, with sharing on or
-  off. There is no background sync and no iPhone support.
-- The app does not repeat a failed `PUT` by itself; the next reading sends the days again.
+- The open app sends all readable days once per Nepal day, in between only changed totals. The
+  worker sends today and yesterday.
+- Only while the client has Health Connect connected, with sharing on or off. No iPhone support.
+- The open app does not repeat a failed `PUT` by itself; the next reading sends the days again.
+- The worker repeats one at most three times per 15-minute period, only after a connection
+  failure, 429 or 5xx. This is safe: each day is a whole total that replaces the older one.
+- The worker sends the platform session the app left behind and never starts or renews one. With
+  the 15-minute idle limit it can save only shortly after the client leaves the app. After a
+  401 or 403 it stops until the app is opened.
 
 | Route | Use |
 | --- | --- |

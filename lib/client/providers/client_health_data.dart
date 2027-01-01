@@ -208,6 +208,34 @@ final healthDataRecordsProvider = FutureProvider.autoDispose<HealthDataResult>((
   return ref.watch(healthDataRepositoryProvider).getStepsAndActivity();
 });
 
+/// The last successful reading, to show beside the error when a newer one
+/// fails. Kept only in memory, and forgotten when the client, the connection or
+/// a permission changes.
+final lastHealthRecordsProvider =
+    NotifierProvider.autoDispose<LastHealthRecords, List<HealthDataRecord>>(
+      LastHealthRecords.new,
+    );
+
+class LastHealthRecords extends Notifier<List<HealthDataRecord>> {
+  @override
+  List<HealthDataRecord> build() {
+    ref.watch(healthDataOwnerProvider);
+    ref.watch(healthPermissionsProvider);
+    ref.watch(healthDataPausedProvider);
+    ref.listen(healthDataRecordsProvider, (_, reading) {
+      if (_successful(reading) case final records?) state = records;
+    });
+    return _successful(ref.read(healthDataRecordsProvider)) ?? const [];
+  }
+
+  static List<HealthDataRecord>? _successful(
+    AsyncValue<HealthDataResult> reading,
+  ) => switch (reading.value) {
+    final result? when !reading.isLoading && !result.hasError => result.records,
+    _ => null,
+  };
+}
+
 /// Today's health data in Nepal, as it may be shown now.
 /// Follows [healthDataRecordsProvider], so refreshing that one refreshes this
 /// one. A failed reading is an error, never a day without steps. After the

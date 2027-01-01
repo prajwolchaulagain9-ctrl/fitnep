@@ -3,6 +3,7 @@ package com.fitnep.app.health_connect
 import android.content.Context
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
@@ -37,6 +38,17 @@ internal class HealthConnectReader(private val context: Context) {
     suspend fun granted(): List<String> {
         val granted = client.permissionController.getGrantedPermissions()
         return PERMISSIONS.filterValues { it in granted }.keys.toList()
+    }
+
+    /**
+     * Whether FitNep may read while it is closed: "granted", "denied", or
+     * "unsupported" by this phone's Health Connect.
+     */
+    suspend fun background(): String = when {
+        client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) !=
+            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE -> "unsupported"
+        BACKGROUND_PERMISSION in client.permissionController.getGrantedPermissions() -> "granted"
+        else -> "denied"
     }
 
     /**
@@ -75,6 +87,8 @@ internal class HealthConnectReader(private val context: Context) {
     }
 
     companion object {
+        const val BACKGROUND_PERMISSION = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
+
         val PERMISSIONS by lazy {
             mapOf(
                 "steps" to HealthPermission.getReadPermission(StepsRecord::class),

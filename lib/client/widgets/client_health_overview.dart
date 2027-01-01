@@ -350,8 +350,8 @@ class _StepsCard extends ConsumerWidget {
           '• Health Connect on that phone, with an app or the phone itself '
           'recording your steps there\n'
           '• your permission, and Connect pressed on the Health Data page\n\n'
-          'Steps are read only while you use FitNep. iPhones are not '
-          'supported.',
+          'Steps are read only while you use FitNep, unless you also allow '
+          'background saving. iPhones are not supported.',
       confirmLabel: 'Open Health Data',
       cancelLabel: 'Close',
     );

@@ -47,6 +47,17 @@ class FakeHealthConnect {
   /// Readings and permission screens wait for it when set.
   Completer<void>? gate;
 
+  /// Reading while FitNep is closed, and what the client answers when asked.
+  String background = 'denied';
+  String backgroundAnswer = 'granted';
+
+  /// The answer about it waits for this when set.
+  Completer<void>? backgroundGate;
+
+  /// Whether Android would run `HealthConnectSyncWorker`.
+  bool scheduled = false;
+  PlatformException? scheduleFailure;
+
   final calls = <String>[];
   DateTime? readFrom;
 
@@ -56,8 +67,18 @@ class FakeHealthConnect {
     calls.add(call.method);
     if (call.method == 'availability') return availability;
     if (call.method == 'install') return true;
+    if (call.method == 'cancelSync') return scheduled = false;
     if (failure case final failure?) throw failure;
     switch (call.method) {
+      case 'background':
+        final answer = background;
+        await backgroundGate?.future;
+        return answer;
+      case 'requestBackground':
+        return background = backgroundAnswer;
+      case 'scheduleSync':
+        if (scheduleFailure case final failure?) throw failure;
+        return scheduled = true;
       case 'openSettings':
         return true;
       case 'requestPermissions':

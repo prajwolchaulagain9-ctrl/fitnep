@@ -2,6 +2,7 @@ package com.fitnep.app.health_connect
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -20,16 +21,22 @@ import kotlinx.coroutines.launch
 
 /**
  * Connects the Flutter app to Android Health Connect. It reports what Health
- * Connect answers and never makes up a reading. Belongs to one activity.
+ * Connect answers and never makes up a reading. Belongs to one activity, or to
+ * none while [HealthConnectSyncWorker] runs; then it can only read.
  */
 class HealthConnectPlugin(
-    private val activity: Activity,
+    context: Context,
     messenger: BinaryMessenger,
+    private val activity: Activity? = null,
 ) : MethodChannel.MethodCallHandler {
-    private val reader = HealthConnectReader(activity.applicationContext)
+    private val context = context.applicationContext
+    private val reader = HealthConnectReader(this.context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val channel = MethodChannel(messenger, CHANNEL).also { it.setMethodCallHandler(this) }
     private var permissionResult: MethodChannel.Result? = null
+
+    /** What the open permission request answers with. */
+    private var permissionAnswer: suspend () -> Any = { reader.granted() }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "availability") {
@@ -38,6 +45,12 @@ class HealthConnectPlugin(
         }
         if (call.method == "install") {
             result.success(open(Intent(Intent.ACTION_VIEW, Uri.parse(STORE_URL)).setPackage("com.android.vending")))
+            return
+        }
+        // Cancelling must also work after Health Connect was removed.
+        if (call.method == "cancelSync") {
+            HealthConnectSyncWorker.cancel(context)
+            result.success(null)
             return
         }
         if (reader.availability() != "available") {
@@ -49,7 +62,15 @@ class HealthConnectPlugin(
             "readDays" -> reply(call.method, result) {
                 reader.readDays(requireNotNull(call.argument<Number>("start")).toLong())
             }
-            "requestPermissions" -> requestPermissions(result)
+            "background" -> reply(call.method, result) { reader.background() }
+            "scheduleSync" -> reply(call.method, result) {
+                HealthConnectSyncWorker.schedule(context)
+                true
+            }
+            "requestPermissions" ->
+                requestPermissions(result, HealthConnectReader.PERMISSIONS.values.toSet()) { reader.granted() }
+            "requestBackground" ->
+                requestPermissions(result, setOf(HealthConnectReader.BACKGROUND_PERMISSION)) { reader.background() }
             "openSettings" -> result.success(openSettings())
             else -> result.notImplemented()
         }
@@ -77,13 +98,21 @@ class HealthConnectPlugin(
         }
     }
 
-    private fun requestPermissions(result: MethodChannel.Result) {
+    private fun requestPermissions(
+        result: MethodChannel.Result,
+        permissions: Set<String>,
+        answer: suspend () -> Any,
+    ) {
+        if (activity == null) {
+            result.error("failed", "FitNep is not open.", null)
+            return
+        }
         if (permissionResult != null) {
             result.error("in-progress", "A permission request is already open.", null)
             return
         }
-        val permissions = HealthConnectReader.PERMISSIONS.values.toSet()
         permissionResult = result
+        permissionAnswer = answer
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 // Part of Android: ordinary runtime permissions.
@@ -105,7 +134,7 @@ class HealthConnectPlugin(
         if (requestCode != PERMISSION_REQUEST) return
         val result = permissionResult ?: return
         permissionResult = null
-        reply("requestPermissions", result) { reader.granted() }
+        reply("requestPermissions", result, permissionAnswer)
     }
 
     fun onRequestPermissionsResult(requestCode: Int) = finishPermissionRequest(requestCode)
@@ -116,14 +145,14 @@ class HealthConnectPlugin(
     private fun openSettings(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             open(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
-                .putExtra(Intent.EXTRA_PACKAGE_NAME, activity.packageName))
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName))
         ) return true
         return open(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
     }
 
     private fun open(intent: Intent): Boolean = try {
-        activity.startActivity(intent)
-        true
+        activity?.startActivity(intent)
+        activity != null
     } catch (error: ActivityNotFoundException) {
         false
     } catch (error: SecurityException) {

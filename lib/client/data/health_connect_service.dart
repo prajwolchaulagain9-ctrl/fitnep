@@ -8,6 +8,10 @@ final healthConnectServiceProvider = Provider<HealthConnectService>(
 /// What FitNep may ask to read, by the names of `HealthConnectReader.kt`.
 enum HealthPermission { steps, activity, distance, calories }
 
+/// Whether FitNep may read Health Connect while it is closed, by the names of
+/// `HealthConnectReader.kt`.
+enum HealthBackgroundAccess { unsupported, denied, granted }
+
 /// The status with exactly what the client allows. [allowed] is empty unless
 /// the status is connected.
 typedef HealthConnectAccess = ({
@@ -152,6 +156,38 @@ class HealthConnectService {
       );
     }
     throw const FormatException('Invalid Health Connect answer.');
+  }
+
+  /// Asks the client nothing.
+  Future<HealthBackgroundAccess> getBackgroundAccess() =>
+      _background('background');
+
+  /// Shows Android's permission screen for reading in the background.
+  Future<HealthBackgroundAccess> requestBackgroundAccess() =>
+      _background('requestBackground');
+
+  Future<HealthBackgroundAccess> _background(String method) async {
+    try {
+      final name = await channel.invokeMethod<String>(method);
+      return HealthBackgroundAccess.values.asNameMap()[name] ??
+          HealthBackgroundAccess.unsupported;
+    } on MissingPluginException {
+      return HealthBackgroundAccess.unsupported;
+    }
+  }
+
+  /// Saves steps regularly while FitNep is closed. Calling it again keeps the
+  /// existing schedule.
+  Future<void> scheduleSync() => _schedule('scheduleSync');
+
+  Future<void> cancelSync() => _schedule('cancelSync');
+
+  Future<void> _schedule(String method) async {
+    try {
+      await channel.invokeMethod<void>(method);
+    } on MissingPluginException {
+      // Other platforms have no background work.
+    }
   }
 
   static DateTime _instant(int millis) =>

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.health.READ_EXERCISE" />
     <uses-permission android:name="android.permission.health.READ_DISTANCE" />
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <!-- Asked separately, only when the client allows saving steps while FitNep is closed. -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <!-- The library needs Android 8. HealthConnectReader never uses it below Android 9. -->
     <uses-sdk tools:overrideLibrary="androidx.health.connect.client, androidx.health.platform.client, androidx.health.connect.client.proto, androidx.health.connect.client.external.protobuf" />
     <!-- Secure-storage tokens must not be restored without their device keys. -->

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../models/health_data_record.dart';
 import '../../shared/data/friendly_error.dart';
+import '../providers/background_step_sync.dart';
 import '../providers/client_health_data.dart';
 import '../data/health_connect_service.dart';
 import '../providers/step_goal.dart';
@@ -179,6 +180,10 @@ class ClientHealthDataPage extends ConsumerWidget {
               ],
             ),
           ),
+          if (connected && allowed.contains(HealthPermission.steps)) ...[
+            const SizedBox(height: AppSpacing.md),
+            const _BackgroundSavingNotice(),
+          ],
           const SizedBox(height: AppSpacing.section),
           _RecordsSection(status: status, allowed: allowed),
           const SizedBox(height: AppSpacing.section),
@@ -605,6 +610,7 @@ class _RecordsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final records = ref.watch(healthDataRecordsProvider);
+    final earlier = ref.watch(lastHealthRecordsProvider);
     return records.when(
       data: (result) {
         if (result.isLoading) {
@@ -619,9 +625,14 @@ class _RecordsSection extends ConsumerWidget {
           _ => false,
         };
         if (result.hasError && !notConnected) {
-          return FitInlineError(
-            title: 'Could not load health data',
-            message: result.error ?? 'An unexpected error occurred.',
+          final error = FitInlineError(
+            title: earlier.isEmpty
+                ? 'Could not load health data'
+                : 'Could not refresh health data',
+            message: [
+              result.error ?? 'An unexpected error occurred.',
+              if (earlier.isNotEmpty) 'Showing the last reading.',
+            ].join(' '),
             onRetry: () async {
               // The connection itself may be what failed.
               await ref
@@ -629,6 +640,15 @@ class _RecordsSection extends ConsumerWidget {
                   .refreshStatus();
               if (context.mounted) ref.invalidate(healthDataRecordsProvider);
             },
+          );
+          if (earlier.isEmpty) return error;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.md,
+            children: [
+              error,
+              _RecordsCard(records: earlier),
+            ],
           );
         }
         if (!result.hasData) {
@@ -644,22 +664,7 @@ class _RecordsSection extends ConsumerWidget {
                 : 'Connect your phone to see steps and activity minutes.',
           );
         }
-        return FitCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: AppLayout.cardPadding,
-                child: Text(
-                  'Recent activity',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              const Divider(height: 1),
-              for (final record in result.records) _RecordTile(record: record),
-            ],
-          ),
-        );
+        return _RecordsCard(records: result.records);
       },
       loading: () => const FitLoadingState(label: 'Loading health data…'),
       error: (error, _) => FitInlineError(
@@ -667,6 +672,127 @@ class _RecordsSection extends ConsumerWidget {
         message: _loadFailure(error),
         onRetry: () => ref.invalidate(healthDataRecordsProvider),
       ),
+    );
+  }
+}
+
+class _RecordsCard extends StatelessWidget {
+  const _RecordsCard({required this.records});
+
+  final List<HealthDataRecord> records;
+
+  @override
+  Widget build(BuildContext context) => FitCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: AppLayout.cardPadding,
+          child: Text(
+            'Recent activity',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        const Divider(height: 1),
+        for (final record in records) _RecordTile(record: record),
+      ],
+    ),
+  );
+}
+
+/// Whether FitNep may save steps while it is closed, and how to allow it.
+class _BackgroundSavingNotice extends ConsumerStatefulWidget {
+  const _BackgroundSavingNotice();
+
+  @override
+  ConsumerState<_BackgroundSavingNotice> createState() =>
+      _BackgroundSavingNoticeState();
+}
+
+class _BackgroundSavingNoticeState
+    extends ConsumerState<_BackgroundSavingNotice> {
+  bool _asking = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final saving = ref.watch(backgroundStepSyncProvider);
+    // A failed check keeps its older value, which may no longer be true.
+    if (saving.hasError) {
+      return FitNotice(
+        key: const Key('client_health_data_background_stopped'),
+        tone: FitTone.warning,
+        title: 'Background saving is not running',
+        message:
+            'FitNep could not start it. Your steps are saved when you open '
+            'FitNep.',
+        action: TextButton(
+          onPressed: () => ref.invalidate(backgroundStepSyncProvider),
+          child: const Text('Try again'),
+        ),
+      );
+    }
+    return switch (saving.value) {
+      BackgroundSaving.on => const FitNotice(
+        key: Key('client_health_data_background_on'),
+        tone: FitTone.success,
+        icon: Icons.cloud_sync_rounded,
+        title: 'Background saving is on',
+        message:
+            'FitNep can also save your daily steps for a while after you leave '
+            'the app. The rest is saved when you open FitNep. You can turn '
+            'this off in Health Connect settings.',
+      ),
+      BackgroundSaving.notRemembered => const FitNotice(
+        key: Key('client_health_data_background_not_remembered'),
+        tone: FitTone.info,
+        icon: Icons.schedule_rounded,
+        title: 'Background saving is off',
+        message:
+            'You signed in without Remember me, so FitNep saves your steps only '
+            'while it is open. To change this, sign out and sign in again with '
+            'Remember me.',
+      ),
+      BackgroundSaving.notAllowed => FitNotice(
+        key: const Key('client_health_data_background_off'),
+        icon: Icons.schedule_rounded,
+        tone: FitTone.info,
+        title: 'Background saving is off',
+        message:
+            'Your steps are saved when you open FitNep. You can also let it '
+            'read and save your daily steps after you leave the app.',
+        action: TextButton(
+          key: const Key('client_health_data_background_allow'),
+          onPressed: _asking ? null : _allow,
+          child: const Text('Allow background saving'),
+        ),
+      ),
+      BackgroundSaving.unsupported => const FitNotice(
+        key: Key('client_health_data_background_unsupported'),
+        tone: FitTone.neutral,
+        title: 'Background saving is not available',
+        message:
+            'Health Connect on this phone cannot be read while FitNep is '
+            'closed. Your steps are saved when you open FitNep.',
+      ),
+      null => const SizedBox.shrink(),
+    };
+  }
+
+  Future<void> _allow() async {
+    setState(() => _asking = true);
+    HealthBackgroundAccess? access;
+    try {
+      access = await ref.read(backgroundStepSyncProvider.notifier).allow();
+    } catch (_) {
+      // Reported below.
+    }
+    if (!mounted) return;
+    setState(() => _asking = false);
+    if (access == HealthBackgroundAccess.granted) return;
+    ScaffoldMessenger.of(context).showMessage(
+      'Background saving was not allowed. You can allow it in Health Connect '
+      'settings.',
+      tone: FitTone.warning,
     );
   }
 }

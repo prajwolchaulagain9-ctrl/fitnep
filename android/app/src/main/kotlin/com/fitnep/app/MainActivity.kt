@@ -20,7 +20,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        healthConnect = HealthConnectPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
+        healthConnect = HealthConnectPlugin(this, flutterEngine.dartExecutor.binaryMessenger, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fitnep/launcher_icon")
             .setMethodCallHandler { call, result ->
                 if (call.method != "setMode") {
@@ -79,6 +79,16 @@ class MainActivity : FlutterActivity() {
                     result.error("meal-reminders-unavailable", error.message, null)
                 }
             }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -187,9 +197,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private companion object {
-        const val MEAL_PERMISSION_REQUEST = 6105
-        const val PRIVACY_POLICY_ROUTE = "/privacy-policy"
-        const val NOTIFICATION_PERMISSION_REQUESTED = "asked_meal_notification_permission"
+    companion object {
+        /** FitNep is on screen, so it saves steps itself. */
+        @Volatile
+        internal var visible = false
+            private set
+
+        private const val MEAL_PERMISSION_REQUEST = 6105
+        private const val PRIVACY_POLICY_ROUTE = "/privacy-policy"
+        private const val NOTIFICATION_PERMISSION_REQUESTED = "asked_meal_notification_permission"
     }
 }

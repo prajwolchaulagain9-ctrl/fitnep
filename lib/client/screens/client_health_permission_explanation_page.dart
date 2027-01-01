@@ -96,7 +96,8 @@ class ClientHealthPermissionExplanationPage extends ConsumerWidget {
                     'FitNep saves your daily step totals to your account so '
                     'that you can see your step history. Activity minutes, '
                     'distance and calories stay on this phone. FitNep reads the last 30 days, and only '
-                    'while you use the app.',
+                    'while you use the app unless you also allow background '
+                    'saving.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   Text(

@@ -2,6 +2,32 @@
 
 Newest entries first.
 
+## 2027-01-01 — Background step saving, from `origin/dilochan`
+
+Ported by hand from `origin/dilochan` (`43d8ef82`) into the feature folders; no merge. How it
+works and its limits: `docs/PROJECT_CONTEXT.md` (Background step saving).
+
+- **Kept:** the Android worker and its 15-minute schedule, the separate background permission,
+  retries, the status on Health Data, and the last reading staying visible when a refresh fails.
+- **Changed:** the worker uses the app's own upload with whole Nepal days. The original wrote to
+  Firestore directly, which the security rules refuse, used the phone's time zone, added up
+  records, depended on sharing and retried without a limit.
+- **Left out:** the "Last synced" text, retry buttons on the Daily Activity cards, the native
+  Firebase libraries and manual WorkManager start-up.
+- **Fixed in review:** a late permission check could turn the schedule on again after a
+  disconnection, and Health Data could say "on" without "Remember me" or after a failure.
+- **New dependency:** `androidx.work:work-runtime:2.9.0`. No server change.
+
+| Check | Result |
+|---|---|
+| Flutter (`test/`) | 164 before, 174 now; all passed |
+| Analysis and formatting | clean |
+| Release APK, built in a separate copy | built; contains the worker and its Dart entry point |
+| Backend tests | not run, no backend code changed |
+
+- **Open:** testing on a phone, and the Play Console declaration for reading health data in the
+  background.
+
 ## 2027-01-01 — Merge of `development`: food alternatives and swaps
 
 `origin/development` (`0a96ceb2`) merged into `integrate-development-dec31`. 27 conflicts.

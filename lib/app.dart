@@ -18,6 +18,7 @@ import 'routes/route_access_gate.dart';
 import 'client/widgets/saved_plan_fallback.dart';
 import 'shared/theme/app_theme.dart';
 import 'account/providers/account_session.dart';
+import 'client/providers/background_step_sync.dart';
 import 'client/providers/offline_published_plan.dart';
 import 'client/providers/meal_photo_queue_controller.dart';
 import 'client/providers/weight_queue_controller.dart';
@@ -35,6 +36,7 @@ class FitNepApp extends ConsumerWidget {
     if (AndroidMealReminders.supported) {
       ref.listen(mealReminderSyncProvider, (_, _) {});
       ref.listen(weightReminderSyncProvider, (_, _) {});
+      ref.listen(backgroundStepSyncProvider, (_, _) {});
     }
     ref.listen(authenticationControllerProvider, (previous, next) {
       if (!next.isLoading &&

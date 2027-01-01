@@ -36,8 +36,8 @@ class StepUploadFailed extends StepUploadState {
 }
 
 /// Saves every fresh Health Connect reading to the client's step history, while
-/// Home or Health Data has been opened and the app is in use. Nothing runs in
-/// the background.
+/// Home or Health Data has been opened and the app is in use. While it is
+/// closed, `background_step_sync.dart` saves today and yesterday.
 ///
 /// Sharing plays no part: storing the client's own history and showing it to
 /// the care team are separate choices. Activity minutes and mock data are never
@@ -66,9 +66,7 @@ class StepUpload extends Notifier<StepUploadState> {
       for (final record in records)
         if (!record.isMock &&
             record.day != null &&
-            // The server refuses the whole upload for one impossible day.
-            (record.steps ?? -1) >= 0 &&
-            record.steps! <= maxDailySteps)
+            isValidDailySteps(record.steps ?? -1))
           record,
     ];
     if (_running) return;

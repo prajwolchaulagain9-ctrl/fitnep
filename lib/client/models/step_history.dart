@@ -7,6 +7,10 @@ const maxStepHistoryDays = 90;
 /// The highest total the server accepts for one day.
 const maxDailySteps = 200000;
 
+/// Whether the server accepts [steps] as one day's total. It refuses a whole
+/// upload for one impossible day.
+bool isValidDailySteps(int steps) => steps >= 0 && steps <= maxDailySteps;
+
 /// The most days one upload may hold, as on the server.
 const maxStepUploadDays = 31;
 
