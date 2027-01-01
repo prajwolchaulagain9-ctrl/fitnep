@@ -2,6 +2,12 @@ name: Publish Android APK
 
 on:
   workflow_call:
+    # The android-release environment can also supply these directly.
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEY_PROPERTIES_BASE64:
+        required: false
 
 permissions:
   contents: read
@@ -28,6 +34,19 @@ jobs:
           channel=build
           if [[ "$GITHUB_REF_NAME" == development ]]; then channel=preview; fi
           echo "tag=v${version%+*}-$channel.${version#*+}.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Check production signing secrets
+        if: github.ref == 'refs/heads/main'
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 != '' }}
+        run: |
+          missing=()
+          if [[ "$HAS_KEYSTORE" != true ]]; then missing+=(ANDROID_KEYSTORE_BASE64); fi
+          if [[ "$HAS_PROPERTIES" != true ]]; then missing+=(ANDROID_KEY_PROPERTIES_BASE64); fi
+          if (( ${#missing[@]} )); then
+            echo "::error::Set missing secrets in android-release or repository Actions secrets (${missing[*]})"
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,7 +73,9 @@ jobs:
           base64 --decode <<< "${PROPERTIES:?Missing ANDROID_KEY_PROPERTIES_BASE64}" > android/key.properties
           unset KEYSTORE PROPERTIES
           test -s android/release.jks
-          grep -qx 'storeFile=release.jks' android/key.properties
+          # Use the runner's filename regardless of the local keystore path or Windows line endings.
+          sed -i -E 's/\r$//; s/^[[:space:]]*storeFile[[:space:]]*=.*/storeFile=release.jks/' android/key.properties
+          grep -Fxq 'storeFile=release.jks' android/key.properties
           flutter build apk --release
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify build/app/outputs/flutter-apk/app-release.apk
       - name: Package APK and checksum
