@@ -28,6 +28,13 @@ export function createSessionRouter(auth: AuthVerifier, sessions: PlatformSessio
       response.json({ data: session });
     }, next);
   });
+  // For a client who has not accepted the current privacy policy: it only opens
+  // DELETE /clients/:id/activity-days, and no route here renews it.
+  router.post("/step-history-deletion", (_request, response, next) => {
+    void sessions.startDeletion(response.locals.user, response.locals.correlationId).then(session => {
+      response.json({ data: session });
+    }, next);
+  });
   router.get("/me", (request, response, next) => {
     void sessions.verify(response.locals.user, request.header(platformSessionHeader)).then(session => {
       response.json({ data: session });

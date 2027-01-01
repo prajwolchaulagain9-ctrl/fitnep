@@ -1,8 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fitnep/repo/authorization/authorization_repository.dart';
-import 'package:fitnep/model/authorization/account.dart';
+import 'package:fitnep/shared/data/authorization_repository.dart';
+import 'package:fitnep/account/models/account.dart';
 
 class _Firestore extends Fake implements FirebaseFirestore {}
 

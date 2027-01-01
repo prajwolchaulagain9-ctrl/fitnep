@@ -42,7 +42,7 @@ export class ExchangeListError extends Error {
 }
 
 const notFound = () => new ExchangeListError(404, "Exchange list not found.");
-const lists = (db: Firestore, uid: string) => db.collection(`users/${uid}/exchange_lists`);
+export const exchangeListCollection = (db: Firestore, uid: string) => db.collection(`users/${uid}/exchange_lists`);
 const summaryRef = (db: Firestore, uid: string) => db.doc(`users/${uid}/exchange_list_state/summary`);
 const changedMessage = "This exchange list changed. Refresh before continuing.";
 
@@ -182,7 +182,7 @@ function auditList(
 export async function listExchangeLists(db: Firestore, actor: AuthenticatedUser, query: Record<string, unknown>) {
   const filter = parseExchangeListQuery(query);
   await requireDietitian(db, actor);
-  const [snapshot, summary] = await Promise.all([lists(db, actor.uid).get(), summaryRef(db, actor.uid).get()]);
+  const [snapshot, summary] = await Promise.all([exchangeListCollection(db, actor.uid).get(), summaryRef(db, actor.uid).get()]);
   const counts = readSummary(summary.data());
   const found = snapshot.docs
     .filter(doc => doc.get("owner_id") === actor.uid && doc.get("status") === filter.status &&
@@ -205,7 +205,7 @@ export async function createExchangeList(
   const requestId = parseRequestId(input.request_id);
   const id = createHash("sha256").update(JSON.stringify([actor.uid, "exchange_lists", requestId])).digest("hex");
   const fingerprint = createHash("sha256").update(JSON.stringify(content)).digest("hex");
-  const ref = lists(db, actor.uid).doc(id);
+  const ref = exchangeListCollection(db, actor.uid).doc(id);
   const audit = new FirestoreAuditWriter(db);
   await db.runTransaction(async transaction => {
     const scopedActor = await requireDietitian(db, actor, transaction);
@@ -227,7 +227,7 @@ export async function createExchangeList(
     // Names, units, nutrition and allergen tags come from the catalogue or
     // the caller's own custom foods; anything else is refused.
     const items = resolvePlanFoodItems(content.items,
-      await customFoodsForPlan(db, transaction, actor.uid, content.items, []));
+      await customFoodsForPlan(db, transaction, actor.uid, content.items, [], { activeOnly: true }));
     const now = FieldValue.serverTimestamp();
     transaction.create(ref, {
       owner_id: actor.uid, name: content.name, description: content.description,
@@ -247,7 +247,7 @@ export async function updateExchangeList(
   requireKeys(input, ["name", "description", "food_group", "items", "revision"]);
   const content = parseExchangeListContent(input);
   const revision = parseExchangeRevision(input.revision);
-  const ref = lists(db, actor.uid).doc(listId);
+  const ref = exchangeListCollection(db, actor.uid).doc(listId);
   const audit = new FirestoreAuditWriter(db);
   await db.runTransaction(async transaction => {
     const scopedActor = await requireDietitian(db, actor, transaction);
@@ -256,7 +256,7 @@ export async function updateExchangeList(
     if (current.revision !== revision) throw new AccountInputError(changedMessage);
     const previous = (current.items ?? []) as PlanFoodItem[];
     const items = resolvePlanFoodItems(content.items,
-      await customFoodsForPlan(db, transaction, actor.uid, content.items, previous), previous);
+      await customFoodsForPlan(db, transaction, actor.uid, content.items, previous, { activeOnly: true }), previous);
     const next = revision + 1;
     transaction.update(ref, {
       name: content.name, description: content.description, food_group: content.food_group, items,
@@ -274,7 +274,7 @@ export async function setExchangeListStatus(
   if (!isRecord(input)) throw new AccountInputError("Invalid request.");
   requireKeys(input, ["revision"]);
   const revision = parseExchangeRevision(input.revision);
-  const ref = lists(db, actor.uid).doc(listId);
+  const ref = exchangeListCollection(db, actor.uid).doc(listId);
   const audit = new FirestoreAuditWriter(db);
   await db.runTransaction(async transaction => {
     const scopedActor = await requireDietitian(db, actor, transaction);

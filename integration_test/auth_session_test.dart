@@ -1,6 +1,6 @@
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
-import 'package:fitnep/repo/authentication/authentication_service.dart';
-import 'package:fitnep/repo/shared/token_storage.dart';
+import 'package:fitnep/authentication/data/authentication_service.dart';
+import 'package:fitnep/shared/data/token_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -26,6 +26,8 @@ void main() {
     tokens = TokenStorage(auth: auth, expectedUid: uid);
   });
 
+  // "Remember me" must survive a restart, and signing out must end it
+  // completely.
   testWidgets('Remembered login survives restoration until explicit sign-out', (
     _,
   ) async {
@@ -46,6 +48,8 @@ void main() {
     await expectLater(tokens.readAccessToken(), throwsStateError);
   });
 
+  // Without "Remember me", a restart must not leave a usable token on the
+  // phone.
   testWidgets('Temporary login loses account access on session restoration', (
     _,
   ) async {

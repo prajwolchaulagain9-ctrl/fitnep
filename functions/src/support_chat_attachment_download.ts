@@ -3,9 +3,9 @@ import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError } from "./account_service";
 import type { AuditWriter } from "./audit";
 import type { AuthenticatedUser } from "./domain";
-import { runSupportChatTransaction, supportChatCollection, supportChatErrors, SupportChatService } from "./support_chat";
+import { chatPreferences, runSupportChatTransaction, supportChatCollection, supportChatErrors, SupportChatService } from "./support_chat";
 import {
-  attachmentNotFound, maxSupportChatAttachmentBytes, SupportChatAttachmentError, type SupportChatAttachmentStorage,
+  attachmentNotFound, attachmentStorageNotConfigured, maxSupportChatAttachmentBytes, type SupportChatAttachmentStorage,
 } from "./support_chat_attachment_storage";
 import { attachmentMessageType, visibleSupportChatMessage } from "./support_chat_messages";
 
@@ -28,11 +28,13 @@ export class SupportChatAttachmentDownloadService {
     const reference = this.db.collection(supportChatCollection).doc(clientId).collection("messages").doc(messageId);
     const load = async (transaction: Transaction) => {
       await this.chat.authorize(transaction, actor, clientId, "download");
-      if (!await this.chat.prepareConversation(transaction, clientId)) throw supportChatErrors.locked();
+      const prepared = await this.chat.prepareConversation(transaction, clientId);
+      if (!prepared) throw supportChatErrors.locked();
 
       const snapshot = await transaction.get(reference);
       const data = snapshot.data();
-      const message = visibleSupportChatMessage(messageId, clientId, data, actor.uid);
+      const message = visibleSupportChatMessage(messageId, clientId, data, actor.uid,
+        chatPreferences(prepared.data, actor.uid).cleared_through);
       const assetId: unknown = data?.attachment_asset_id;
       if (message?.type !== attachmentMessageType || !snapshot.updateTime ||
           typeof assetId !== "string" || !/^[a-f0-9]{64}$/.test(assetId) ||
@@ -43,7 +45,7 @@ export class SupportChatAttachmentDownloadService {
     };
 
     const attachment = await runSupportChatTransaction(this.db, load);
-    if (!this.storage) throw new SupportChatAttachmentError(503, "Attachment storage is temporarily unavailable.");
+    if (!this.storage) throw attachmentStorageNotConfigured();
     const bytes = await this.storage.read(attachment.assetId, attachment.details);
 
     // Recheck access and the attachment after storage I/O, before sending any bytes.

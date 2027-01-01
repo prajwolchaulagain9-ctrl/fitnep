@@ -6,7 +6,7 @@ import { checkIn, checkOut, createAttendanceException, decideExtraHours, listAtt
 import { FollowUps } from "./follow_ups";
 import { listClientFlags } from "./client_flags";
 import { FieldPath, Timestamp, Transaction } from "firebase-admin/firestore";
-import { PrivateRecordsError, PrivateRecordsStore } from "./private_records";
+import { PrivateRecordsStore } from "./private_records";
 import { HealthReadTarget, healthAuditTarget } from "./audited_health_reads";
 import { AuthenticatedUser, isUserRole } from "./domain";
 import { Account, AccountInputError, FirestoreAccountService, FirestoreAuditStore, identifier, accountFrom,
@@ -18,15 +18,19 @@ import { dietitianDashboardSummary } from "./dietitian_dashboard_summary";
 import { dietitianTaskSummary } from "./dietitian_task_summary";
 import { listPendingIntakeReviews } from "./pending_intake_reviews";
 import { listAuditEvents } from "./audit_reader";
-import { intakeFields } from "./client_intake_answers";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
-  saveDailyMealStatus } from "./client_daily_meals";
+  swapDailyFood, saveDailyMealStatus } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
-import { readBmiCheckInSchedule, readCurrentBmiCheckIn } from "./client_bmi_check_ins";
+import { readBmiCheckIn, recordBmiCheckIn } from "./client_bmi_check_ins";
+import { readMeasurementHistory } from "./client_measurement_history";
 import { readWeightReminderSchedule, saveWeightReminderSchedule } from "./weight_reminders";
-import { logWaterIntake, readWaterIntake } from "./water_intake";
+import { readClientEngagement } from "./client_engagement_read";
+import { isWaterDate, logWaterIntake, readWaterIntake, undoWaterIntake } from "./water_intake";
+import { readWaterTargetSettings, setWaterTarget } from "./water_targets";
+import { readStepGoal, setStepGoal } from "./step_goals";
+import { deleteActivityHistory, parseActivityRange, readActivityDays, saveActivityDays } from "./activity_days";
 import { parseMealAdherenceRange, readMealAdherence } from "./meal_adherence_summary";
 import { getConsultation, listConsultations, listDietitianConsultations, scheduleConsultation,
   updateConsultation } from "./consultation_scheduling";
@@ -39,6 +43,9 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
+import { discoverAlternatives } from "./approved_alternatives";
+import { listApprovalConfiguration, listApprovalHistory, listClientApprovalHistory, readClientApprovalDecisions,
+  setApprovalStatus } from "./food_alternative_approvals";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
   updateLibraryMeal } from "./meal_library";
@@ -439,6 +446,16 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       .send(actor(response), identifier(request.params.clientId), request.body, response.locals.correlationId);
     response.status(created ? 201 : 200).json({ data: { message: publicSupportChatMessage(message) } });
   }));
+  router.patch("/support-chat/:clientId/messages/:messageId", wrap(async (request, response) => {
+    await supportChat().changeMessage(actor(response), identifier(request.params.clientId),
+      request.params.messageId!, request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data: { updated: true } });
+  }));
+  router.patch("/support-chat/:clientId/preferences", wrap(async (request, response) => {
+    const preferences = await supportChat().changePreferences(actor(response), identifier(request.params.clientId),
+      request.body, response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data: preferences });
+  }));
   router.post("/support-chat/:clientId/receipts", wrap(async (request, response) => {
     const data = await supportChat().receipts(actor(response), identifier(request.params.clientId), request.body);
     response.set("Cache-Control", "no-store").json({ data });
@@ -495,6 +512,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       response.json({ data: { meal } });
     }));
   }
+  router.get("/food-alternative-approvals", wrap(async (request, response) => {
+    response.json({ data: await listApprovalConfiguration(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/history", wrap(async (request, response) => {
+    response.json({ data: await listApprovalHistory(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/client-history", wrap(async (request, response) => {
+    response.json({ data: await listClientApprovalHistory(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/eligibility", wrap(async (request, response) => {
+    response.json({ data: await readClientApprovalDecisions(store(), actor(response), request.query) });
+  }));
+  router.put("/food-alternative-approvals", wrap(async (request, response) => {
+    if (Object.keys(request.query).length) throw new AccountInputError("Supply the approval change in the request body.");
+    const approval = await setApprovalStatus(store(), actor(response), body(request));
+    response.json({ data: { approval } });
+  }));
   // A dietitian's own exchange lists (dietitian-chosen alternatives only).
   router.get("/exchange-lists", wrap(async (request, response) => {
     const data = await listExchangeLists(store().firestore, actor(response), request.query);
@@ -573,6 +607,17 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data });
   }));
+  router.post("/food-alternatives", wrap(async (request, response) => {
+    const clientId = actor(response).uid;
+    const { name, portion, food_id } = body(request);
+    if (typeof name !== "string" || !name.trim() || name.length > 300) {
+      throw new AccountInputError("Choose a planned food.");
+    }
+    const data = await readHealth(response, { clientId, category: "intakes", ownerOnly: true }, async transaction => {
+      return { data: await discoverAlternatives(store().firestore, transaction, clientId, name, portion, food_id) };
+    });
+    response.json({ data });
+  }));
   router.get("/clients/:id/daily-meals", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const date = request.query.date;
@@ -602,25 +647,88 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
     });
     response.json({ data });
   }));
+  router.post("/clients/:id/daily-meals/swaps", wrap(async (request, response) => {
+    const db = store().firestore;
+    const clientId = identifier(request.params.id);
+    const data = await db.runTransaction(tx => swapDailyFood(db, tx, actor(response), clientId, body(request)));
+    response.json({ data });
+  }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {
-    const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request));
+    const data = await saveDailyMealStatus(store().firestore, actor(response), identifier(request.params.id), body(request),
+      response.locals.correlationId);
     response.json({ data });
   }));
   router.get("/clients/:id/water-intake", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const date = request.query.date;
-    if (date !== undefined && typeof date !== "string") {
+    if (date !== undefined && !isWaterDate(date)) {
       throw new AccountInputError("Choose a valid date (YYYY-MM-DD).");
     }
     const data = await readHealth(response, { clientId, category: "water-intake", ownerOnly: true }, async transaction => {
       return { data: await readWaterIntake(store().firestore, transaction, actor(response), clientId, date) };
     });
-    response.json({ data });
+    response.set("Cache-Control", "no-store").json({ data });
   }));
   router.post("/clients/:id/water-intake", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
-    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request));
-    response.status(201).json({ data });
+    const data = await logWaterIntake(store().firestore, actor(response), clientId, body(request),
+      response.locals.correlationId);
+    response.status(data.already_recorded ? 200 : 201).json({ data });
+  }));
+  router.post("/clients/:id/water-intake/undo", wrap(async (request, response) => {
+    const data = await undoWaterIntake(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data });
+  }));
+  router.get("/clients/:id/engagement", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "engagement", ownerOnly: true }, async transaction =>
+      ({ data: await readClientEngagement(store().firestore, transaction, actor(response), clientId,
+        response.locals.correlationId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // The client's own goal, whatever they share: the care team never reads or sets it.
+  router.get("/clients/:id/step-goal", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "step-goal", ownerOnly: true }, async transaction =>
+      ({ data: await readStepGoal(store().firestore, transaction, clientId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/clients/:id/step-goal", wrap(async (request, response) => {
+    const data = await setStepGoal(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // Daily step history. The client always reads their own; the assigned dietitian and staff only while it is shared.
+  router.get("/clients/:id/activity-days", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const now = Date.now();
+    const range = parseActivityRange(request.query, now);
+    const data = await readHealth(response, { clientId, category: "activity-days" }, async transaction =>
+      ({ data: await readActivityDays(store().firestore, transaction, clientId, range, now) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/clients/:id/activity-days", wrap(async (request, response) => {
+    const data = await saveActivityDays(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.delete("/clients/:id/activity-days", wrap(async (request, response) => {
+    const data = await deleteActivityHistory(store().firestore, actor(response), identifier(request.params.id),
+      response.locals.correlationId);
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  // The assigned dietitian sets the target and sees only the target, never the water the client logged.
+  router.get("/dietitian/assigned-clients/:id/water-target", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const data = await readHealth(response, { clientId, category: "water-target" }, async transaction =>
+      ({ data: await readWaterTargetSettings(store().firestore, transaction, clientId) }));
+    response.set("Cache-Control", "no-store").json({ data });
+  }));
+  router.put("/dietitian/assigned-clients/:id/water-target", wrap(async (request, response) => {
+    const data = await setWaterTarget(store().firestore, actor(response), identifier(request.params.id),
+      body(request), response.locals.correlationId);
+    response.json({ data });
   }));
   router.get("/clients/:id/diet-plans/food-options", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
@@ -639,39 +747,8 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   router.get("/clients/:id/weight-history", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
     const after = cursor(request);
-    const data = await readHealth(response, { clientId, category: "weight-history" }, async transaction => {
-      const versions = store().firestore.collection(`client_intakes/${clientId}/versions`);
-      let query = versions.orderBy("submitted_at", "desc");
-      if (after) {
-        const previous = await transaction.get(versions.doc(after));
-        if (!previous.exists || previous.get("client_id") !== clientId) {
-          throw new PrivateRecordsError(400, "Invalid weight history cursor.");
-        }
-        query = query.startAfter(previous);
-      }
-      const rows = await transaction.get(query.limit(50));
-      const records = rows.docs.flatMap(doc => {
-        const weight = doc.get("health_information.weight_kg");
-        const recordedAt = doc.get("submitted_at");
-        if (doc.get("client_id") !== clientId || !(recordedAt instanceof Timestamp)) return [];
-        const height = doc.get("health_information.height_cm");
-        const validWeight = Number.isFinite(weight) &&
-          weight >= intakeFields.weight_kg.minValue && weight <= intakeFields.weight_kg.maxValue;
-        const validHeight = Number.isFinite(height) &&
-          height >= intakeFields.height_cm.minValue && height <= intakeFields.height_cm.maxValue;
-        if (!validWeight && !validHeight) return [];
-        return [{
-          id: doc.id,
-          details: {
-            ...(validWeight ? { weight_kg: weight } : {}),
-            ...(validHeight ? { height_cm: height } : {}),
-          },
-          recorded_at: recordedAt.toDate().toISOString(),
-        }];
-      });
-      return { data: { records, next_cursor: rows.size === 50 ? rows.docs.at(-1)!.id : null },
-        recordIds: records.map(record => record.id) };
-    });
+    const data = await readHealth(response, { clientId, category: "weight-history" }, transaction =>
+      readMeasurementHistory(store().firestore, transaction, clientId, after));
     response.json({ data });
   }));
   router.get("/clients/:id/meal-adherence", wrap(async (request, response) => {
@@ -695,11 +772,20 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.get("/clients/:id/bmi-check-in-schedule", wrap(async (request, response) => {
     const clientId = identifier(request.params.id);
-    const db = store().firestore;
     const data = await readHealth(response, { clientId, category: "bmi-check-ins", ownerOnly: true }, async transaction => {
-      const schedule = await readBmiCheckInSchedule(db, clientId, transaction);
-      const checkIn = schedule ? await readCurrentBmiCheckIn(db, transaction, clientId, schedule) : null;
-      return { data: { schedule, current_check_in: checkIn }, recordIds: schedule ? [schedule.plan_id] : [] };
+      const data = await readBmiCheckIn(store().firestore, transaction, clientId);
+      return { data, recordIds: data.schedule ? [data.schedule.plan_id] : [] };
+    });
+    response.json({ data });
+  }));
+  router.put("/clients/:id/bmi-check-ins/:cycle", wrap(async (request, response) => {
+    const clientId = identifier(request.params.id);
+    const cycle = identifier(request.params.cycle);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle)) throw new AccountInputError("Invalid BMI check-in date.");
+    const input = body(request);
+    const data = await readHealth(response, { clientId, category: "bmi-check-ins", recordId: cycle, ownerOnly: true }, async transaction => {
+      await recordBmiCheckIn(store().firestore, transaction, actor(response), cycle, input, response.locals.correlationId);
+      return { data: { saved: true } };
     });
     response.json({ data });
   }));

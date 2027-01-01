@@ -1,5 +1,5 @@
 {
-  "about": "Allergy conflict IDs for day-wise plan foods. Read by functions/test/diet_plan_days.test.ts (server: catalogueFoodConflicts) and test/features/nutrition/model/day_plan_food_checks_test.dart (Flutter: DayPlanFoodChecks.conflicts). Both must return exactly these IDs, so an acknowledgement written in the app is accepted by the server.",
+  "about": "Allergy conflict IDs for day-wise plan foods. Read by functions/test/diet_plan_days.test.ts (server: catalogueFoodConflicts) and test/nutrition/day_plan_food_checks_test.dart (Flutter: DayPlanFoodChecks.conflicts). Both must return exactly these IDs, so an acknowledgement written in the app is accepted by the server.",
   "cases": [
     {
       "name": "Nepali reported allergy, English catalogue tag",

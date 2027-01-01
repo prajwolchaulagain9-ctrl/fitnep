@@ -9,14 +9,15 @@ enum IconError: Error {
 }
 
 let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-let graphite = CGColor(colorSpace: colorSpace, components: [52.0 / 255, 59.0 / 255, 54.0 / 255, 1])!
-let sage = (red: 215, green: 226, blue: 217)
+// Match AppColors in lib/shared/theme/app_theme.dart and the Android adaptive backgrounds.
+let graphite = CGColor(colorSpace: colorSpace, components: [37.0 / 255, 48.0 / 255, 44.0 / 255, 1])!
+let sage = (red: 131, green: 201, blue: 165)
 
-let linen = CGColor(colorSpace: colorSpace, components: [231.0 / 255, 235.0 / 255, 215.0 / 255, 1])!
-let olive = (red: 59, green: 76, blue: 45)
+let linen = CGColor(colorSpace: colorSpace, components: [233.0 / 255, 237.0 / 255, 220.0 / 255, 1])!
+let olive = (red: 82, green: 97, blue: 59)
 
 func launcherMark(ink: (red: Int, green: Int, blue: Int)) throws -> CGImage {
-    let source = URL(fileURLWithPath: "lib/view/assets/images/fitnep_logo.png")
+    let source = URL(fileURLWithPath: "assets/images/fitnep_logo.png")
     // The source badge has a 641 × 615 canvas. Crop to the yoga pose and arc.
     let symbolBounds = CGRect(x: 170, y: 49, width: 301, height: 341)
     guard let file = CGImageSourceCreateWithURL(source as CFURL, nil),
@@ -104,10 +105,14 @@ for (density, size) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 14
                   size: size, fill: 0.73, background: linen, opaque: false, cornerRadius: 0.21)
 }
 // The adaptive mask applies to the central portion of a 108 dp layer.
+let adaptiveFill: CGFloat = 0.54
 try writeIcon(darkMark, to: "\(android)/drawable-nodpi/fitnep_launcher_foreground.png",
-              size: 324, fill: 0.54, opaque: false)
+              size: 324, fill: adaptiveFill, opaque: false)
 try writeIcon(lightMark, to: "\(android)/drawable-nodpi/fitnep_launcher_linen_foreground.png",
-              size: 324, fill: 0.54, opaque: false)
+              size: 324, fill: adaptiveFill, opaque: false)
+let monochromeMark = try launcherMark(ink: (red: 255, green: 255, blue: 255))
+try writeIcon(monochromeMark, to: "\(android)/drawable-nodpi/fitnep_launcher_monochrome.png",
+              size: 324, fill: adaptiveFill, opaque: false)
 
 let catalog = try JSONDecoder().decode(AppIconCatalog.self, from: Data(contentsOf: URL(fileURLWithPath: "\(ios)/Contents.json")))
 for icon in Set(catalog.images) {

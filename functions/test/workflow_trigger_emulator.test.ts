@@ -31,6 +31,7 @@ emulatorDescribe("Firestore notification workflow triggers", () => {
     await deleteApp(app);
   });
 
+  // Notices must reach the right person only, and a payment confirmed twice must not send a second one.
   it(
     "creates recipient-correct, idempotent notifications for all workflows",
     { timeout: 90_000 },
@@ -89,6 +90,7 @@ emulatorDescribe("Firestore notification workflow triggers", () => {
     },
   );
 
+  // A notice about an unpaid package would tell the client something untrue.
   it(
     "does not notify for pending or failed payments",
     { timeout: 20_000 },

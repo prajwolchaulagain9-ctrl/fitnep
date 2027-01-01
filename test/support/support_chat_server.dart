@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:fitnep/repo/support_chat/support_chat_repository.dart';
+import 'package:fitnep/support_chat/data/support_chat_repository.dart';
 
 /// A text message as the API returns it. Fictional people only.
 Map<String, dynamic> chatText(
@@ -198,6 +198,27 @@ class FakeSupportChatServer extends Interceptor {
         historyStatus = 403;
         historyCode = 'permission-denied';
       }
+      data = {'updated': true};
+    } else if (options.method == 'PATCH' &&
+        options.path.contains('/messages/')) {
+      final id = options.path.split('/').last;
+      final body = options.data as Map<String, Object?>;
+      final original = pages[null]!.$1;
+      pages[null] = (
+        [
+          for (final message in original)
+            if (message['id'] != id)
+              message
+            else if (body['action'] == 'edit')
+              {
+                ...message,
+                'text': body['text'],
+                'edited_at': DateTime.now().toUtc().toIso8601String(),
+              },
+        ],
+        null,
+      );
+      visibilityRevision++;
       data = {'updated': true};
     } else if (options.method == 'POST' && options.path.endsWith('/receipts')) {
       final body = options.data as Map<String, Object?>;

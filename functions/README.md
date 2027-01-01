@@ -232,6 +232,43 @@ Assigned staff decide on a submitted plan in one step. Every action uses `PATCH 
 - Starting a revision from a returned, approved or published plan requires `revision_reason`. It is stored on that draft version, carried through later draft saves, and shown in version history and staff review. Publishing clears it from the working plan; older versions keep their own reasons.
 - `GET /diet-plans/:id` includes `client_id` for assigned staff only, so the app can open the review screen from a notification.
 
+## Food alternative approvals and swaps
+
+A client can swap a planned food only for an alternative their current dietitian approved.
+
+| Route | Permission | Use |
+|---|---|---|
+| `GET /food-alternative-approvals` | `manage_exchange_lists` | The dietitian's approvals and exclusions |
+| `GET /food-alternative-approvals/history` | `manage_exchange_lists` | General history |
+| `GET /food-alternative-approvals/client-history` | `manage_exchange_lists` | One assigned client's history ([contract](../docs/food-alternative-client-history.md)) |
+| `GET /food-alternative-approvals/eligibility` | `manage_exchange_lists` | Which foods one assigned client may use, and why not |
+| `PUT /food-alternative-approvals` | `manage_exchange_lists` | Change one approval or exclusion |
+| `POST /clients/:id/daily-meals/swaps` | `collect_own_records` | The client's own swap: `action` is `preview` or `confirm` |
+
+- An approval covers one food for another, in one direction, or a whole exchange list. It is
+  for all clients, all except some, or selected ones. Exclusions win over approvals.
+- `preview` returns the options, each with a `token`. `confirm` sends one token back, and the
+  server checks the assignment, approval and serving again before it saves.
+- The server sets the new amount to match the calories of the published food, rounded to
+  0.01. A food is left out if rounding moves the calories by more than
+  `FOOD_SWAP_TOLERANCE_PERCENT` (default 5).
+- Foods that conflict with the client's submitted intake are left out. The server checks
+  the saved allergies and dietary restrictions on every preview, search and confirmation,
+  and ignores any sent by the app.
+- A food is also left out when it cannot be checked: no submitted intake, a missing allergy
+  or restriction answer, wording the server does not know, or unclear ingredients or
+  allergen tags.
+- `preview` and `POST /food-alternatives` return `restrictions_checked: true` with options
+  that passed. When screening removed every option they return `empty_reason` instead:
+  `restrictions-conflict` or `restriction-information-required`.
+- A refused confirmation is a 400 whose `code` is one of those two, or `swap-unavailable` when
+  the plan, approval or serving changed. Nothing is saved.
+- A swap is saved for one food in one meal on one date, with a history. The published plan
+  does not change.
+
+Code: `food_alternative_approvals.ts`, `approved_alternatives.ts`, `food_swaps.ts` and
+`food_swap_serving.ts` in `src/`.
+
 ## Diet plan versions
 
 New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
@@ -350,18 +387,49 @@ The declared Node 22 runtime uses Firebase Admin 14 and pins its database-compat
 dependency to the previously tested Node-compatible release. Keep the lockfile
 when installing shared dependencies.
 
-Run the combined recovery, notification and workflow security tests from the
-repository root. These tests use only `demo-fitnep`, never the live project:
+### Tests
+
+Every test file runs in at least one of these commands (exact lists:
+`package.json`):
+
+| Command | What it runs | Emulators |
+|---|---|---|
+| `npm test` | Type check, test build, then the 34 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks, food swap servings, allergy and dietary screening of alternatives and the Support Chat limits | None |
+| `npm run test:emulator` | 22 emulator test files with 129 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, exchange lists, food alternative approvals and swaps, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
+| `npm run test:packages:emulator` | `package_emulator.test.ts` only: 3 tests for packages and payments | Auth, Firestore |
+
+No test runs in two of these commands, so run all three. CI does. The suite was
+reduced on 2026-12-31 to the tests that protect security, payments, health data
+and the main workflows. Before adding one, check that no test covers the rule.
+
+Run the emulator tests from the repository root. They use only `demo-fitnep`,
+never the live project. Java 21 is required. Stop the demo first: both use
+ports 9099 and 18080.
 
 ```powershell
-$env:JAVA_HOME = 'D:\studio\jbr'
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-$env:FITNEP_RUN_TRIGGER_TESTS = 'true'
-npm --prefix functions run build
-firebase emulators:exec --only auth,functions,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:emulator"
+npm --prefix functions run test:emulator:all
 ```
 
-Run all four workflow-trigger integration tests with the Functions emulator:
+This builds the backend, starts the Auth, Firestore and Functions emulators,
+turns on the trigger tests and runs `test:emulator`. If you call
+`emulators:exec` yourself, do the same: with only `auth,firestore` the
+password-reset test fails, because it calls `checkSession` on the Functions
+emulator (port 5001), and that emulator loads the last build in `functions/lib`.
+
+While working on food swaps, `npm --prefix functions run test:food-swaps` runs only
+`food_swap_serving` and `food_swaps`. The second needs the Firestore emulator. Both files
+also run in the commands above.
+
+Without `FITNEP_RUN_TRIGGER_TESTS`, the workflow trigger tests are skipped. With
+it, no test is skipped. The script also gives the backend 60 seconds to load.
+
+Run the package and payment tests:
+
+```powershell
+firebase emulators:exec --only auth,firestore --project demo-fitnep --non-interactive "npm --prefix functions run test:packages:emulator"
+```
+
+Run only the notification workflow-trigger tests with the Functions emulator:
 
 ```powershell
 $env:FITNEP_RUN_TRIGGER_TESTS = 'true'
@@ -420,18 +488,30 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   records it. A client needs a verified email. Staff, dietitian and admin
   accounts need no acceptance and get `accepted: true`.
 - `accept` needs `privacy_policy_accepted: true` and
-  `privacy_policy_version: "2"`. The app's form also sends `terms_accepted: true`,
+  `privacy_policy_version: "3"`. The app's form also sends `terms_accepted: true`,
   `terms_version: "1"` and `guardian_consent_confirmed: false`, all required when
   no `age` is sent. An `age` must be 1–120, and under 18 needs
   `guardian_consent_confirmed: true`. The server sets the timestamps. Accepting
   again changes nothing while the current version is accepted. If a date of birth
   saved later shows that the client is under 18, the backend requires the guardian
   confirmation and adds it to this record.
-- The current policy is version 2 and covers the explicitly assigned FitNEP
-  team. Version 1 acceptance must be renewed before team access is granted.
+- The current policy is version 3. It covers the explicitly assigned FitNEP team
+  and explains that daily steps are stored on the server even while activity sharing
+  is off, what sharing them shows and how they are deleted. Acceptance of version 1
+  or 2 no longer counts: every client accepts again, and their care team cannot open
+  their shared records until they do. Renewal replaces the old acceptance record, so
+  a client under 18 must confirm guardian permission again.
+- Do not release version 3 before the compatible backend and app are ready: the policy
+  promises that clients can delete their step history, and only the US47 Unit 2B app has
+  the button. Deploy the backend and the Firestore rules together with that app: older apps
+  cannot accept version 3 and may be blocked at the privacy step. Clients who decline must
+  be able to reach the deletion-only flow (below).
+- Restarting the local demo renews acceptance for its four built-in clients
+  (`src/demo_consent.ts`). Clients registered in the demo count as not having accepted the
+  current policy, because emulator builds skip the privacy step.
   Returning clients with current acceptance continue directly. Keep
   `privacyPolicyVersion` the same in the app
-  (`lib/model/shared/privacy_policy.dart`) and the backend
+  (`lib/authentication/models/privacy_policy.dart`) and the backend
   (`src/privacy_policy_acceptance.ts`); Firestore rules hold no policy version.
   It is separate from `support_chat_consent_version` below.
 - `GET /privacy/preferences` returns the client's current choices.
@@ -444,8 +524,9 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   categories are `nutrition-records`, `meal-photos`, `progress-photos`, and
   `activity-data`. GET lists up to 50 records and accepts the returned
   `next_cursor` as `after`. POST accepts a nutrition JSON record
-  (`food_name`, `calories`), an activity JSON record (`steps`,
-  `active_minutes`), or raw JPEG, PNG, or WebP photo bytes up to 512 KiB.
+  (`food_name`, `calories`) or raw JPEG, PNG, or WebP photo bytes up to 512 KiB.
+  POST to `activity-data` is closed (410 `activity-upload-closed`); its old undated
+  records stay readable, but never by admins.
   GET `/:recordId` returns one projected record. GET `/:recordId/photo` serves
   photo bytes. All three reads share the current assignment/consent guard and
   commit their metadata audit before returning content.
@@ -457,12 +538,96 @@ See [free demo](../docs/free-demo.md). No gateway or paid Functions deployment i
   The [Day 2 handoff](../docs/sprint2-day2.md) describes the shared reader,
   private-file and future resource contracts and remaining hosted proof.
 
+### Daily step history (US47 Units 2A and 2B)
+
+`src/activity_days.ts` stores one step total per client and Nepal day in
+`client_activity_days/{clientId}/days/{YYYY-MM-DD}`. The parent document holds the
+`generation` and `deleted_at` of the last deletion; days of another generation are
+treated as deleted. The full rules are in
+[`docs/rbac.md`](../docs/rbac.md) (Daily step history).
+
+The client app reads, saves and deletes (`lib/client/data/step_history_repository.dart`). The
+app has no history screen for dietitians and staff yet, although `GET` supports them.
+
+The Android app sends `PUT` with the totals it read from Health Connect
+(`lib/client/providers/step_upload.dart`). After the app is closed, an Android background worker
+can send them too (`lib/client/data/background_step_sync.dart`). Not yet tried on a phone.
+
+- Steps only, for today and up to 29 days before it, as whole totals of Nepal days. Never
+  activity minutes, never mock data, and a day without data is left out, not sent as 0.
+- One random `installation_id` per account and phone. It stays the same after disconnecting
+  and connecting again. `observed_at` is the time just before the phone was read.
+- The open app sends all readable days once per Nepal day, in between only changed totals. The
+  worker sends today and yesterday.
+- Only while the client has Health Connect connected, with sharing on or off. No iPhone support.
+- The open app does not repeat a failed `PUT` by itself; the next reading sends the days again.
+- The worker repeats one at most three times per 15-minute period, only after a connection
+  failure, 429 or 5xx. This is safe: each day is a whole total that replaces the older one.
+- The worker sends the platform session the app left behind and never starts or renews one. With
+  the 15-minute idle limit it can save only shortly after the client leaves the app. After a
+  401 or 403 it stops until the app is opened.
+
+| Route | Use |
+| --- | --- |
+| `GET /clients/:id/activity-days?from=&to=` | Up to 90 days, missing days as `steps: null`. The client always; the assigned dietitian and staff while `share_activity_data` is on; never admins. |
+| `PUT /clients/:id/activity-days` | The client's own whole-day totals, up to 31 days, whatever they share. |
+| `DELETE /clients/:id/activity-days` | Permanently deletes the client's own history. |
+
+```json
+{ "installation_id": "install_7f3a",
+  "days": [{ "date": "2026-12-28", "steps": 8150, "observed_at": "2026-12-28T18:20:00Z" }] }
+```
+
+- Repeated, older and corrected readings are safe to send. Several installations give the
+  highest total, never the sum.
+- 503 `activity-busy` means that updates collided; send the same request again.
+- With hosted sessions (`src/server.ts`), every client request needs the current policy
+  acceptance except this `DELETE`. It still needs an open session: a normal one, or the
+  deletion-only one below. `/sessions/start` and `/sessions/activity` need the current
+  policy.
+
+#### Deletion without accepting the policy
+
+Used by "Delete my stored step history" on the app's privacy screen
+(`lib/authentication/data/step_history_deletion_service.dart`). Builds that use the Firebase
+emulators skip that screen, so they cannot fully show this flow. Hosted sessions only; the local
+demo and emulator servers without them have no such route (404) and accept the `DELETE`
+with the sign-in token alone.
+
+1. The client confirms. The server decides whether their sign-in is recent enough (15
+   minutes); if not, the app asks them to sign in again.
+2. `POST /sessions/step-history-deletion` with `Authorization: Bearer <ID token>` and an
+   empty JSON body:
+
+   ```json
+   { "data": { "uid": "...", "session_id": "...", "scope": "delete_step_history",
+     "expires_at": "2026-12-29T10:05:00.000Z" } }
+   ```
+
+3. `DELETE /clients/<own uid>/activity-days` with the same token and
+   `X-FitNEP-Deletion-Session: <session_id>`. Success:
+   `{ "data": { "deleted": true, "deleted_days": 12 } }`; 0 days is also a success.
+
+| Answer | Meaning for the app |
+| --- | --- |
+| Start: 401 `recent-sign-in-required` | Ask the client to sign in again, then start again. |
+| Start or delete: other 401 | The sign-in or the session ended. Sign in again. |
+| Start: 403 | Not available: the policy is already accepted (use the normal session), the account is inactive, locked or unverified, or it is not a client. |
+| Delete: 503 `activity-busy`, or no answer | Unfinished or unknown. Trying again is safe: the app shows "Not confirmed" and repeats both requests, and the server returns the same session while it is open. |
+
+- The app sends these two requests outside `ApiClient` and `HostedSessionService`, with
+  its own HTTP client: those start a
+  normal session first, which is refused here, and a refusal clears the saved session.
+- Never put the `session_id` in the normal session header, save it on the device or log it.
+- Afterwards the client stays on the privacy screen. Deleting accepts nothing.
+- Tests: `test/activity_days_emulator.test.ts`.
+
 ### Support Chat consent version
 
 `support_chat_consent_version` records which consent wording the client agreed to
 when they turned on `share_support_chat`. The wording in force is version **2**
 (`supportChatConsentVersion` in `src/privacy_preferences_repository.ts`; the app
-keeps the same number in `lib/model/shared/support_chat_text.dart`). It tells
+keeps the same number in `lib/support_chat/models/support_chat_text.dart`). It tells
 clients what their assigned dietitian sees when staff escalate a concern; the
 earlier wording said that dietitians do not read the chat.
 

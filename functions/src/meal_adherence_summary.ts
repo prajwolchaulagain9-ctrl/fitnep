@@ -2,7 +2,8 @@ import { nepalCalendarDate as nepalDate } from "./nepal_time";
 import { Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError } from "./account_service";
 import {
-  DatedPlan, dayInPlan, isScheduledMealDate, mealKeys, mealLogForDay, publishedSchedule,
+  DatedPlan, dayInPlan, isScheduledMealDate, mealKeys, mealLogForDay, mealStatusesAcrossVersions,
+  publishedSchedule,
 } from "./client_daily_meals";
 import { readOnboardingRecords } from "./client_onboarding_progress";
 import { isCataloguePlanDays } from "./diet_plan_days";
@@ -169,7 +170,10 @@ export async function readMealAdherence(db: Firestore, transaction: Transaction,
       days.push(adherenceDay(date, now, null));
       continue;
     }
-    const { statuses } = await mealLogForDay(db, transaction, clientId, daily);
+    // On the day a plan is replaced, meals recorded before the change still count.
+    const { statuses } = timeline.length > 1 && nepalDate(schedule!.start) === date
+      ? await mealStatusesAcrossVersions(db, transaction, clientId, daily, timeline)
+      : await mealLogForDay(db, transaction, clientId, daily);
     days.push(adherenceDay(date, now, meals, statuses));
     planIds.add(daily.plan.id);
   }

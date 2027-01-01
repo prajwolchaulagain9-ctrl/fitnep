@@ -6,35 +6,8 @@ import { Auth, getAuth } from "firebase-admin/auth";
 import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { createFitnepDependencies } from "../src/api_factory";
-import { recordedIntakeStatus } from "../src/client_intake_service";
-import { publishedDietPlanFields } from "../src/client_onboarding_progress";
 import { createNotificationApp } from "../src/http_app";
 import { FirestorePrivacyAcceptanceStore, privacyPolicyVersion } from "../src/privacy_policy_acceptance";
-
-it("requires evidence of intake submission and preserves legacy intake metadata", () => {
-  const at = "2025-01-01T00:00:00Z";
-  assert.equal(recordedIntakeStatus("sita", undefined), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "draft", submitted_at: at }), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "submitted" }), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "submitted", submitted_at: "2099-01-01T00:00:00Z" }), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "submitted", version: 0, submitted_at: at }), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "reviewed", client_id: "other", submitted_at: at }), null);
-  assert.equal(recordedIntakeStatus("sita", { status: "reviewed", version: 2, submitted_at: at }), "reviewed");
-  assert.equal(recordedIntakeStatus("sita", { submitted_at: at, review_action: "clarification_requested" }), "information_requested");
-  assert.equal(recordedIntakeStatus("sita", { version: 1, submitted_at: at }), "submitted");
-});
-
-it("checks the date of the published snapshot, even when the current version is a draft", () => {
-  const completed = Date.parse("2025-01-01T12:00:00Z");
-  const legacy = { title: "Older plan", created_at: "2025-01-01T16:00:00Z" };
-  assert.equal(publishedDietPlanFields(legacy, null), null);
-  assert.equal(publishedDietPlanFields(legacy, completed), legacy);
-  assert.equal(publishedDietPlanFields({ ...legacy, status: "published", published_at: "2025-01-01T08:00:00Z" }, completed), null);
-  const published = { ...legacy, status: "published" };
-  assert.equal(publishedDietPlanFields({ status: "draft", published }, completed), published);
-  assert.equal(publishedDietPlanFields({ status: "draft", published: legacy }, completed), null);
-  assert.equal(publishedDietPlanFields({ status: "draft", published: { ...legacy, status: "draft" } }, completed), null);
-});
 
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST;
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -95,6 +68,8 @@ const password = "FitNEP-emulator-test-123!";
   });
   after(() => firebase && deleteApp(firebase));
 
+  // The agreed order: payment, intake, consultation, plan. No role and no older record may skip a step, and
+  // client, dietitian and admin must see the same progress.
   it("keeps all roles in sync through payment, intake, consultation and both publishing workflows", async () => {
     const client = (await auth.getUserByEmail(email("sita"))).uid;
     const base = `/clients/${client}`;

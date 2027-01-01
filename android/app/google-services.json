@@ -7,26 +7,26 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1005066655980:android:439e90e7ff1e252483edc9",
+        "mobilesdk_app_id": "1:1005066655980:android:d806fd0c811d2a9183edc9",
         "android_client_info": {
-          "package_name": "com.example.fitnep"
+          "package_name": "com.fitnep.app"
         }
       },
       "oauth_client": [
         {
-          "client_id": "1005066655980-7bbafjm0hvlg5mjmfmk6ql2mdh6kgejo.apps.googleusercontent.com",
+          "client_id": "1005066655980-0r3ibijse15o4lrhuhfl1tb9342qs9ig.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.example.fitnep",
-            "certificate_hash": "e5de4e71575155fdafdcc85157e86887b0d3023f"
+            "package_name": "com.fitnep.app",
+            "certificate_hash": "218d7e0f4dcfcff49bdeadd1405cba742cc90ad7"
           }
         },
         {
-          "client_id": "1005066655980-dfo11q0p42nqq2rah21q7103eae2ed55.apps.googleusercontent.com",
+          "client_id": "1005066655980-c21a5p4vikdn1to32h6l6vant7m08lr5.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.example.fitnep",
-            "certificate_hash": "218d7e0f4dcfcff49bdeadd1405cba742cc90ad7"
+            "package_name": "com.fitnep.app",
+            "certificate_hash": "e5de4e71575155fdafdcc85157e86887b0d3023f"
           }
         },
         {
@@ -47,10 +47,10 @@
               "client_type": 3
             },
             {
-              "client_id": "1005066655980-sqn2mcjmojfi2dol96lolric34cnl1b6.apps.googleusercontent.com",
+              "client_id": "1005066655980-nv1ol3up5939ff80r24fhthkm8logtck.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
-                "bundle_id": "com.example.fitnep"
+                "bundle_id": "com.fitnep.app"
               }
             }
           ]

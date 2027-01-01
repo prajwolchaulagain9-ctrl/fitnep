@@ -22,6 +22,7 @@ import {
   MealPhotoReviewQueue,
   PhotoUpload,
   PrivatePhoto,
+  ActivityUploadClosedError,
   PrivateRecord,
   PrivateRecordsError,
   PrivateRecordsStore,
@@ -261,6 +262,11 @@ export class FirestorePrivateRecordsStore implements PrivateRecordsStore {
 
   collect(actor: AuthenticatedUser, clientId: string, category: RecordCategory, body: unknown,
     progressUpload?: PhotoUpload): Promise<PrivateRecord> {
+    if (category === "activity-data") {
+      // Closed here, not only in the route, so nothing can write a second kind of activity record.
+      return Promise.reject(actor.role === "client" && actor.uid === clientId
+        ? new ActivityUploadClosedError() : new PrivateRecordAuthorizationError());
+    }
     return this.collectRecord(actor, clientId, category, body, category === "progress-photos" ? progressUpload : undefined);
   }
 

@@ -70,6 +70,16 @@ export class SupportChatUnavailableError extends SupportChatError {
   }
 }
 
+export function chatPreferences(data: DocumentData | undefined, uid: string) {
+  const viewers = data?.viewer_preferences;
+  const stored = viewers && Object.hasOwn(viewers, uid) ? viewers[uid] : undefined;
+  return {
+    archived: stored?.archived === true,
+    muted: stored?.muted === true,
+    cleared_through: Number.isSafeInteger(stored?.cleared_through) ? stored.cleared_through as number : 0,
+  };
+}
+
 export const supportChatErrors = {
   locked: () => new SupportChatError(409, "support-chat-locked",
     "Support Chat opens after your first diet plan is published."),

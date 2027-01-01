@@ -2,6 +2,644 @@
 
 Newest entries first.
 
+## 2027-01-01 — Merge of `development`: allergy and dietary checks for food swaps
+
+`origin/development` (`65ac7f6e`) merged into `integrate-development-dec31`. 11 conflicts.
+
+- **New:** the server screens food alternatives against the client's saved allergies and dietary
+  restrictions, and the app explains why there is nothing to offer or why a swap was refused.
+  Rules and response codes: `functions/README.md`.
+- **Moved:** the new Flutter files are in `lib/client/widgets/` and `lib/nutrition/models/`.
+  Nothing returned to the old folders.
+- **`exchange_lists.test.ts` stays deleted.** Its six new groups of screening cases are now in
+  `food_swap_serving.test.ts`. A seventh, for paneer, became a row in one of them.
+- **Kept:** our test that foods from the old catalogue send no ID, and the background step
+  saving, which this merge does not touch.
+
+| Suite | Before | After | Result |
+|---|---|---|---|
+| Flutter (`test/`) | 174 | 187 | passed |
+| Backend, no emulator | 28 | 34 | passed |
+| Backend emulator | 129 | 129 | passed |
+| Package emulator | 3 | 3 | passed |
+| Integration (`integration_test/`) | 11 | 13 | not run on a device |
+
+- The two new integration tests repeat Flutter ones.
+- **Open:** testing on a phone, and deploying the backend before the app.
+
+## 2027-01-01 — Background step saving, from `origin/dilochan`
+
+Ported by hand from `origin/dilochan` (`43d8ef82`) into the feature folders; no merge. How it
+works and its limits: `docs/PROJECT_CONTEXT.md` (Background step saving).
+
+- **Kept:** the Android worker and its 15-minute schedule, the separate background permission,
+  retries, the status on Health Data, and the last reading staying visible when a refresh fails.
+- **Changed:** the worker uses the app's own upload with whole Nepal days. The original wrote to
+  Firestore directly, which the security rules refuse, used the phone's time zone, added up
+  records, depended on sharing and retried without a limit.
+- **Left out:** the "Last synced" text, retry buttons on the Daily Activity cards, the native
+  Firebase libraries and manual WorkManager start-up.
+- **Fixed in review:** a late permission check could turn the schedule on again after a
+  disconnection, and Health Data could say "on" without "Remember me" or after a failure.
+- **New dependency:** `androidx.work:work-runtime:2.9.0`. No server change.
+
+| Check | Result |
+|---|---|
+| Flutter (`test/`) | 164 before, 174 now; all passed |
+| Analysis and formatting | clean |
+| Release APK, built in a separate copy | built; contains the worker and its Dart entry point |
+| Backend tests | not run, no backend code changed |
+
+- **Open:** testing on a phone, and the Play Console declaration for reading health data in the
+  background.
+
+## 2027-01-01 — Merge of `development`: food alternatives and swaps
+
+`origin/development` (`0a96ceb2`) merged into `integrate-development-dec31`. 27 conflicts.
+
+- **New:** food alternative approvals with history, and client food swaps (US51). See
+  `docs/PROJECT_CONTEXT.md`.
+- **Moved:** `development` still used the old folders. Its new code is now in `lib/nutrition/`
+  and `lib/client/`, and its tests in `test/nutrition/`, `test/client/`, `test/dietitian/` and
+  `test/shared/`.
+- **Health data:** our Health Connect rules stay. Daily Activity takes the simpler layout from
+  `development`. Its debug logs were left out because they printed health readings.
+- **Also from `development`:** new splash images, Skip on the welcome page opens sign-in,
+  archived custom foods cannot be added to exchange lists, and changes to the release workflow.
+
+| Suite | Before | After | Result |
+|---|---|---|---|
+| Flutter (`test/`) | 112 | 163 | passed |
+| Backend, no emulator | 25 | 28 | passed |
+| Backend emulator | 87 | 128 | passed |
+| Package emulator | 3 | 3 | passed |
+| Integration (`integration_test/`) | 10 | 11 | not run |
+| **Distinct tests** | **235** | **330** | 322 run, all passed |
+
+- Three integration tests repeat Flutter ones, so "distinct" counts them once.
+- Flutter analysis, formatting, type check and backend build are clean. A release APK was
+  built, without the release signing key.
+- **Open:** testing on a phone, the integration tests, and deployment.
+
+## 2026-12-31 — Test suite cut to 235 tests
+
+Team leader's decision: keep about 200 meaningful tests. Only tests, test scripts and
+documentation changed; no app or server code.
+
+| Suite | Before | After |
+|---|---|---|
+| Flutter (`test/`) | 1,818 | 112 |
+| Backend, no emulator | 348 | 25 |
+| Backend emulator | 389 | 87 |
+| Package emulator | 13 | 3 |
+| Integration (`integration_test/`) | 11 | 10 |
+| **Distinct tests** | **2,567** | **235** |
+
+- "Distinct" counts a test once when two commands run it. Two integration tests repeat
+  Flutter ones. One integration test needs the live Firebase project and was not run.
+- **Kept first:** sign-in, sessions, password recovery, roles, payments, privacy and sharing,
+  plan publishing, Support Chat access and deletion, shifts and attendance, reminders, and all
+  19 staff-weight tests. Security rules are mostly tested on the emulators, against the real
+  server code and Firestore rules.
+- **Merged:** 13 design rules and their exception checks are one test, and so are the 12
+  shared allergy cases.
+- **Less covered now:** Flutter line coverage fell from 88% to under half. Most narrow-screen,
+  dark mode, loading and error states, exact light colours, the older plan editors, plan
+  comparison, exchange lists, badges and calculations at edge values have few or no tests.
+  Check these by hand when they change.
+- **Final audit:** the first cut left 222 tests. 13 came back because nothing else tested their rule:
+  meal-photo privacy, chat retries, follow-up access, progress-photo consent, blocked results when
+  the audit log fails, staff deactivation, overlapping shifts, client flags, unsafe uploads (two),
+  expired signup codes, unverified emails and a failed meal save.
+- `test:emulator:all` always gives the backend 60 seconds to load. The two tests that were
+  skipped with triggers on are gone, and so is `test:meal-adherence:emulator`.
+
+## 2026-12-31 — Simple feature folders instead of MVVM
+
+Team leader's decision, requested by the owner. No behaviour change; US49 was not started.
+
+- **Why:** MVVM split every feature over four top-level folders and added rules the team does not
+  need. No other formal architecture replaces it.
+- **Folders:** `lib/model`, `lib/repo`, `lib/viewmodel`, `lib/view` and `lib/widgets` are gone. Code
+  is in one folder per role (`admin`, `client`, `dietitian`, `staff`) or feature (`nutrition`,
+  `packages`, `support_chat` and others), plus `shared` and `routes`. The mixed `authorization`
+  folder was divided over the features it served. Pictures and fonts moved from `lib/view/assets/`
+  to `assets/`. Entries below use the old paths. Guide: `lib/README.md`.
+- **Removed:** nine pass-through "use case" classes in eight files; their controllers now call the
+  repository directly. Useful repositories, services, models and Riverpod providers stay.
+- **Earlier audit of the same day:** its MVVM layer rules and `architecture_test.dart` are gone. Its
+  small shared files (weight validation, route session, theme button, temporary-password request)
+  stay, because several places or tests use them.
+- **Tests:** in `test/<feature>/`, without layer subfolders. The two architecture tests were removed;
+  no other test was removed or weakened. The 11 behaviour tests of the audit stay: payments,
+  temporary password, account access and care team, consultations, plan review and client
+  deactivation. The design check now covers screens and widgets in every feature folder.
+- **Results:** Flutter 1,818 passed (1,820 before; 1,807 before the audit); line coverage 88.2%, as
+  before. Backend unit 348 passed. Analysis, formatting, type check, backend build and app asset
+  bundle are clean. The emulator suites were not run again: in the backend only comments and one
+  file path in a unit test changed.
+
+**Still open:** not tried on a phone. Unused code such as the staff weight screens, and the largest
+screens, are separate tasks.
+
+## 2026-12-31 — Support Chat: "Delete for me" on meal photos
+
+Requested by the owner. Since 2026-12-27, "Delete for me" on a meal photo hid it from everyone.
+
+- **Cause:** a stored photo message had to have exactly the photo fields, plus an optional read
+  receipt. "Delete for me" adds `hidden_for`, so the whole message counted as damaged.
+- **Fix (server only):** `toSupportChatPhotoMessage` also accepts `hidden_for` and the first
+  version's `hidden_by_sender`, each only with a valid value. Any other field still makes the
+  message invalid. `visibleSupportChatMessage` decides who it is hidden from, as for text and
+  attachments. The app needed no change.
+- **Photos hidden earlier** are visible to the others again and stay hidden from whoever hid them.
+  No stored data is changed.
+- **Tests:** three new backend tests and one app test, and the attachment test also covers staff.
+  Flutter 1,807 passed; backend unit 348 passed; `test:emulator` 387 passed and 2 skipped (both
+  passed in a separate run without triggers); packages 13 passed. Analysis, formatting, type check
+  and build are clean.
+
+**Still open:** not tested on a phone or deployed.
+
+## 2026-12-31 — Support Chat: no deletion for everyone
+
+Owner decision of 2026-12-24, confirmed 2026-12-28. The chat update of 2026-12-27 had brought
+"Delete for everyone" back.
+
+- **Server:** the message route refuses the `delete` action for every role, before reading or
+  writing anything: 400 for clients and staff, 403 for dietitians and admins. No message changes
+  and no deletion is audited.
+- **App:** the option, its confirmation and its request are gone.
+- **Unchanged:** "Delete for me", editing for five minutes, clear, archive, mute, routes, Firestore
+  rules and stored data. Messages deleted for everyone earlier stay hidden, and their audit
+  entries can still be read.
+- **Tests:** three new backend tests (refusal for every role without an emulator; attachments and
+  meal photos; messages deleted since 2026-12-27 stay hidden), three updated. Flutter 1,806 passed;
+  backend unit 347 passed; `test:emulator` 385 passed and 2 skipped (both passed in a separate
+  run without triggers); packages 13 passed. Analysis, formatting, type check and build are clean.
+
+**Still open:**
+
+- "Delete for me" on a meal-photo message hid it from everyone. Fixed the same day; see the entry
+  above.
+- Not tested on a phone or deployed. Deploy the backend before the app.
+
+## 2026-12-30 — US47: demo clients could not save step data
+
+Found by the owner while testing on a physical phone: saving a step goal and saving steps both
+showed "You do not have permission to access this feature."
+
+- **Cause:** both saves need the current privacy policy (version 3). The phone used
+  `demo-basic-client`, which had accepted version 2. A demo restart renewed only `demo-client`,
+  and emulator builds skip the privacy step, so the client was never asked. Roles, permissions
+  and Firestore rules were correct and are unchanged.
+- **Fix:** the demo server now renews the acceptance of all four built-in clients at startup
+  (`functions/src/demo_consent.ts`). It leaves their sharing choices alone. The server's checks
+  and the app are unchanged. Restart the demo to apply it.
+- **Tests:** two new regression tests, for the step goal and the step history. Step goal 6 of 6,
+  step history 25 of 25, security 26 of 26, roles 150 of 150 and backend unit tests 411 of 411
+  passed. A demo server on separate ports refused both saves before the restart and accepted them
+  after it, for all three affected clients.
+
+**Still open:** repeating the test on the phone after a demo restart. A client registered in an
+emulator build still cannot save step data.
+
+## 2026-12-30 — US47: full validation before commit
+
+Requested by the owner. Checks all of US47 (step goal, step history, Health Connect and partial
+permissions) as merged with `development`. No source code or test was changed. Everything ran on
+an exact copy of the working files, with its own emulator ports; the demo emulator was not used.
+
+| Check | Result |
+| --- | --- |
+| Backend type check and build | Passed |
+| Backend unit tests | 411 of 411 passed |
+| Emulator suite, with the Firestore triggers | 519 passed, 0 failed, 2 skipped |
+| Roles suite, without the triggers | 150 of 150 passed |
+| Package emulator suite | 13 of 13 passed |
+| `dart format` on `lib`, `test` and `integration_test` | 725 files, no changes needed |
+| `flutter analyze` | No issues |
+| Full Flutter suite, in two halves | 1,943 of 1,943 passed |
+| Debug APK | Built |
+
+- The 2 skipped tests are in the roles suite and skip by design while the triggers run. Both
+  passed in the run without them. Some tests are in more than one suite, so the numbers must not
+  be added up.
+- The emulator suite included the Firestore trigger suites and `auth-emulator.test.cjs`, which
+  the earlier US47 entries list as not run.
+- The older failures named in the earlier US47 entries no longer occur.
+
+**Still open:** testing on a physical phone, a release build, and running the `integration_test`
+files (they were only formatted and analysed). Real permission screens and real step data are
+therefore unproven. Not deployed.
+
+## 2026-12-30 — US47: partial Health Connect permissions
+
+Requested by the owner. Changes only the app's Dart code: no change to the backend, the
+Android code, or the privacy and upload rules.
+
+Root causes:
+
+- The app kept only "partially granted", not which data was allowed. The screens guessed, and
+  Home still offered "Connect" to a client who was already connected.
+- Pressing "Request Permission" twice could lose the permission just given.
+- An error during a later request ended a working connection.
+- A disconnection in the running app also stopped readings for the next client on the phone.
+- After Android's answer the client landed on the explanation page again.
+- "Try again" on Health Data did not check a failed connection again.
+- The Steps Counter could briefly show old steps after the steps permission was removed.
+
+Fixes and affected areas:
+
+- **State** (`health_connect_service.dart`, `client_health_data.dart`,
+  `health_data_sync_controller.dart`): `healthPermissionsProvider` holds exactly what is
+  allowed, and a change of it reads the days again. One request at a time, a failed request
+  keeps a working connection, and disconnecting is remembered per account.
+- **Home, Steps Counter, Health Data and Daily Activity:** name what is not allowed and keep
+  the allowed readings. Home and Health Data check a failed connection again.
+- **Permission pages:** "Review permissions" lists all four permissions, asks for the missing
+  ones and links to Health Connect settings. The explanation page closes after the answer.
+- **Shared wording and actions:** `lib/view/client/widgets/health_permissions.dart`.
+
+| Check | Result |
+| --- | --- |
+| Full Flutter suite, in two halves | 1,943 of 1,943 passed (32 new) |
+| `flutter analyze` | No issues |
+| `dart format` on `lib` and `test` | Clean |
+
+The backend tests and the Android build were not run again for this change, because neither
+changed. Both ran later that day; see the validation entry above.
+
+**Still open: testing on a physical phone.** Android's real permission screen (also after
+refusals), the settings button on different Android versions, and removing and restoring
+permissions with real readings have not been checked.
+
+## 2026-12-29 — US47: Health Connect integration
+
+Requested by the owner after `development` was merged into `barsha` (`c28b136`). State and
+limitations: `docs/PROJECT_CONTEXT.md` (US47). The merge had brought only formatting changes
+to the Health Connect code; the Android side was still a placeholder. No change to the
+backend, Firestore rules, package name, Firebase configuration, signing or version.
+
+- **Android:** read-only permissions for steps and exercise, daily totals from Health
+  Connect's own aggregation, links to its settings and to the store, and its privacy link to
+  FitNep's Privacy Policy. New libraries: `androidx.health.connect:connect-client` 1.1.0 and
+  `kotlinx-coroutines-android` 1.10.2. The lowest Android version stays 7.
+- **Connection:** kept per account on the phone, so disconnecting survives a restart and
+  another client must connect for themself.
+- **Reading:** Nepal days, today and the 29 before it. Missing steps are no longer shown as 0.
+- **Saving:** whole-day step totals to the existing `PUT /clients/:id/activity-days`,
+  whatever the client shares. No activity minutes and no mock data.
+- **Screens:** clearer wording on Health Data, the permission pages, Step history and the
+  deletion page; a settings link, "Get Health Connect" and a message when saving failed.
+
+Automated tests, on separate emulators where needed:
+
+| Check | Result |
+| --- | --- |
+| Backend unit tests | 406 of 406 passed |
+| Emulator: step history | 24 of 24 passed |
+| Emulator: security, sessions, step goal, meal adherence, engagement | 69 of 69 passed |
+| Emulator: roles and permissions | 150 of 150 passed |
+| Sign-in, privacy and hosted API | 28 of 28 passed |
+| App upload code against the real backend code | 5 passes in a row, temporary script |
+| Full app suite, **before the final fix** | 1,757 passed, 11 failed, 1 file did not compile |
+| Step goal and Health Connect tests, **after the final fix** | 51 of 51 passed |
+
+- The file that did not compile was `step_goal_test.dart`: today's steps can now be missing.
+  It was corrected, and one condition in `step_upload.dart` was simplified without changing
+  what it does. **The full app suite was not repeated after that.**
+- 8 of the 11 failures are known Home and Progress layout tests. The other 3 also fail on the
+  committed merge without US47: two design rules broken by `food_alternatives.dart`, and
+  "older structured meals without a clock time" in `client_records_page_test.dart`.
+- The upload script's first complete attempt was refused at sign-in (401), most likely
+  because a leftover test run used the same ports.
+- Dart analysis and formatting: clean. `flutter pub get` did not change the lock file.
+- A debug APK was built.
+- **Not verified:** nothing was run on a physical phone or an Android emulator, so real
+  permission screens and real step data are unproven.
+- **Not run:** a release build, `flutter clean`, `flutter run`, the Firestore trigger suites,
+  `auth-emulator.test.cjs`, and the emulator suites of other features (such as staff shifts,
+  meal library and plan templates).
+- Not deployed.
+
+## 2026-12-29 — US47 Unit 2B: step history, privacy and deletion in the app
+
+Owner-approved. State, release warnings and limitations: `docs/PROJECT_CONTEXT.md` (US47).
+App only: no backend or Firestore rule change, and the Unit 1 step goal is unchanged.
+
+- **2B-A:** step-history model, repository and provider on `GET` and `DELETE
+  /clients/:id/activity-days`.
+- **2B-B:** Step history page, one Nepal week at a time, opened from a new card on Health
+  Data. Missing days say "Not recorded"; a saved zero says "0 steps".
+- **2B-C:** the page and Privacy preferences explain activity sharing. The records page no
+  longer offers admins "Device activity". Policy version and wording unchanged.
+- **2B-D:** permanent deletion with a tick and a separate button. Clients who have not
+  accepted version 3 can delete from the privacy step through the deletion-only session, with
+  its own HTTP client; no normal session is started, stored or needed. An old sign-in or
+  ended session asks them to sign in again.
+- **2B-E:** regression tests, below.
+
+Not included: a care-team history screen. Health Connect reading and uploads followed the same
+day (entry above).
+
+Tests:
+
+- Full app suite: 1,743 passed, 14 failed. The same 14 Home, Progress and health overview
+  tests failed on a copy of the code from before Unit 2B, so they are pre-existing.
+- App integration tests against the real backend code passed on separate local emulators:
+  normal and restricted deletion, repeated deletion and an outdated policy. They were run
+  once with a temporary script that is not in the repository.
+- Dart analysis and formatting of the changed app code: clean.
+- **Not run:** the backend suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and tests on a phone.
+- Not deployed.
+
+## 2026-12-29 — US47: deletion-only session (backend)
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history); contract for the app:
+`functions/README.md`.
+
+- `POST /sessions/step-history-deletion` lets a signed-in client who has not accepted the
+  current policy delete their own step history, and nothing else. It lasts 5 minutes, one per
+  sign-in, and is never renewed. It needs a sign-in from the last 15 minutes.
+- It has its own header and collection, so the normal session check cannot accept it. Normal
+  sessions and policy enforcement are unchanged. One new deny rule in `firestore.rules`.
+- No app screen in this entry; Unit 2B, above, added it.
+
+Tests:
+
+- Eight new emulator tests; all 24 in that file pass, including deletion and simultaneous
+  uploads.
+- Regression: backend unit list 405 passed; session, security, step goal, water and meal
+  adherence emulator suites 69 passed; RBAC emulator suite 150 passed; auth, privacy and API
+  suites 110 passed (some overlap with the unit list). TypeScript type check clean.
+- Not run: the other emulator suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and the app tests (no app file changed). Not deployed.
+
+## 2026-12-29 — US47: delete step history without the new policy
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history).
+
+- The hosted session check no longer asks for the current privacy policy on
+  `DELETE /clients/:id/activity-days`, and only there (`platform_sessions.ts`,
+  `http_app.ts`). Every other check stays; `GET` and `PUT` still need the policy.
+- Limit at that point: it worked only while a hosted session was open. The entry above
+  removes it.
+
+Tests:
+
+- Four new hosted emulator tests; all 16 in that file pass, including deletion and
+  simultaneous uploads.
+- Regression: backend unit list 405 passed; session, security, step goal, water and meal
+  adherence emulator suites 69 passed; RBAC emulator suite 150 passed; auth, privacy and API
+  suites 110 passed (some overlap with the unit list). TypeScript type check clean.
+- Not run: the other emulator suites, the Firestore trigger suites, `auth-emulator.test.cjs`
+  and the app tests (no app file changed).
+
+## 2026-12-29 — US47 Unit 2A: daily step history (backend)
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step history); remaining limitations:
+`docs/PROJECT_CONTEXT.md` (US47).
+
+- `GET`, `PUT` and `DELETE /clients/:id/activity-days` (`functions/src/activity_days.ts`):
+  one total per Nepal day in `client_activity_days/{clientId}/days/{YYYY-MM-DD}`, stored
+  whatever the client shares, read by the assigned dietitian and staff only while it is
+  shared, never by admins.
+- Repeats, older readings, corrections and several installations never inflate a day.
+  Collisions give a retry-safe 503.
+- Permanent deletion raises a `generation` in the parent document, so it applies to all
+  readers at once and old uploads cannot restore deleted days.
+- The old `activity-data` upload answers 410. Its records stay readable, but no longer by
+  admins.
+- Privacy policy version 3 in the backend and the app (wording and version only).
+- Unit 1 code is unchanged. One line of its emulator test now expects 410 instead of 403
+  from the old upload.
+
+**Release warnings (policy version 3):**
+
+Kept up to date in `docs/PROJECT_CONTEXT.md` (US47). Version 3 needs the Unit 2B app.
+
+Tests:
+
+- Backend unit list: 405 passed. TypeScript type check clean.
+- Main emulator suites, on separate ports: 397 passed, 12 of them new.
+- Auth, privacy and API suites with emulators: 110 passed; some are also in the unit list.
+- App tests related to the policy: 267 passed. Dart analysis and formatting of the changed
+  app code clean.
+- **Not run:** the Firestore trigger suites and `auth-emulator.test.cjs`, which need the
+  Functions emulator, and the full app suite. The 14 known Home failures and hangs were not
+  rechecked. This is not a project-wide verification.
+- These emulator tests ran without hosted sessions; the entry above adds them.
+- Not deployed and not tested on a phone.
+
+## 2026-12-29 — US47 Unit 1: daily step goal
+
+Owner-approved. Rules: `docs/rbac.md` (Daily step goal); state and known
+limitation: `docs/PROJECT_CONTEXT.md` (US47).
+
+- Backend: `GET` and `PUT /clients/:id/step-goal` (`functions/src/step_goals.ts`),
+  client only, with a revision check, one history entry per changed Nepal day and an
+  audit event without the number. Firestore rules deny direct access.
+- App: `StepGoalCard` on Health Data. Without step data there is no percentage.
+- Also changed on that page: "today" is the Nepal date; plain error messages; an empty
+  state instead of "Could not load" when the phone is not connected; the value and its
+  source badge wrap at 320 px.
+- Not part of this unit: real Health Connect reading, built later the same day.
+
+Tests:
+
+- Backend: 393 passed (387 plus 6 session tests). Emulator suites on separate ports:
+  step goals and water 24 passed, security and RBAC 176 passed. The other emulator
+  suites were not run.
+- Flutter: 21 new tests passed; analysis clean. Full suite: 1,698 passed, 14 did not
+  pass. The same 14 also fail on the unchanged commit `f6f7825`: 12 fail and 2 hang, all
+  on the client Home, whose Health Data card overflows at 320 px with 2x text.
+- The format check fails for seven older files that this work did not touch.
+- Not tested on a phone.
+
+## 2026-12-26 — Dietitian profiles
+
+Owner-approved upgrade of the existing "Our dietitians" page. App only: no
+backend or Firestore change, and the Home entry is unchanged.
+
+- Listing: one card per dietitian with photo, name, designation, current
+  hospital role (if any), highest qualification, short introduction and View
+  Profile.
+- New public page `/dietitians/:id`: about, expertise, qualifications,
+  experience, and training and achievements. An unknown address shows "Profile
+  not found".
+- Content comes from the supplied CVs, the owner's brief and Dt. Pratik Ojha's
+  hospital profile. Left out: contact details, addresses, referees, school
+  results, client counts and community awards.
+- Photos are cropped in the app; the files are unchanged. The crop of Dt. Pratik
+  Ojha's photo hides a "Dr." coat badge and an image-editor mark.
+
+Tests:
+
+- Flutter: analysis and formatting clean. Full suite in two shards: 1,504 passed,
+  0 failed. New tests cover photo loading, the right content for each dietitian,
+  back navigation, both themes, and 320 px width at 2× text.
+- Physical device: tested successfully by the owner on an Android phone (profiles,
+  photos, navigation and layouts).
+
+## 2026-12-26 — Client engagement and Water Tracker
+
+Owner-approved. Rules: `docs/rbac.md` (Water, goals and badges); state:
+`docs/PROJECT_CONTEXT.md`.
+
+- Backend: water by server Nepal date with request IDs, undo and history; water
+  target by the assigned dietitian (new dietitian-only permission
+  `manage_client_water_targets`); goals, streak and badges in
+  `client_engagement`, saved with the meal or water that changed them. Firestore
+  rules deny direct access. Meals recorded before a same-day republish still
+  count (`mealStatusesAcrossVersions`).
+- App: Home shows badges, goals and streak under the health cards; redesigned
+  Water Tracker; "Recorded before plan update" on Meals; water target on the
+  dietitian's client page.
+- Undoing water can reverse only badges that water can cause, on the day they were
+  earned. A review found that Meal Champion could also be reversed when the plan
+  grew that day; this is fixed and tested.
+
+Tests:
+
+- Backend unit tests: 384 passed. Emulator suites, one process per file: all
+  passed except `workflow_trigger_emulator`, which waited too long for one
+  notification while two emulator sets ran together; alone it passed (2 of 2). The
+  RBAC suite without triggers: 148 passed.
+- Running all emulator suites in one process ran out of memory (2 GB heap) after
+  many failures. Run them one file at a time.
+- Flutter: analysis and formatting clean. Full suite in two shards: 1,481 passed,
+  0 failed.
+- Fixed the sign-out test "Given an unremembered session" in
+  `authentication_flow_test.dart`, which passed only after an earlier test in the
+  file. Root cause: test isolation; each test now initializes its own fake
+  `SharedPreferences`. Results: alone, passed; whole file, 6 of 6; the file in two
+  shards, 3 of 3 and 3 of 3; three shuffled orders, all passed. Production
+  authentication code was not changed.
+- Not done: phone test and deployment (backend and rules before the app).
+
+## 2026-12-26 — Dark mode phase 2: surfaces and components
+
+Six small refinements after a read-only audit, each with its own commit. All
+apply to dark mode only: `light_theme_lock_test.dart` still passes, and the light
+mode images compared before and after each task were identical. The palette of
+phase 1 stays; the only additions are the two approved values `#363D3A` (card
+border) and `#5FB584` (filled buttons). Layouts, routes, permissions and behaviour
+are unchanged. Analysis and formatting were clean after every task.
+
+**1. Nutrition panels** (`5b728b2`)
+
+- The meal nutrition summary (`DietPlanNutritionSummary`) uses the featured
+  surface instead of the card colour, in My Plan, the plan views, the meal library
+  and the plan editors. The green daily summary is unchanged.
+- Tests: new `nutrition_panel_surface_test.dart`. The 723 related tests passed;
+  the full suite was not run for this task.
+
+**2. Menus, selected rows and the sheet handle** (`ebe8ca0`)
+
+- Changed in the theme: dropdown menus are `#262B29`, selected rows (training
+  place, current dietitian) sage green instead of blue, and the handle of a bottom
+  sheet `#7C8682`. The pull-to-refresh circle follows the dropdown colour.
+- Tests: new `menu_and_selection_colors_test.dart` and the helpers in
+  `test/support/theme_colors.dart`; `client_assignment_test.dart` and
+  `light_theme_lock_test.dart` extended. Full suite: 1,430 passed.
+
+**3. Support Chat contrast** (`c06ee4e`)
+
+- Quick replies have primary text, files and quotes in the person's own bubble the
+  background colour `#141615`, and the voice play button is sage green instead of
+  purple. Other people's messages and the reply preview are unchanged.
+- Tests: new `support_chat_dark_contrast_test.dart`, which also plays, pauses and
+  fails a recording with a simulated audio player. Full suite: 1,435 passed.
+
+**4. Card borders** (`9695e03`)
+
+- Cards have the slightly clearer border `#363D3A`: every `FitCard`, the follow-up
+  panel and the filled meal cards of the plan editor (empty ones keep their
+  stronger outline). Chips, dividers, tracks, snack bars, header panels, the
+  training options and the chat borders keep `#2F3533`. Files and quotes in the
+  person's own chat bubble are separate: they have the `#141615` background of
+  task 3.
+- Tests: new `card_border_test.dart`. Full suite: 1,442 of 1,443 passed. The one
+  failure, in `theme_and_signin_boundary_test.dart`, still expected the old border.
+  It now expects the approved one, and that file and the other theme tests passed
+  when run again. The full suite was not repeated.
+
+**5. Filled buttons** (`a7e5f56`)
+
+- Filled and floating buttons, the main button of the follow-up form and the chat
+  send and record button are the calmer `#5FB584` with `#10261A` text. Text, icons,
+  charts, progress and counts keep the accent `#6FCF97`.
+- Tests: new `filled_button_color_test.dart`; `dark_theme_test.dart` updated. Full
+  suite: 1,448 of 1,449 passed. The one failure, in `client_support_chat_test.dart`,
+  still expected the old send button. It now expects the approved colour, and the
+  chat and button tests passed when run again. The full suite was not repeated.
+
+**6. Active membership** (`12aeb54`)
+
+- `MembershipCard` uses the featured surface for the active membership, on My
+  membership and the packages page. Pending, scheduled and expired cards, the
+  badges and the layout are unchanged.
+- Tests: new `membership_card_surface_test.dart`. Full suite: all 1,455 passed.
+
+Still open:
+
+- No phone test of phase 2 has been reported.
+- The area around a photo in the person's own chat bubble is still `#262B29`.
+- `friendlyErrorMessage` does not recognise a `ProviderException`, so its technical
+  text can be shown. Seen only in a test set-up without Firebase.
+
+## 2026-12-25 — Dark mode phase 1: shared palette
+
+- Dark mode uses the approved "Neutral Charcoal & Soft Sage" palette, set centrally
+  in `app_theme.dart` for all four roles. Blue, purple, amber, red and green keep
+  their meanings.
+- In dark mode, chosen chips and periods, the selected tab and follow-up buttons
+  are sage green; snack bars and `FitPanelTile` use raised charcoal surfaces.
+- The dark launch background is `#141615` on Android, iOS and the web.
+- Light mode is unchanged. Values that both modes shared are now separate, and
+  `light_theme_lock_test.dart` locks the light colours.
+- No screen was redesigned. Panels that use the card colour inside a card, such as
+  the nutrition summary, still blend in; that is phase 2.
+- Not tested on a phone.
+
+## 2026-12-25 — "Your work" with an activity ring
+
+- "Your work" on the dietitian Home is now a compact card: a ring divided between
+  intake reviews, consultations, follow-ups and diet plans sent for review, their
+  total in the centre, the four counts in a 2 × 2 grid, and "Still open" apart.
+- Display only: same task summary request, counts, Nepal days and months. No goal,
+  score or percentage. Without activity the ring is empty and shows 0.
+- "Still open" has a warning tint only while something waits. It is the current
+  figure, so it does not change with the period.
+- New chart shades in light mode (`fitToneChartColor`); `FitTileGrid` can take a
+  smaller two-column width.
+- Not tested on a phone.
+
+## 2026-12-25 — Floating capsule bottom navigation
+
+- The bottom bar of all four roles is now a floating capsule. The selected tab is
+  a green pill with a white icon and label; the others show only their icon.
+- The tapped tab expands while the previous one contracts (320 ms,
+  `Curves.easeInOutCubic`, icon 1.07×). This replaces the sliding pill below and
+  keeps its handover between pages. A new tap continues from what is shown.
+- Dark mode uses the same green and white instead of the grey-green pill. The
+  unread count has its own colours on the pill and does not grow with text size.
+- Labels stay available to screen readers. With reduced motion the change is
+  immediate.
+- Tabs, order, routes, permissions and pages are unchanged.
+- Not tested on a phone.
+
+## 2026-12-25 — Animated bottom navigation
+
+- In the bottom bar of all four roles, the green pill now slides to the tapped tab
+  and its icon grows slightly while the previous one shrinks back (300 ms,
+  `FitTabBar`). Rapid taps continue from where the pill is.
+- Tabs, routes, permissions, icons, labels, colours and sizes are unchanged. No
+  animation with reduced motion.
+- Not tested on a phone.
+
 ## 2026-12-25 — US57: Dietitian Dashboard
 
 - The dietitian Home starts with the most urgent work: pending intake reviews,

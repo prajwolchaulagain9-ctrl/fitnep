@@ -1,9 +1,9 @@
 // On Android use scripts/test-fake-flows.ps1 to disable native Firebase startup.
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
-import 'package:fitnep/repo/client/weight_repository.dart';
-import 'package:fitnep/repo/shared/firebase_providers.dart';
-import 'package:fitnep/view/client/pages/client_record_weight_page.dart';
+import 'package:fitnep/client/data/weight_repository.dart';
+import 'package:fitnep/shared/data/firebase_providers.dart';
+import 'package:fitnep/client/screens/client_record_weight_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -96,6 +96,8 @@ Future<void> _respondToReplacement(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  // A typing mistake must not reach the history, and the client can correct it
+  // in the open form.
   testWidgets('Invalid weight stays unsaved and can be corrected', (
     tester,
   ) async {
@@ -111,6 +113,8 @@ void main() {
     expect(saved.enteredBy, _client);
   });
 
+  // There is one weight per day, so replacing it is a decision: Cancel must
+  // leave the first value untouched.
   testWidgets('Cancelling a same-day replacement keeps the original weight', (
     tester,
   ) async {
@@ -124,6 +128,8 @@ void main() {
     expect(saved.replacedAt, isNull);
   });
 
+  // A corrected weight keeps its record and the previous value, so the change
+  // can still be traced.
   testWidgets(
     'Confirming replacement updates one record and preserves its history',
     (tester) async {

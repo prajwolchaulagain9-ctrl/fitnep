@@ -25,7 +25,12 @@ function session(idToken, uid) {
   return { auth: { uid }, rawRequest: { headers: { authorization: `Bearer ${idToken}` } } };
 }
 
+// A reset is often the answer to a stolen password, so the code, the old password and every old session must
+// stop working.
 test('real Auth reset is single-use, changes credentials and denies both old sessions', async () => {
+  await fetch(`http://${functionsHost}`).catch(() => assert.fail(
+    `Include the Functions emulator: nothing answers at ${functionsHost}. Use npm run test:emulator:all.`,
+  ));
   const email = `recovery-${Date.now()}@example.test`;
   const oldPassword = 'Previous!123';
   const newPassword = 'Updated!456';

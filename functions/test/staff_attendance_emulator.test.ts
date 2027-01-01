@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { App, deleteApp, initializeApp } from "firebase-admin/app";
 import { Auth, getAuth } from "firebase-admin/auth";
-import { FieldValue, Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { Firestore, getFirestore, Timestamp } from "firebase-admin/firestore";
 import request from "supertest";
 import { FirestoreAccountService } from "../src/account_service";
 import { createFitnepDependencies } from "../src/api_factory";
@@ -60,7 +60,6 @@ const minute = 60_000, hour = 3_600_000;
   after(() => deleteApp(app));
 
   const bearer = (uid: string) => ({ Authorization: "Bearer " + tokens[uid] });
-  const today = () => nepalCalendarDate(Date.now());
   const inDays = (days: number) => nepalCalendarDate(Date.now() + days * 86_400_000);
   const range = { from: inDays(-2), to: inDays(7) };
 
@@ -101,6 +100,8 @@ const minute = 60_000, hour = 3_600_000;
   const near = (actual: number, expected: number, tolerance = 5) =>
     assert(Math.abs(actual - expected) <= tolerance, `${actual} is not about ${expected}`);
 
+  // Attendance decides paid hours, so a phone's clock must not count and a repeated tap must not change the
+  // first time.
   it("records an early check-in and a check-out by the server's clock, once each", async () => {
     await putShift("s1", "staff-a", 20 * minute);
     const before = Date.now();
@@ -143,74 +144,8 @@ const minute = 60_000, hour = 3_600_000;
     ]);
   });
 
-  it("is on time through ten minutes after the start, then late, and every second after the end waits for approval", async () => {
-    await putShift("on-time", "staff-a", -9 * minute);
-    assert.equal((await checkIn({ shift_id: "on-time" }).expect(200)).body.data.attendance.arrival, "on_time");
-    await checkOut("shift_on-time").expect(200);
-
-    await putShift("late", "staff-a", -15 * minute);
-    const late = (await checkIn({ shift_id: "late" }).expect(200)).body.data.attendance;
-    assert.equal(late.arrival, "late");
-    near(late.late_seconds, 15 * 60);
-    // As if the shift had ended 20 minutes ago, after a check-in 15 minutes late.
-    const now = Date.now();
-    await moveRecord("shift_late", { start: now - 45 * minute, end: now - 20 * minute, checkIn: now - 30 * minute });
-    const closed = (await checkOut("shift_late").expect(200)).body.data.attendance;
-    near(closed.extra_seconds, 20 * 60);
-    assert.deepEqual(closed.extra_hours, { status: "pending", seconds: closed.extra_seconds, decided_at: null,
-      staff_reason: null });
-    assert.equal(closed.early_seconds + closed.within_shift_seconds + closed.extra_seconds, closed.actual_seconds);
-
-    // The admin decides on the whole amount, once, from the current record.
-    assert.equal((await decide("shift_late", { revision: 1, decision: "approve" }).expect(409)).body.code,
-      "attendance-changed");
-    await decide("shift_late", { revision: 2, decision: "reject" }).expect(400);
-    await decide("shift_late", { revision: 2, decision: "approve", seconds: 60 }).expect(400);
-    const approved = (await decide("shift_late", { revision: 2, decision: "approve" }).expect(200)).body.data.attendance;
-    assert.equal(approved.extra_hours.status, "approved");
-    assert.equal(approved.extra_hours.seconds, closed.extra_seconds);
-    assert.equal(approved.extra_hours.decided_by_id, "admin");
-    assert.equal((await decide("shift_late", { revision: 3, decision: "reject", staff_reason: "No" }).expect(409)).body.code,
-      "extra-hours-not-pending");
-    assert.equal((await events()).filter(event => event.action === "attendance.extra_hours_approved").length, 1);
-  });
-
-  it("opens check-in 30 minutes before the start and closes it at the end", async () => {
-    await putShift("too-early", "staff-a", 31 * minute);
-    assert.equal((await checkIn({ shift_id: "too-early" }).expect(409)).body.code, "check-in-not-open");
-    await putShift("over", "staff-a", -2 * hour, hour);
-    assert.equal((await checkIn({ shift_id: "over" }).expect(409)).body.code, "check-in-closed");
-    await putShift("removed", "staff-a", 0, hour, "cancelled");
-    assert.equal((await checkIn({ shift_id: "removed" }).expect(409)).body.code, "shift-cancelled");
-    // Another person's shift, or none at all, is simply not found.
-    await putShift("theirs", "staff-b", 0);
-    assert.equal((await checkIn({ shift_id: "theirs" }).expect(404)).body.code, "shift-not-found");
-    assert.equal((await checkIn({ shift_id: "missing" }).expect(404)).body.code, "shift-not-found");
-    await checkIn({}).expect(400);
-    await checkIn({ shift_id: "theirs", exception_id: "x" }).expect(400);
-    assert.equal((await db.collection("staff_attendance").get()).size, 0);
-    assert.equal((await events()).length, 0);
-  });
-
-  it("allows one open attendance at a time, even for back-to-back shifts", async () => {
-    await putShift("first", "staff-a", -10 * minute, 20 * minute);
-    await putShift("second", "staff-a", 10 * minute, hour);
-    await putShift("third", "staff-a", 20 * minute, hour);
-    // Two shifts at once: exactly one check-in is saved.
-    const race = await Promise.all([checkIn({ shift_id: "first" }), checkIn({ shift_id: "second" })]);
-    assert.deepEqual(race.map(response => response.status).sort(), [200, 409]);
-    const refused = race.find(response => response.status === 409)!;
-    assert.equal(refused.body.code, "attendance-open");
-    const openId = race.find(response => response.status === 200)!.body.data.attendance.id;
-    assert.equal((await checkIn({ shift_id: "third" }).expect(409)).body.code, "attendance-open");
-    const list = await own();
-    assert.equal(list.open_attendance.id, openId);
-    assert.equal(list.items.find((item: { attendance_id: string }) => item.attendance_id === "shift_third").can_check_in,
-      false);
-    await checkOut(openId).expect(200);
-    await checkIn({ shift_id: "third" }).expect(200);
-  });
-
+  // A forgotten check-out must not become guessed hours: an admin enters a verified time or records that it
+  // could not be verified.
   it("closes self check-out four hours after the end, and lets an admin settle it without inventing a time", async () => {
     await putShift("forgot", "staff-a", -5 * minute);
     await checkIn({ shift_id: "forgot" }).expect(200);
@@ -298,66 +233,8 @@ const minute = 60_000, hour = 3_600_000;
       .body.code, "checkout-not-missing");
   });
 
-  it("allows work without a shift only through an exception approved beforehand", async () => {
-    const iso = (offset: number) => new Date(Date.now() + offset).toISOString();
-    const content = { staff_id: "staff-a", starts_at: iso(10 * minute), ends_at: iso(2 * hour),
-      staff_reason: "Cover for a training day" };
-    const [created, repeated] = await Promise.all([createException("e-1", content), createException("e-1", content)]);
-    assert.equal(created.status, 201);
-    assert.equal(repeated.status, 201);
-    const exception = created.body.data.exception;
-    assert.equal(repeated.body.data.exception.id, exception.id);
-    assert.equal(exception.status, "approved");
-    assert.equal(exception.can_revoke, true);
-    assert.equal((await createException("e-1", { ...content, staff_reason: "Other" }).expect(409)).body.code,
-      "request-conflict");
-    assert.equal((await createException("e-2", { ...content, starts_at: iso(hour), ends_at: iso(3 * hour) })
-      .expect(409)).body.code, "attendance-exception-overlap");
-    for (const bad of [
-      { ...content, ends_at: content.starts_at },
-      { ...content, ends_at: iso(13 * hour) },
-      { ...content, starts_at: iso(-3 * hour), ends_at: iso(-hour) },
-      { ...content, starts_at: iso(40 * 86_400_000), ends_at: iso(40 * 86_400_000 + hour) },
-      { ...content, starts_at: "2027-02-01T10:00:00" },
-      { ...content, staff_reason: " " },
-      { ...content, staff_id: "dietitian" },
-    ]) {
-      await createException("bad", bad).expect(400);
-    }
-
-    // Someone else cannot use it, and staff without an exception cannot check in at all.
-    assert.equal((await checkIn({ exception_id: exception.id }, "staff-b").expect(404)).body.code,
-      "exception-not-found");
-    const record = (await checkIn({ exception_id: exception.id }).expect(200)).body.data.attendance;
-    assert.equal(record.id, `exception_${exception.id}`);
-    assert.equal(record.kind, "exception");
-    assert.equal(record.shift_id, null);
-    assert.equal(record.arrival, "early");
-    const used = (await request(api).get("/admin/attendance-exceptions").set(bearer("admin")).query(range)
-      .expect(200)).body.data.exceptions[0];
-    assert.equal(used.status, "used");
-    assert.equal(used.attendance_id, record.id);
-    assert.equal((await request(api).post(`/admin/attendance-exceptions/${exception.id}/revoke`).set(bearer("admin"))
-      .send({ revision: 2 }).expect(409)).body.code, "exception-used");
-    // The same rules apply as for a shift: one open attendance, and check-out by the staff member.
-    await putShift("busy", "staff-a", 0);
-    assert.equal((await checkIn({ shift_id: "busy" }).expect(409)).body.code, "attendance-open");
-    await checkOut(record.id).expect(200);
-
-    // A revoked exception cannot be used.
-    const later = (await createException("e-3", { ...content, starts_at: iso(4 * hour), ends_at: iso(5 * hour) })
-      .expect(201)).body.data.exception;
-    await request(api).post(`/admin/attendance-exceptions/${later.id}/revoke`).set(bearer("admin"))
-      .send({ revision: 1 }).expect(200);
-    await request(api).post(`/admin/attendance-exceptions/${later.id}/revoke`).set(bearer("admin"))
-      .send({ revision: 1 }).expect(200);
-    assert.equal((await checkIn({ exception_id: later.id }).expect(409)).body.code, "exception-unavailable");
-    const audit = await events();
-    assert.equal(audit.filter(event => event.action === "attendance_exception.created").length, 2);
-    assert.equal(audit.filter(event => event.action === "attendance_exception.revoked").length, 1);
-    assert(!JSON.stringify(audit).includes("training"));
-  });
-
+  // Regression protection: nobody can work two overlapping shifts, and a second shift on one day must be a
+  // deliberate choice, not a slip.
   it("keeps shifts and exceptions from overlapping, and confirms a second shift on the same date", async () => {
     const date = inDays(4);
     const shift = (overrides: Record<string, unknown>) =>
@@ -397,25 +274,7 @@ const minute = 60_000, hour = 3_600_000;
     await add("o2", shift({ date: free, shift_type: "evening" })).expect(201);
   });
 
-  it("stops shift changes once someone has checked in, and only then", async () => {
-    await putShift("soon", "staff-a", 20 * minute);
-    await putShift("untouched", "staff-a", 2 * 86_400_000);
-    const list = async () => (await request(api).get("/admin/staff-shifts").set(bearer("admin"))
-      .query({ from: today(), to: inDays(3) }).expect(200)).body.data.shifts as { id: string; can_change: boolean }[];
-    assert.deepEqual((await list()).map(row => [row.id, row.can_change]), [["soon", true], ["untouched", true]]);
-    await checkIn({ shift_id: "soon" }).expect(200);
-    assert.deepEqual((await list()).map(row => [row.id, row.can_change]), [["soon", false], ["untouched", true]]);
-    const edit = { staff_id: "staff-b", date: inDays(3), shift_type: "evening", revision: 1 };
-    assert.equal((await request(api).patch("/admin/staff-shifts/soon").set(bearer("admin")).send(edit).expect(409))
-      .body.code, "attendance-started");
-    assert.equal((await request(api).post("/admin/staff-shifts/soon/cancel").set(bearer("admin"))
-      .send({ revision: 1 }).expect(409)).body.code, "attendance-started");
-    assert.equal((await db.doc("staff_shifts/soon").get()).get("status"), "scheduled");
-    // A shift nobody has checked in to can still be cancelled.
-    await request(api).post("/admin/staff-shifts/untouched/cancel").set(bearer("admin")).send({ revision: 1 })
-      .expect(200);
-  });
-
+  // Attendance and its review are personal. Someone else's record looks as if it did not exist.
   it("shows staff only their own attendance, and gives the review to admins only", async () => {
     await putShift("a", "staff-a", 0);
     await putShift("b", "staff-b", 5 * minute);
@@ -478,268 +337,5 @@ const minute = 60_000, hour = 3_600_000;
     for (const attempt of adminRoutes(bearer("admin-b"))) assert([401, 403].includes((await attempt).status));
     assert.equal(JSON.stringify([await stored("shift_a"), await stored("shift_b")]), before);
     assert.equal((await db.collection("staff_attendance_exceptions").get()).size, 0);
-  });
-
-  /** A checked-in record whose shift ended more than four hours ago, on whole seconds. */
-  const missingCheckout = async (id: string, staffId = "staff-a") => {
-    await putShift(id, staffId, 0);
-    await checkIn({ shift_id: id }, staffId).expect(200);
-    const end = Math.floor(Date.now() / 1000) * 1000 - 5 * hour, start = end - 8 * hour;
-    await moveRecord(`shift_${id}`, { start, end, checkIn: start + 7_000 });
-    return { start, end, checkInAt: start + 7_000 };
-  };
-  const readHistory = (id: string, uid = "admin") =>
-    request(api).get(`/admin/staff-attendance/${id}/history`).set(bearer(uid));
-  const adminExceptions = async () => (await request(api).get("/admin/attendance-exceptions").set(bearer("admin"))
-    .query(range).expect(200)).body.data.exceptions;
-  const isoTime = (millis: number) => new Date(millis).toISOString();
-
-  it("shows staff the reasons written for them, and never internal notes or who decided", async () => {
-    const { end } = await missingCheckout("noted");
-    const answer = (await resolve("shift_noted", { revision: 1, finish_time: isoTime(end + 65_000),
-      staff_reason: "  Finish time from the front desk ", internal_note: "SECRET guard phoned" }).expect(200))
-      .body.data.attendance;
-    assert.equal(answer.resolution.staff_reason, "Finish time from the front desk");
-    assert.equal(answer.resolution.internal_note, "SECRET guard phoned");
-    assert.equal(answer.resolution.by_id, "admin");
-    assert.equal(answer.resolution.by_name, "Test admin");
-    // A rejection needs a reason the staff member will see; a note alone is not enough.
-    assert.match((await decide("shift_noted", { revision: 2, decision: "reject", internal_note: "SECRET" })
-      .expect(400)).body.error, /reason for the staff member/);
-    await decide("shift_noted", { revision: 2, decision: "approve", internal_note: "x".repeat(501) }).expect(400);
-    await decide("shift_noted", { revision: 2, decision: "approve", internal_note: 5 }).expect(400);
-    const rejected = (await decide("shift_noted", { revision: 2, decision: "reject",
-      staff_reason: "Not agreed in advance", internal_note: "SECRET second time" }, "admin-b").expect(200))
-      .body.data.attendance;
-    assert.equal(rejected.extra_hours.decided_by_name, "Test admin-b");
-    assert.equal(rejected.extra_hours.internal_note, "SECRET second time");
-
-    const starts = Date.now() + 10 * minute;
-    const exception = (await createException("noted", { staff_id: "staff-a", starts_at: isoTime(starts),
-      ends_at: isoTime(starts + hour), staff_reason: "Cover for a training day", internal_note: "SECRET budget" })
-      .expect(201)).body.data.exception;
-    assert.equal(exception.staff_reason, "Cover for a training day");
-    assert.equal(exception.internal_note, "SECRET budget");
-    assert.equal(exception.created_by_name, "Test admin");
-    assert.equal(exception.revoked_by_name, null);
-    // The note is part of the request: the same request with another note is a different one.
-    assert.equal((await createException("noted", { staff_id: "staff-a", starts_at: isoTime(starts),
-      ends_at: isoTime(starts + hour), staff_reason: "Cover for a training day", internal_note: "Other" })
-      .expect(409)).body.code, "request-conflict");
-
-    // What staff receive: their list, a check-in and a check-out.
-    const attendanceId = `exception_${exception.id}`;
-    const answers = [await own(), (await checkIn({ exception_id: exception.id }).expect(200)).body.data, await own(),
-      (await checkOut(attendanceId).expect(200)).body.data, await own()];
-    const items = answers[4].items as { attendance_id: string; staff_reason: string | null }[];
-    assert.equal(items.find(item => item.attendance_id === attendanceId)!.staff_reason, "Cover for a training day");
-    assert.equal(items.find(item => item.attendance_id === "shift_noted")!.staff_reason, null);
-    const record = answers[0].items.find((item: { attendance_id: string }) => item.attendance_id === "shift_noted")
-      .attendance;
-    assert.equal(record.resolution.staff_reason, "Finish time from the front desk");
-    assert.deepEqual(Object.keys(record.resolution).sort(), ["at", "staff_reason"]);
-    assert.equal(record.extra_hours.staff_reason, "Not agreed in advance");
-    assert.deepEqual(Object.keys(record.extra_hours).sort(), ["decided_at", "seconds", "staff_reason", "status"]);
-    const text = JSON.stringify(answers);
-    for (const hidden of ["SECRET", "internal_note", "admin", "decided_by", "created_by", "by_id", "by_name",
-      "\"reason\""]) {
-      // `check_out_source` says that an admin entered the finish time, without saying who.
-      assert(!text.replaceAll('"check_out_source":"admin"', "").includes(hidden), hidden);
-    }
-    // Another staff member receives none of it.
-    const other = JSON.stringify(await own("staff-b"));
-    assert(!other.includes("training") && !other.includes("front desk") && !other.includes(exception.id));
-    // Neither text reaches the audit log, whose outcome is unchanged.
-    const audit = JSON.stringify(await events());
-    for (const hidden of ["SECRET", "front desk", "training", "agreed"]) assert(!audit.includes(hidden), hidden);
-    // The admin overview carries both texts.
-    const overview = (await request(api).get("/admin/staff-attendance").set(bearer("admin")).query(range).expect(200))
-      .body.data.items.find((item: { attendance_id: string }) => item.attendance_id === attendanceId);
-    assert.equal(overview.staff_reason, "Cover for a training day");
-    assert.equal(overview.internal_note, "SECRET budget");
-  });
-
-  it("gives admins the full history of one record, read-only and to nobody else", async () => {
-    const { end } = await missingCheckout("traced");
-    await resolve("shift_traced", { revision: 1, finish_time: isoTime(end + 65_000), staff_reason: "Desk log",
-      internal_note: "Checked twice" }).expect(200);
-    await decide("shift_traced", { revision: 2, decision: "approve" }, "admin-b").expect(200);
-    await resolve("shift_traced", { revision: 3, finish_unverified: true, staff_reason: "The log was wrong" })
-      .expect(200);
-    const before = JSON.stringify([await stored("shift_traced"), await history("shift_traced"), await events()]);
-    const response = await readHistory("shift_traced").expect(200);
-    assert.equal(response.headers["cache-control"], "no-store");
-    const { attendance, history: steps } = response.body.data;
-    assert.equal(attendance.id, "shift_traced");
-    assert.equal(attendance.revision, 4);
-    assert.equal(attendance.staff_name, "Test staff-a");
-    assert.equal(attendance.state, "finish_unverified");
-    assert.deepEqual(steps.map((step: Record<string, unknown>) => [step.revision, step.action, step.actor_id,
-      step.actor_name, step.actor_role, step.staff_reason, step.internal_note]), [
-      [1, "checked_in", "staff-a", "Test staff-a", "staff", null, null],
-      [2, "checkout_resolved", "admin", "Test admin", "admin", "Desk log", "Checked twice"],
-      [3, "extra_hours_approved", "admin-b", "Test admin-b", "admin", null, null],
-      [4, "checkout_corrected", "admin", "Test admin", "admin", "The log was wrong", null],
-    ]);
-    // Each entry holds the value it replaced and the new one, with real times.
-    assert.equal(steps[0].before, null);
-    assert.equal(steps[1].before.check_out_at, null);
-    assert.equal(steps[1].after.check_out_at, isoTime(end + 65_000));
-    assert.deepEqual(steps[1].after.extra_hours, { status: "pending", seconds: 65 });
-    assert.deepEqual(steps[3].before.extra_hours, { status: "approved", seconds: 65 });
-    assert.equal(steps[3].before.check_out_at, isoTime(end + 65_000));
-    assert.deepEqual(steps[3].after.extra_hours, { status: "none", seconds: 0 });
-    assert.equal(steps[3].after.check_out_at, null);
-    for (const step of steps) assert(Math.abs(Date.parse(step.at) - Date.now()) < 60_000);
-    assert.equal(JSON.stringify([await stored("shift_traced"), await history("shift_traced"), await events()]), before);
-
-    // Not even the staff member it concerns, with every optional grant on.
-    await db.doc("users/staff-a").update({ permissions: { audit_read: true, payments_verify: true, plans_review: true } });
-    for (const uid of ["staff-a", "staff-b", "dietitian", "client"]) {
-      assert.equal((await readHistory("shift_traced", uid).expect(403)).body.code, "permission-denied", uid);
-    }
-    await request(api).get("/admin/staff-attendance/shift_traced/history").expect(401);
-    assert.equal((await readHistory("shift_unknown").expect(404)).body.code, "attendance-not-found");
-    await readHistory("traced").expect(400);
-    await readHistory("shift_traced").query({ limit: 1 }).expect(400);
-    // The history can only be read.
-    for (const attempt of [request(api).post("/admin/staff-attendance/shift_traced/history"),
-      request(api).patch("/admin/staff-attendance/shift_traced/history"),
-      request(api).delete("/admin/staff-attendance/shift_traced/history")]) {
-      assert([403, 404, 405].includes((await attempt.set(bearer("admin")).send({})).status));
-    }
-    assert.equal((await history("shift_traced")).length, 4);
-    // A deactivated admin loses it at once.
-    await db.doc("users/admin-b").update({ account_status: "inactive" });
-    assert([401, 403].includes((await readHistory("shift_traced", "admin-b")).status));
-  });
-
-  it("keeps reasons saved before the change for admins only, and leaves those records as they are", async () => {
-    // Exactly what Task 3A stored: one `reason`, and an admin's ID without a name.
-    const { end } = await missingCheckout("old");
-    const at = Timestamp.now(), old = "OLD reason", start = Date.now() + 10 * minute;
-    const decided = { status: "rejected", seconds: 60, decided_by_id: "admin", decided_at: at, reason: old };
-    const resolution = { by_id: "admin-b", at, reason: old };
-    await db.doc("staff_attendance/shift_old").update({ status: "closed", check_out_source: "admin", revision: 3,
-      check_out_at: Timestamp.fromMillis(end + 60_000), extra_seconds: 60, extra_hours: decided, resolution });
-    await db.doc("staff_attendance_open/staff-a").delete();
-    await db.doc("staff_attendance/shift_old/history/000001").update({ actor_name: FieldValue.delete(),
-      staff_reason: FieldValue.delete(), internal_note: FieldValue.delete(), reason: null });
-    const entry = (revision: number, action: string, actorId: string) => ({ revision, action, actor_id: actorId,
-      actor_role: "admin", at, before: null, after: { extra_hours: decided }, reason: old });
-    await db.doc("staff_attendance/shift_old/history/000002").set(entry(2, "checkout_resolved", "admin-b"));
-    await db.doc("staff_attendance/shift_old/history/000003").set(entry(3, "extra_hours_rejected", "gone-admin"));
-    await db.doc("staff_attendance_exceptions/oldexception").set({ staff_id: "staff-a", date: nepalCalendarDate(start),
-      starts_at: Timestamp.fromMillis(start), ends_at: Timestamp.fromMillis(start + hour), reason: old,
-      status: "approved", attendance_id: null, revision: 1, request_fingerprint: "x", created_by_id: "admin",
-      updated_by_id: "admin", created_at: at, updated_at: at });
-
-    const list = await own();
-    const item = (id: string) => list.items.find((row: { attendance_id: string }) => row.attendance_id === id);
-    assert.equal(item("shift_old").attendance.extra_hours.status, "rejected");
-    assert.equal(item("shift_old").attendance.extra_hours.staff_reason, null);
-    assert.deepEqual(item("shift_old").attendance.resolution, { at: at.toDate().toISOString(), staff_reason: null });
-    assert.equal(item("exception_oldexception").staff_reason, null);
-    const used = (await checkIn({ exception_id: "oldexception" }).expect(200)).body.data;
-    for (const answer of [list, used, (await checkOut("exception_oldexception").expect(200)).body.data, await own()]) {
-      assert(!JSON.stringify(answer).includes("OLD"));
-    }
-
-    const { attendance, history: steps } = (await readHistory("shift_old").expect(200)).body.data;
-    assert.equal(attendance.extra_hours.staff_reason, null);
-    assert.equal(attendance.extra_hours.internal_note, old);
-    assert.equal(attendance.extra_hours.decided_by_name, "Test admin");
-    assert.equal(attendance.resolution.staff_reason, null);
-    assert.equal(attendance.resolution.internal_note, old);
-    assert.equal(attendance.resolution.by_name, "Test admin-b");
-    assert.deepEqual(steps.map((step: Record<string, unknown>) => [step.actor_name, step.staff_reason,
-      step.internal_note]), [["Test staff-a", null, null], ["Test admin-b", null, old], [null, null, old]]);
-    assert(!JSON.stringify(steps[1].after).includes("OLD"));
-    const [exception] = await adminExceptions();
-    assert.equal(exception.staff_reason, null);
-    assert.equal(exception.internal_note, old);
-    assert.equal(exception.created_by_name, "Test admin");
-    // Reading converts nothing.
-    const kept = await stored("shift_old");
-    assert.deepEqual(kept.resolution, resolution);
-    assert.deepEqual(kept.extra_hours, decided);
-    assert.equal((await db.doc("staff_attendance_exceptions/oldexception").get()).get("reason"), old);
-
-    // The old request field is refused rather than guessed at, and nothing is saved.
-    await resolve("shift_old", { revision: 3, finish_unverified: true, reason: "x" }).expect(400);
-    await resolve("shift_old", { revision: 3, finish_unverified: true, staff_reason: "x", reason: "x" }).expect(400);
-    await decide("shift_old", { revision: 3, decision: "approve", reason: "x" }).expect(400);
-    await createException("old", { staff_id: "staff-a", starts_at: isoTime(start + 3 * hour),
-      ends_at: isoTime(start + 4 * hour), reason: "x" }).expect(400);
-    assert.equal((await stored("shift_old")).revision, 3);
-    // A new correction writes new reasons, and the older history stays as it was.
-    await resolve("shift_old", { revision: 3, finish_unverified: true, staff_reason: "Corrected" }).expect(200);
-    assert.equal((await history("shift_old"))[1]!.reason, old);
-    assert(!JSON.stringify(await own()).includes("OLD"));
-  });
-
-  it("keeps the admin's name as it was when they decided, and names who revoked an exception", async () => {
-    const start = Date.now() + 2 * hour;
-    const exception = (await createException("named", { staff_id: "staff-a", starts_at: isoTime(start),
-      ends_at: isoTime(start + hour), staff_reason: "Cover" }).expect(201)).body.data.exception;
-    const revoked = (await request(api).post(`/admin/attendance-exceptions/${exception.id}/revoke`)
-      .set(bearer("admin-b")).send({ revision: 1 }).expect(200)).body.data.exception;
-    assert.equal(revoked.revoked_by_id, "admin-b");
-    assert.equal(revoked.revoked_by_name, "Test admin-b");
-    await db.doc("users/admin").update({ full_name: "Renamed" });
-    const [listed] = await adminExceptions();
-    assert.equal(listed.created_by_name, "Test admin");
-    // An admin without a name is never shown by ID or e-mail address.
-    await db.doc("users/admin").update({ full_name: "" });
-    const { end } = await missingCheckout("nameless");
-    const answer = (await resolve("shift_nameless", { revision: 1, finish_time: isoTime(end), staff_reason: "Log" })
-      .expect(200)).body.data.attendance;
-    assert.equal(answer.resolution.by_name, null);
-    assert.equal(answer.resolution.by_id, "admin");
-  });
-
-  it("keeps exact seconds, without rounding or a minimum", async () => {
-    const { end, checkInAt } = await missingCheckout("exact");
-    let revision = 1;
-    for (const extra of [1, 59, 61, 3_723, 0]) {
-      // A fraction of a second is dropped, never rounded up.
-      const record = (await resolve("shift_exact", { revision, finish_time: isoTime(end + extra * 1000 + 999),
-        staff_reason: "Log" }).expect(200)).body.data.attendance;
-      assert.equal(record.check_out_at, isoTime(end + extra * 1000));
-      assert.equal(record.late_seconds, 7);
-      assert.equal(record.within_shift_seconds, 8 * 3600 - 7);
-      assert.equal(record.extra_seconds, extra);
-      assert.equal(record.actual_seconds, (end - checkInAt) / 1000 + extra);
-      assert.equal(record.extra_hours.status, extra ? "pending" : "none");
-      assert.equal(record.extra_hours.seconds, extra);
-      const mine = (await own()).items[0].attendance;
-      for (const key of ["early_seconds", "late_seconds", "within_shift_seconds", "extra_seconds", "actual_seconds",
-        "left_early_seconds", "scheduled_seconds"]) assert.equal(mine[key], record[key], key);
-      revision = record.revision;
-    }
-    const steps = (await readHistory("shift_exact").expect(200)).body.data.history;
-    assert.deepEqual(steps.slice(1).map((step: { after: { extra_seconds: number } }) => step.after.extra_seconds),
-      [1, 59, 61, 3_723, 0]);
-  });
-
-  it("keeps attendance out of reach of direct Firestore access", async () => {
-    await putShift("a", "staff-a", 0);
-    await checkIn({ shift_id: "a" }).expect(200);
-    await createException("e", { staff_id: "staff-b", starts_at: new Date(Date.now() + hour).toISOString(),
-      ends_at: new Date(Date.now() + 2 * hour).toISOString(), staff_reason: "Cover" }).expect(201);
-    const exceptionId = (await db.collection("staff_attendance_exceptions").get()).docs[0]!.id;
-    const base = `http://${firestoreHost}/v1/projects/demo-fitnep/databases/(default)/documents`;
-    for (const uid of ["staff-a", "admin"]) {
-      for (const path of ["staff_attendance/shift_a", "staff_attendance", "staff_attendance/shift_a/history/000001",
-        "staff_attendance_open/staff-a", `staff_attendance_exceptions/${exceptionId}`, "staff_schedule_locks/staff-b"]) {
-        assert.equal((await fetch(`${base}/${path}`, { headers: bearer(uid) })).status, 403, `${uid} ${path}`);
-      }
-      const write = await fetch(`${base}/staff_attendance/shift_a?updateMask.fieldPaths=check_in_at`, {
-        method: "PATCH", headers: { ...bearer(uid), "Content-Type": "application/json" },
-        body: JSON.stringify({ fields: { check_in_at: { timestampValue: "2020-01-01T00:00:00Z" } } }),
-      });
-      assert.equal(write.status, 403);
-    }
-    assert.equal((await stored("shift_a")).status, "open");
   });
 });

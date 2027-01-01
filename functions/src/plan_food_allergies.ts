@@ -2,7 +2,7 @@ import { normalizeFoodName, PlanFoodItem, planFoodAllergenTags } from "./food_ca
 
 // Ingredient names from catalogue tags and common wording in intake answers.
 // Parity requirement: the Flutter builder mirrors this table, `categories` and
-// the matching below in lib/model/nutrition/day_plan_food_checks.dart, so its
+// the matching below in lib/nutrition/models/day_plan_food_checks.dart, so its
 // conflict IDs equal the server's. Change both together.
 // https://www.fda.gov/food/buy-store-serve-safe-food/food-allergies-what-you-need-know
 const names = [
@@ -37,6 +37,10 @@ const categories = new Map(Object.entries({
 // Prefer a complete phrase over a shorter name inside it, such as भुइँ बदाम over बदाम.
 const phrases = [...aliases.keys()].sort((a, b) => b.length - a.length).join("|");
 const mentions = new RegExp(`(?<!\\S)(?:${phrases})(?!\\S)`, "gu");
+
+export function reportedAllergenKey(value: string): string | undefined {
+  return aliases.get(normalizeFoodName(value));
+}
 
 export function foodsMatchingReportedAllergies(foods: readonly PlanFoodItem[], reported: unknown): string[] {
   const answers = (Array.isArray(reported) ? reported : [reported])

@@ -1,6 +1,302 @@
 # FitNEP project context
 
-Last updated: 2026-12-25
+Last updated: 2027-01-01
+
+## Code organisation (team decision, 2026-12-31)
+
+The Flutter code and its tests are grouped by feature, with one folder for each role. MVVM
+was removed and no other formal architecture replaces it. Folders and conventions:
+[lib/README.md](../lib/README.md). Sections below may describe earlier work with old folder
+names.
+
+## Food alternatives and swaps (US51, merged from `development`, 2027-01-01)
+
+Automated tests pass. Not tested on a phone and not deployed from this branch.
+
+- **Dietitian:** "Food Alternatives" on Home (`/dietitian/exchange-lists`) holds the exchange
+  lists, approvals and history. A client's page opens the same screen for that client. An
+  approval covers one food for another, in one direction, or a whole exchange list, for all
+  clients, all except some, or selected ones. Exclusions always win.
+- **Client:** "Swap food" on Meals shows the approved alternatives with a serving that matches
+  the calories of the planned food. After the client confirms, the server checks the approval
+  again and saves the swap for that food, meal and date. The published plan does not change.
+- **Allergies and diet:** the server checks every alternative against the client's latest
+  submitted intake, also on confirmation. Foods that conflict, or cannot be checked, are never
+  offered. The app only explains the server's answer: "Checked against your recorded
+  allergies…", "No compatible alternatives" or "More information needed". Unusual wording in
+  the allergy or restriction answer therefore gives a client no swaps until it is clarified.
+- **Flutter:** `lib/nutrition/` (approvals, history and their screens) and `lib/client/`
+  (`providers/food_swap.dart`, `widgets/food_swap_sheet.dart`,
+  `widgets/food_restriction_feedback.dart`).
+- **Backend:** `food_alternative_approvals.ts`, `approved_alternatives.ts`, `food_swaps.ts` and
+  `food_swap_serving.ts`. Routes and rules: `functions/README.md`. Client history contract:
+  `docs/food-alternative-client-history.md`.
+- **Still to do:** a phone test, and deploying the backend before the app.
+
+## US47: activity goals (in progress)
+
+**Test suite:** cut from 2,567 to 235 distinct tests on 2026-12-31, on the team leader's
+decision. Counts on 2027-01-01:
+
+- Flutter (`test/`): 187.
+- Backend: 34 without an emulator, 129 with emulators and 3 for packages with emulators.
+- Integration (`integration_test/`): 13. Some repeat Flutter tests.
+
+Older test counts and test file names in this document are history. Details and known gaps:
+`docs/DEVELOPMENT_LOG.md`.
+
+**Validation (2026-12-30):** all US47 work, merged with `development`, passed its automated
+checks, and a debug APK was built. Results: `docs/DEVELOPMENT_LOG.md`.
+
+- Backend: type check and build passed; unit tests 411 of 411; emulator suite 519 passed,
+  0 failed, 2 skipped; roles suite 150 of 150 (including those 2); package emulator suite
+  13 of 13.
+- App: formatting (725 files) and analysis clean; 1,943 of 1,943 tests passed.
+- A release APK, including background step saving, was built on 2027-01-01 without the release
+  signing key.
+- **Outstanding:** testing on a physical phone, a signed release build, the Google Play health
+  declaration, running the `integration_test` files, and deployment.
+
+Unit 1, the daily step goal, is built and tested with automated tests
+(2026-12-29); phone test and deployment open. Rules: `docs/rbac.md` (Daily step
+goal).
+
+- The client sets and changes their own goal, 500 to 50,000 steps, on Health Data
+  (`/client/health-data`, `StepGoalCard`). There is no default goal. A change
+  applies from today (Nepal time) and earlier days keep their goal.
+- With step data the card shows today's steps, percentage and steps to go.
+  Without it, only the goal and "No step data yet", never 0%. Steps are never
+  typed in.
+- Today's steps come from Health Connect (see "Health Connect integration" below).
+  Labelled mock data is for development only (`HEALTH_DATA_MOCK_ENABLED`, off by
+  default).
+- Owner decisions: daily step totals are stored on the server (this replaces "never
+  uploaded" under Home metrics), clients can keep their activity history private from
+  the care team, admins never see it, it is kept until the client deletes it, and
+  weeks start on Sunday.
+
+Unit 2A, the server side of the daily step history, is built and tested with
+automated tests (2026-12-29). Not deployed. Rules: `docs/rbac.md` (Daily step history).
+
+- One total per client and Nepal day, steps only, stored whatever the client shares.
+  Assigned dietitians and staff read it only while sharing is on. Admins never do.
+- Stored history, sharing consent and the step goal are separate: turning sharing off
+  deletes nothing, and the goal is never shared.
+- The client can permanently delete the whole history. Days before the deletion cannot
+  be uploaded again. The step goal and old undated records stay.
+- The old `activity-data` upload is closed (410). Admins can no longer read its old
+  records either.
+
+Unit 2B, the client app for that history, is built and tested with automated tests
+(2026-12-29). Not deployed and not tested on a phone.
+
+- **2B-A, data (complete):** `StepHistory` model, `StepHistoryRepository` and
+  `stepHistoryProvider`.
+- **2B-B, screen (complete):** Step history (`ClientStepHistoryPage`,
+  `/client/health-data/step-history`, opened from a card on Health Data). It shows one Nepal
+  week, Sunday to Saturday, and moves by week, never past today.
+  - A day without a saved total says "Not recorded" (today: "Nothing recorded yet"). A saved
+    zero says "0 steps". Today shows "so far", and a past total read before its day ended is
+    marked as possibly incomplete.
+  - Loading, a week without saved days, and errors each have their own state. Try again is
+    offered unless the server refused access.
+- **2B-C, privacy (complete):** the page and Privacy preferences explain who sees the
+  history. Sharing on includes earlier days; sharing off deletes nothing. The choice is
+  changed only in Privacy preferences. The records page does not offer admins "Device
+  activity".
+- **2B-D, deletion (complete):** `StepHistoryDeletionPage` needs a tick and a separate button.
+  It keeps the step goal and the old undated records. "Deleted" shows only after the server
+  confirmed it. Without a confirmation it says "Not confirmed", and trying again is safe.
+  - Clients who have not accepted version 3 reach it from the privacy step ("Delete my stored
+    step history"). It uses the deletion-only session (owner decision 2026-12-29; contract in
+    `functions/README.md`) and accepts nothing.
+- **2B-E, regression tests (complete):** on 2026-12-29, 1,743 passed and 14 failed in the full
+  app suite; the 14 also failed without Unit 2B. None failed in the validation of 2026-12-30.
+
+**Health Connect integration** (Android) is built and tested with automated tests
+(2026-12-29). Not deployed, and **never run on a phone or an Android emulator**. A release
+APK was built on 2027-01-01, without the release signing key. Results:
+`docs/DEVELOPMENT_LOG.md`.
+
+It was merged with the Health Connect work on `development` on 2026-12-30, which added
+distance, active calories and the Daily Activity page. The validation above covers the merged
+code, and its debug APK was built from it.
+
+- **What each reading is for:**
+  - Steps: today's steps on Home, Health Data and Daily Activity, the step goal, and the
+    saved daily step history.
+  - Activity minutes (from exercise sessions): Health Data and Daily Activity.
+  - Distance and active calories: the cards on Daily Activity (`ClientActivityPage`,
+    `/client/activity`, opened with "View Daily Activity" on Home while connected). Both also
+    appear in the "Recent activity" list there and on Health Data.
+- **Permissions:** read-only access to steps (`READ_STEPS`), exercise (`READ_EXERCISE`),
+  distance (`READ_DISTANCE`) and active calories (`READ_ACTIVE_CALORIES_BURNED`). Android asks
+  only after the client continues from FitNep's own explanation, and allowing just one works.
+  "Connected" means steps and exercise are allowed; with only some it says "Partially
+  Connected". Distance and calories are optional and do not change that. Health
+  Data links to Health Connect settings, or to the store when the Health Connect app is
+  missing or too old. The privacy link inside Health Connect opens FitNep's Privacy Policy.
+- **Exact permissions (2026-12-30):** `healthPermissionsProvider` holds which of the four the
+  client allows, and nothing while there is no connection. The status is only a summary:
+  - Fully granted (`granted`): steps and exercise are allowed. Distance and active calories may
+    still be missing.
+  - Partially granted (`partiallyGranted`): something is allowed, but not both steps and
+    exercise. FitNep still reads whatever is allowed, and steps are still saved when they are.
+- **Missing permissions:** Home, the Steps Counter and Health Data say whether steps or activity
+  are not allowed; Daily Activity says it for each of the four figures. This is kept apart from
+  "nothing recorded yet today". A figure that is not allowed shows "—", never 0, and allowed
+  readings stay visible.
+- **Review permissions:** offered on Home while partially granted, and on Health Data while any
+  of the four is missing. It opens the permission page directly, without the explanation again:
+  the page lists all four as allowed or not, "Allow missing data" asks Android, and a button
+  opens Health Connect settings. The list follows what the client changed in settings when they
+  return. Android may not show its permission screen after earlier refusals; this differs
+  between versions and was not tested on a phone. So when nothing was added, the page says so
+  and points to settings. A review that fails does not end a working connection.
+- **Phones:** Android 9 and newer; Android 13 and older also need the Health Connect app.
+  Something on the phone must record the data there. FitNep itself needs Android 8 or newer
+  (`minSdk = 26`, raised from Android 7 on `development`). On Android 8 it says that Health
+  Connect is unavailable.
+- **Reading:** daily totals for today and the 29 days before it, each from Nepal midnight to
+  Nepal midnight, whatever the phone's time zone. Health Connect only offers the 30 days
+  before the permission was first given, so an older day could be incomplete and look like a
+  real, lower total. Health Connect does the totalling, so a walk recorded by two apps counts
+  once. A day without data is missing, never 0.
+- **Saving:** whole-day step totals go to the existing daily history
+  (`PUT /clients/:id/activity-days`); there is no second history. All readable days are sent
+  once per Nepal day, and in between only changed ones. A failed save is shown on Health Data
+  and the next reading sends it again.
+- **Never sent:** activity minutes, distance and active calories, which are only shown on the
+  phone, and mock data. The server has no field for them.
+- **Connection:** needs Android's permission and the client's own choice. The choice is kept
+  on the phone per account and survives a restart, so another client who signs in must
+  connect for themself. No step count is kept with it. Other roles never read or send.
+- **Disconnecting** stops reading and saving for that account, also after a restart. Saved
+  history stays until the client deletes it, and Android's permission stays until the client
+  removes it in Health Connect.
+- **Sharing is separate:** daily totals are saved whether or not the client shares them.
+  Sharing only decides whether the assigned dietitian and staff may read them.
+
+Limitations of the integration:
+
+- Background saving covers only a short time after the client leaves the app; see "Background
+  step saving" below. Everything else is saved when the app is used and Home or Health Data is
+  opened. After more than 30 days without that, the older days are not saved.
+- No iPhone support (HealthKit).
+- Several clients on one phone: the steps belong to the phone, not to a person. If two
+  clients both connect, both accounts save the same phone's steps.
+- After a permanent deletion, a phone that is still connected starts a new history from that
+  day. The deletion page says how to stop it.
+- The server refuses a save when the phone's clock is more than 5 minutes ahead.
+- Distance, active calories and activity minutes have no history on the server. The app shows
+  only what Health Connect still offers, at most the last 30 days.
+
+**Background step saving** (Android, 2027-01-01, ported from `origin/dilochan`). Built and
+covered by automated tests, and a release APK was built. **Never run on a phone.**
+
+- **Worker:** `HealthConnectSyncWorker.kt` (WorkManager) starts FitNep's own Dart code without
+  its screens (`syncSteps` in `lib/main.dart`, `lib/client/data/background_step_sync.dart`).
+- **Schedule:** one unique job, asked to run every 15 minutes (the shortest period Android
+  allows) with a network connection. Android decides the real time. A run does nothing while
+  FitNep is on screen, because the open app saves by itself.
+- **Permission:** Android's separate "read in the background" permission. FitNep asks only when
+  the client taps "Allow background saving" on Health Data, never while connecting. It can be
+  removed in Health Connect settings. Some Health Connect versions do not have it.
+- **What is saved:** the totals of today and yesterday, each from Nepal midnight, added up by
+  Health Connect. They go through the same `PUT /clients/:id/activity-days` as from the open
+  app. Steps only, whatever the client shares. Missing days are left out.
+- **Session limit:** a run uses only the session the app left behind. The hosted server ends a
+  session after 15 minutes without use, and a run never starts or renews one. So expect about
+  one background save after the client leaves the app, and sometimes none. Saving all day would
+  need an approved backend change.
+- **Retries:** at most three per period, each after a longer wait, and only after a connection
+  failure, a failed reading, 429 or a server error. A refusal is not repeated.
+- **Cancelled** when the client disconnects, signs out, or removes the steps or background
+  permission, and when a run finds no usable session. Opening FitNep schedules it again if
+  everything needed is there.
+- **No duplicates:** only one job can exist, and every save is a day's whole total under the same
+  installation ID. Saving a day twice never adds steps.
+- **Without "Remember me"** nothing runs in the background, and Health Data says so.
+- **Status on Health Data:** "on" appears only after Android stored the schedule. Otherwise it
+  says off, not available or not running. "On" does not promise that a run has saved anything.
+
+Not verified on a phone: the permission screen, when Android really runs the job, and saving
+after the app is closed. Battery saver, Doze and some manufacturers' battery settings can delay
+or stop the job, and after "Force stop" it cannot run until FitNep is opened again. FitNep does
+not ask to be excluded from battery restrictions.
+
+**Before a Google Play release:** reading Health Connect data, and reading it in the background
+(`READ_HEALTH_DATA_IN_BACKGROUND`), must be declared in Play
+Console (what is read and why), with a privacy policy that covers it. Check Google's current
+requirements first. This has not been done. The Privacy Policy text names only the step count.
+Activity minutes, distance and active calories are explained on the permission page, not in
+the policy.
+
+**Release warnings (policy version 3):**
+
+1. **Do not release version 3 before the compatible backend and app are ready.** The policy
+   promises that clients can delete their step history, and only the Unit 2B app has the
+   button.
+2. **Deploy the backend and the Firestore rules together with that app.** Older apps cannot
+   accept version 3 and may be blocked at the privacy step.
+3. **Every existing client must accept again.** Their care team cannot open their shared
+   records until they do. Clients under 18 must also confirm guardian permission again.
+4. **Clients who decline must be able to reach the deletion-only flow** ("Delete my stored
+   step history" on the privacy step).
+5. **Health Connect depends on version 3.** It is the wording that covers storing daily step
+   totals, so do not release the integration to clients under an older policy. A client who
+   has not accepted it cannot save steps. The integration did not change the wording.
+6. **Local demo:** a restart renews acceptance for the four built-in demo clients
+   (`demo_consent.ts`, 2026-12-30). A client registered in the demo has not accepted the policy
+   and cannot save steps or a step goal. Emulator and demo builds skip the privacy step, so they
+   cannot fully demonstrate the deletion-only flow.
+
+Remaining limitations:
+
+- The server cannot confirm that a submitted step count comes from Health Connect.
+- The backend lets assigned dietitians and staff read shared daily totals, but the app has no
+  screen for it yet. "Device activity" on the records page shows only the old undated
+  records.
+- Nothing in US47 was tested on a phone. The Firestore trigger suites and
+  `auth-emulator.test.cjs`, not run for the single units, passed in the validation of
+  2026-12-30.
+
+Not built: iPhone support, the care-team history screen (and
+clearing it when access ends), weekly summaries, workouts, US49 charts.
+
+## Client engagement and Water Tracker (2026-12-26)
+
+Owner-approved. Status: built and tested with automated tests; phone test and
+deployment open. Rules and access: `docs/rbac.md` (Water, goals and badges).
+
+- Home shows Achievement badges, Today's goals and Daily streak, in this order,
+  directly under the four health cards (`ClientEngagementSections`). This
+  replaces the 2026-12-13 decision that kept meals and water off Home. All
+  figures come from one read, `GET /clients/:id/engagement`; while it loads or
+  fails, no figures are shown.
+- Badges: Hydration Hero (the dietitian's target reached, never the default one),
+  Meal Champion (every planned meal of a day recorded, whatever its status: it
+  rewards tracking, not eating as planned), Consistency Star (7 days in a row),
+  Comeback Champion (tracking again after 3 or more missed days). Workout Warrior
+  cannot be earned: no workout feature exists. The workout goal says "Not
+  assigned" and is in no percentage.
+- A tracked day has every planned meal recorded and some water, or only water on
+  a day without planned meals. An unfinished today never breaks a streak.
+  Streaks and badges start with this release: older water dates were chosen by
+  the app and are not trusted.
+- Water Tracker (`/client/water-intake`): bottle, 250 / 330 / 500 ml and custom
+  amounts, undo of the latest entry, 7-day chart, comparison with yesterday at
+  the same Nepal time. A tap shows at once. Without a clear answer the amount is
+  "not saved" and can be sent again with the same request ID, so it never counts
+  twice. There is no offline queue; an amount that is still "not saved" is
+  forgotten when the page closes.
+- Water target: the assigned dietitian sets 500 to 6,000 ml on the client page.
+  It starts the next Nepal day. Until then the client sees a labelled 2 L default.
+- Republished plans: meals recorded earlier the same day are matched to the new
+  version (same reminder ID, else same name) for goals, streak and meal
+  adherence. Meals shows them as "Recorded before plan update".
+- Expired membership does not stop meal or water tracking (checked, unchanged).
+- Later, as its own project: the full workout workflow.
 
 ## US56 Phase 1: staff shifts and attendance (completed and tested, 2026-12-23)
 
@@ -112,10 +408,13 @@ consultation, meal plan, plan-ready notification, chat support).
 | 5 | Whole-app hardening, split into 5A–5F | 5A–5C done, owner-tested on Android and committed. **5D done** (2026-12-08) and committed (`a4895ae`). 5E/5F need separate scope approval |
 
 Backend-dependent features that need separate approval (not in Phases 2–5
-unless approved): chat, steps/water/sleep tracking, client self-booking of
-consultations, PDF download of plans (owner declined for now), a client
-"update weight" action, and full dietitian profiles (only the three
-approved names are shown until profile content is supplied).
+unless approved): chat, sleep tracking (water: approved 2026-12-26; steps: see US47), client self-booking of
+consultations, PDF download of plans (owner declined for now), and a client
+"update weight" action.
+
+Full dietitian profiles are done (2026-12-26; tested on a physical Android
+device): public cards at `/dietitians` and a profile page for each dietitian at
+`/dietitians/:id`, with bundled content and photos and no backend.
 
 ## UI/UX overview (owner decisions, 2026-12-11)
 
@@ -203,10 +502,14 @@ Revised plan (owner-approved structure, 2026-12-11, after phone testing):
   with 2x text in light and dark mode. Staff weight recording: assigned
   staff only, immutable entries, corrections as new entries with a reason
   and a link to the corrected one, who and when recorded, no weight value
-  in audit metadata, latest by measurement date. Sleep and steps are read
-  on the device (Health Connect on Android 9+, HealthKit on iOS), never
-  uploaded or shared; older devices show an unavailable state rather than
-  raising the app's minimum Android version. Never fabricated values.
+  in audit metadata, latest by measurement date. Sleep (not built
+  yet) is read on the device only (Health Connect on Android 9+, HealthKit on
+  iOS), never uploaded or shared. Steps are read from Health Connect (built for
+  Android on 2026-12-29, see US47): daily totals are uploaded to FitNep, and the
+  assigned dietitian and assigned staff can read them only while the client
+  shares device activity, admins never; older devices show an unavailable state rather than
+  raising the app's minimum Android version (it was raised to Android 8 on
+  `development` on 2026-12-29). Never fabricated values.
   The four cards' UI was built on 2026-12-13 ahead of Phase F (see "Client
   UI updates, 2026-12-13"): Sleep and Steps show only a not-connected
   state until Phase F adds device data; staff weight recording and the
@@ -385,7 +688,7 @@ sender. The locked-state request never creates a conversation.
   (B4 adds `chat.message_sent` and `chat.read`).
 - No new permission in B3: the role rules are in the service; B4 added
   the route permission `use_support_chat` (mirrored in
-  `lib/model/authorization/role_permissions.dart`). Firestore rules
+  `lib/account/models/role_permissions.dart`). Firestore rules
   unchanged (B8).
 
 ### B4 (conversation and text-message API) summary
@@ -397,7 +700,7 @@ Firestore rules unchanged; the catch-all deny covers the new paths (B8).
 - Permission `use_support_chat`: a role permission for client and staff
   only when B4 was built; dietitians now hold it too, and the service limits
   them to an open escalation (`authorization_policy.ts`, mirrored in
-  `lib/model/authorization/role_permissions.dart`; not a per-account
+  `lib/account/models/role_permissions.dart`; not a per-account
   grant). Admins and unverified accounts get 403
   `permission-denied` before any route. Routes (`endpoint_access.ts`,
   `rbac_http.ts`):
@@ -593,16 +896,16 @@ Every role uses one theme, one set of components and one set of layouts.
 describe each phase as it was built; where they differ from that page, for
 example on the old side menu, that page is right.
 
-- Tokens: `lib/view/theme/app_tokens.dart` (spacing, corners, widths, sizes,
+- Tokens: `lib/shared/theme/app_tokens.dart` (spacing, corners, widths, sizes,
   motion) beside the colours and control styles in `app_theme.dart`.
-- Components: `lib/widgets/ui/`, including page frames (`FitPageList`,
+- Components: `lib/shared/widgets/ui/`, including page frames (`FitPageList`,
   `FitPageScroll`), `FitAppBar`, notices, details rows, dialogs, sheets and
-  messages. Shared app parts are in `lib/view/shared/`.
+  messages. Shared app parts are in `lib/shared/widgets/`.
 - Role workspaces share `RoleHomeScaffold`, `RoleGreeting` and
   `WorkspaceTabBar`. Tabs, pages and permissions are unchanged.
 - Admin management pages open from the admin Home, listed in `role_menu.dart`.
   The side menu and `RoleHomePage` are gone.
-- `test/widgets/design_system_test.dart` fails when a screen uses its own
+- `test/shared/design_system_test.dart` fails when a screen uses its own
   colours, corners, spacing, text sizes, cards, app bars, messages or sheets.
 - The admin sample data (`AdminLocalDatasource`) moved to `test/support/`,
   because only tests use it.
@@ -635,7 +938,7 @@ example on the old side menu, that page is right.
 
 ## Dietitian D1 (top bar and navigation) summary
 
-- `RoleDashboardAppBar` (`lib/view/shared/role_dashboard_app_bar.dart`):
+- `RoleDashboardAppBar` (`lib/shared/widgets/role_dashboard_app_bar.dart`):
   FitNep wordmark and the "Dietitian dashboard" title, a notifications bell
   with the unread count (`unreadNotificationCountProvider`; badge "99+"
   above 99; tooltip "Notifications, N unread") and a `ProfileAvatarButton`
@@ -794,7 +1097,7 @@ History. The current Home is described in "US57 Dietitian Dashboard".
   it off stops new messages and removes support staff access, while the
   chat history is kept and stays readable by the client.
 - The wording (A1–A7; version 2 since 2026-12-24) is in
-  `lib/model/shared/support_chat_text.dart`
+  `lib/support_chat/models/support_chat_text.dart`
   (`SupportChatConsentText`); tests match it exactly.
 - Not part of Step 1: the chat screens, sending, meal-photo upload in chat,
   and the persistent "not an emergency service" notice. The owner approved
@@ -822,7 +1125,9 @@ server. Full rules, errors, audit events and limitations: `docs/rbac.md`,
 - The dietitian opens concerns from "Escalated requests" (answer and resolve) or
   "Staff support history" (read-only, with search; in Tools on the dietitian Home).
   The first opening marks the concern "In progress" and notifies the client.
-- Messages cannot be deleted by anyone, in the app or through the server.
+- Nobody can delete a message for everyone, in the app or through the server.
+  Clients and staff can edit their own text for five minutes and use "Delete for
+  me", which hides a message, meal photos included, from their own view only.
 - The client is notified of every escalation and opens "Shared with your
   dietitian" in the chat to read the reason and what the dietitian can see.
 - Resolving ends the dietitian's access and leaves the conversation page.
@@ -845,17 +1150,21 @@ Home (`DietitianHomePage`), from the top:
 3. Client follow-ups, earliest due first.
 4. Your Tasks: plans to revise, today's consultations, meal plans to prepare.
 5. Overview: waiting for staff (plans sent for review) and assigned clients.
-6. Your work: finished work, for today or this month, and "Still open now".
+6. Your work: finished work, for today or this month, and "Still open".
 7. Tools, now with "Staff support history".
 
 - Rows and work sections with nothing open are left out. A figure that could not
-  be loaded shows "—", never 0, and then "Still open now" is "—" too.
+  be loaded shows "—", never 0, and then "Still open" is "—" too.
 - Plans waiting for staff do not count as the dietitian's open work.
 - `/dietitian/intake-reviews` lists the intakes waiting for review and opens the
   existing review page. Saving a review refreshes the list and the Home figures.
 - Your work counts intake reviews, consultations, follow-ups and plans sent for
   review, in Nepal days and months. There is deliberately no percentage, because
   open work is not a share of finished work.
+- The ring in Your work (`ActivityRing`) shows the sum of those four counts, and
+  each segment is one count's share of it. They come from different records, so
+  nothing is counted twice. "Still open" is the current figure for either period
+  and is never part of the ring.
 - Only follow-ups the person can complete count as overdue. The staff Home uses
   the same panel and keeps showing it when it is empty.
 - The consultation agenda covers every assigned client. It used to stop at 50
@@ -944,7 +1253,8 @@ Owner decisions (2026-12-08): D1 dedicated permissions; D2 libraries
 private to the owning dietitian (no admin access); D3 archive/restore, no
 permanent delete; D4 dietitian-owned exchange lists only; D5 no automatic
 nutritional equivalence (dietitians define alternatives); D6 no
-client-visible alternatives (US20 client plan format unchanged); D7 US20
+client-visible alternatives (US20 client plan format unchanged; since 2027-01-01 clients
+see approved alternatives, see "Food alternatives and swaps"); D7 US20
 day-wise plans only; D8 save from the day-wise editor copies only meal
 content; D9 meal-type filter, per-dietitian limits, audited changes.
 Phases (each approved before the next): 1 backend meal library (**done,
@@ -1077,13 +1387,13 @@ chosen food; the list portion is pre-filled and editable; one-step Undo
 until the next editor change; optional food group with "No group";
 replacement in the same position. No backend change.
 
-- Data: `lib/model/nutrition/exchange_list.dart` (`ExchangeList`,
+- Data: `lib/nutrition/models/exchange_list.dart` (`ExchangeList`,
   `ExchangeAlternative.toPlanFood`, `ExchangeUnitConflict`,
   `ExchangeListDraft`, `ExchangeListCollection`),
-  `lib/repo/nutrition/exchange_list_repository.dart`,
-  `lib/viewmodel/nutrition/exchange_lists.dart`
+  `lib/nutrition/data/exchange_list_repository.dart`,
+  `lib/nutrition/providers/exchange_lists.dart`
   (`exchangeListsProvider`), `exchangeListStatusTone`.
-- Screens (`lib/view/nutrition/pages/`): `ExchangeListsPage` at
+- Screens (`lib/nutrition/screens/`): `ExchangeListsPage` at
   `/dietitian/exchange-lists` (gate `manage_exchange_lists`, Home shortcut
   `dietitian_home_exchange_lists_shortcut`), `ExchangeListDetailsPage`
   (archive/restore with confirmation), `ExchangeListFormPage` (non-lazy,
@@ -1093,7 +1403,7 @@ replacement in the same position. No backend change.
   default false, so every US20 screen is unchanged); the exchange-list form
   turns it on, which shows "Measured in <unit>" instead of calories and
   macros. Custom-food handling is unchanged and shared.
-- Swap (`lib/view/nutrition/widgets/exchange_substitution.dart`):
+- Swap (`lib/nutrition/widgets/exchange_substitution.dart`):
   `DietPlanDaysEditor.onSwapFood` (button `plan_exchange_swap`), passed by
   `DietPlanEditor` only for day-wise plans and `manage_exchange_lists`.
   Steps: food in the meal → a different food from an active list holding
@@ -1282,8 +1592,8 @@ limited to the new shared template library.
 ### Verification (2026-12-18)
 
 - `flutter analyze --no-pub`: no issues. `dart format`: clean except two
-  untouched committed files (`test/widgets/app_startup_test.dart`,
-  `test/widgets/password_recovery_pages_test.dart`).
+  untouched committed files (`test/shared/app_startup_test.dart`,
+  `test/authentication/password_recovery_pages_test.dart`).
 - Flutter: 871 tests pass in 91 files (the two known hanging files
   excluded), including new builder, template, account-menu and back-button
   tests and the nine updated tests.
@@ -1373,7 +1683,7 @@ All of it is in `cac5dd2`, `65c41d1` and `04c8dfb`.
 ### Acknowledgement consolidation (2026-12-19)
 
 - The day-wise editor and flat plans use one set of rules, `PlanFoodReasons`
-  (`lib/model/nutrition/plan_food_reasons.dart`). Reasons are shared or removed
+  (`lib/nutrition/models/plan_food_reasons.dart`). Reasons are shared or removed
   only once a food's checks are confirmed: the intake has loaded and the food's
   allergen tags are known. While checks load or have failed, saved reasons stay
   on their own rows and are still sent.
@@ -1435,7 +1745,7 @@ Where:
   (`/care/clients/:id/records`), not on the plans-only page. Admins and
   clients never get it, and it sends no request for them.
 
-Weight chart (`lib/model/client/weight_progress.dart`, `TrendLineChart`):
+Weight chart (`lib/client/models/weight_progress.dart`, `TrendLineChart`):
 - Periods 7 days, 30 days and All time; a period of N days is today and the
   N − 1 Nepal calendar days before it. Changing the period never reloads.
 - Weights come only from submitted intake versions
@@ -1562,14 +1872,14 @@ Missing from the backend (each needs the owner's approval):
 ## Phase 5D (staff workspace) summary
 
 - `StaffTab`, `StaffTabScaffold` and `StaffBottomNavigation` in
-  `lib/view/staff/widgets/staff_bottom_navigation.dart`, built on
+  `lib/staff/widgets/staff_bottom_navigation.dart`, built on
   `FitTabBar`. Tabs: Home `/staff/home`, Clients `/care/clients`, Payments
   `/admin/package-approvals` (only when `AuthorizationService` grants
   `verify_payments`), Notifications `/notifications`, Profile
   `/account/profile`. The selected tab is matched by destination, so it
   stays right when Payments appears or disappears. Notifications shows
   the unread badge from `unreadNotificationCountProvider`.
-- `StaffHomePage` (`lib/view/staff/pages/staff_home_page.dart`):
+- `StaffHomePage` (`lib/staff/screens/staff_home_page.dart`):
   "Staff dashboard" title, greeting, unread-notifications tile, pending
   payments tile only with payment permission (the unpaged
   `paymentReviewQueueProvider(pending)`, summarised with
@@ -1587,7 +1897,7 @@ Missing from the backend (each needs the owner's approval):
 - **Fixed:** at 320 px with 2× text the Profile hub's "Payment
   verification" / "Audit log access" rows overflowed when the chip read
   "Not allowed" (pre-existing since 5B). The fix is in
-  `lib/view/authorization/pages/profile_page.dart` (owner-approved
+  `lib/account/screens/profile_page.dart` (owner-approved
   separately); the two Phase 5D layout tests now pass.
 - The app has no toggle for `audit_read` (the backend accepts it); audit
   combinations are covered by widget tests, not by an in-app switch.
@@ -1604,7 +1914,7 @@ Missing from the backend (each needs the owner's approval):
   (inactive account danger, switched-off package neutral, draft plan
   neutral, role chips brand); staff dashboard left for 5D; sentence-case
   wording.
-- Shared: `lib/view/shared/status_badges.dart` (one tone per status),
+- Shared: `lib/shared/widgets/status_badges.dart` (one tone per status),
   `FitTabBar` badge support, client bar rebuilt on `FitTabBar`,
   `ConsultationStatusChip` on `StatusChip`, `EmptyStateWidget` /
   `LoadingMessage` delegate to the `Fit*` states, `IntakePriorityCard`
@@ -1706,7 +2016,7 @@ Missing from the backend (each needs the owner's approval):
   list (it would need a new backend endpoint); D4 restyle
   `client_profile_page.dart` section by section.
 - Five admin tabs (`AdminTab` in
-  `lib/view/admin/widgets/admin_bottom_navigation.dart`): Home
+  `lib/admin/widgets/admin_bottom_navigation.dart`): Home
   `/admin/home`, Clients `/admin/clients`, Payments
   `/admin/package-approvals`, Notifications `/notifications`, Profile
   `/account/profile`. The router adds `AdminTabScaffold` for the admin role
@@ -1737,7 +2047,7 @@ Missing from the backend (each needs the owner's approval):
 ## Phase 3 (dietitian) summary
 
 - Five dietitian tabs (`DietitianTab` in
-  `lib/view/dietitian/widgets/dietitian_bottom_navigation.dart`): Home
+  `lib/dietitian/widgets/dietitian_bottom_navigation.dart`): Home
   `/dietitian/home`, Clients `/dietitian/assigned-clients`, Agenda
   `/dietitian/consultations`, Notifications `/notifications`, Profile
   `/account/profile`. The bar appears only for the dietitian role; staff
@@ -1824,7 +2134,7 @@ Missing from the backend (each needs the owner's approval):
 ## Verification (2026-12-08, US21 Phase 3 working tree)
 
 - `flutter analyze`: no issues. `flutter test`: 534 passed, 0 failed
-  (16 new in `test/features/nutrition/plan_meal_library_test.dart`;
+  (16 new in `test/nutrition/plan_meal_library_test.dart`;
   the existing plan-editor tests pass unchanged).
 - `dart format` check: 355 files, 0 changed. `git diff --check`: clean.
 - Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 3).
@@ -1832,7 +2142,7 @@ Missing from the backend (each needs the owner's approval):
 ## Verification (2026-12-08, US21 Phase 2 working tree)
 
 - `flutter analyze`: no issues. `flutter test`: 518 passed, 0 failed
-  (15 new in `test/features/nutrition/meal_library_test.dart`).
+  (15 new in `test/nutrition/meal_library_test.dart`).
 - `dart format` check: 352 files, 0 changed. `git diff --check`: clean.
 - Backend unit tests: 238 passed, 0 failed (no backend changes in Phase 2).
 

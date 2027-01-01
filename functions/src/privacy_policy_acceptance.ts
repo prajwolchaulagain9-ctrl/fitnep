@@ -1,8 +1,12 @@
 import { FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { normalizeUserRole } from "./domain";
 
-// Version 2 makes the explicitly assigned support team's access visible to clients.
-export const privacyPolicyVersion = "2";
+// Version 2 made the explicitly assigned support team's access visible to clients.
+// Version 3 explains that daily steps are stored on the server even while sharing is
+// off, what sharing them shows, and how they are deleted. Earlier versions no longer
+// count: every client accepts again, and a minor's guardian confirms again. Keep it
+// the same as `privacyPolicyVersion` in lib/authentication/models/privacy_policy.dart.
+export const privacyPolicyVersion = "3";
 
 export function hasValidPrivacyAcceptance(data: Record<string, unknown> | undefined): boolean {
   return data?.policy_version === privacyPolicyVersion && data.accepted_at instanceof Timestamp &&

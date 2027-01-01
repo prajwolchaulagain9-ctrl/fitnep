@@ -190,6 +190,14 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const own = (await create("dietitian-b", "own-food", exchange("Test", withCustom)).expect(201)).body.data.list;
     assert.equal(own.items[0].name, "Test millet flakes");
     assert.deepEqual(own.items[0].allergen_tags, ["gluten"]);
+    await db.doc(`users/dietitian-b/custom_foods/${food.id}`).update({ status: "archived" });
+    await create("dietitian-b", "archived-food", exchange("Test", withCustom)).expect(400);
+    const otherList = (await create("dietitian-b", "another-list").expect(201)).body.data.list;
+    await request(api).patch(`/exchange-lists/${otherList.id}`).set(bearer("dietitian-b"))
+      .send({ ...exchange("Test", withCustom), revision: 1 }).expect(400);
+    const retained = await request(api).patch(`/exchange-lists/${own.id}`).set(bearer("dietitian-b"))
+      .send({ ...exchange("Renamed list", withCustom), revision: 1 }).expect(200);
+    assert.deepEqual(retained.body.data.list.items, own.items);
     await create("dietitian-a", "unknown", exchange("Test", { items: [{ food_id: "not-a-food", amount: 1 },
       { food_id: "bhat-cooked", amount: 1 }] })).expect(400);
     await create("dietitian-a", "forged", exchange("Test", { items: [

@@ -12,6 +12,7 @@ export const auditActions = [
   "payment.verified", "payment.rejected", "payment.adjusted",
   "client.assigned", "client.reassigned", "intake.submitted", "intake.revised",
   "intake.reviewed", "intake.information_requested",
+  "bmi_check_in.recorded",
   "meal_photo.reviewed",
   "plan.created", "plan.submitted", "plan.returned", "plan.approved",
   "plan.published", "plan.revised", "plan.restored", "plan.conflict_acknowledged",
@@ -21,9 +22,10 @@ export const auditActions = [
   // Shared plan templates: identifiers only, never template content.
   "plan_template.created", "plan_template.updated", "plan_template.duplicated", "plan_template.deleted",
   // Support Chat (Phase B). Identifiers only: never message text or photo content.
-  "chat.conversation_created", "chat.message_sent", "chat.messages_read", "chat.read", "chat.inbox_viewed",
-  // Written before Support Chat messages became undeletable; kept so old entries still read.
-  "chat.message_hidden", "chat.message_deleted",
+  "chat.conversation_created", "chat.message_sent", "chat.message_edited", "chat.message_hidden",
+  "chat.preferences_updated", "chat.messages_read", "chat.read", "chat.inbox_viewed",
+  // No longer written: messages cannot be deleted for everyone. Kept so that older entries can still be read.
+  "chat.message_deleted",
   "chat.escalated", "chat.escalation_resolved", "chat.escalation_closed",
   // Dietitian Home figures: one aggregate event per request, never client IDs.
   "dashboard.summary_viewed",
@@ -33,6 +35,12 @@ export const auditActions = [
   "attendance.checked_in", "attendance.checked_out", "attendance.checkout_resolved",
   "attendance.extra_hours_approved", "attendance.extra_hours_rejected",
   "attendance_exception.created", "attendance_exception.revoked",
+  // Water tracking and badges: identifiers only, never amounts.
+  "water_target.updated", "water_intake.undone", "achievement.awarded", "achievement.reversed",
+  // The client's own step goal: identifiers and revision only, never the number.
+  "step_goal.updated",
+  // The client's daily step history: identifiers only, never dates or step counts.
+  "activity_days.updated", "activity_days.deleted",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

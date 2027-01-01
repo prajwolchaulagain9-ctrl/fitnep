@@ -1,0 +1,251 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../models/client_meals.dart';
+import '../models/meal_photo.dart';
+import '../models/queued_meal_photo.dart';
+import '../data/meal_photo_picker.dart';
+import '../providers/meal_photo_queue_controller.dart';
+import '../providers/meal_photo_upload_controller.dart';
+import '../../shared/widgets/ui/fitnep_ui.dart';
+import '../../routes/app_routes.dart';
+import '../../shared/widgets/photo_preview.dart';
+
+class MealPhotoPickerButton extends ConsumerWidget {
+  const MealPhotoPickerButton({
+    required this.clientId,
+    required this.meal,
+    required this.mealName,
+    super.key,
+  });
+
+  final String clientId;
+  final ScheduledMealIdentity meal;
+  final String mealName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = (clientId: clientId, meal: meal);
+    final state = ref.watch(mealPhotoUploadControllerProvider(target));
+    final hasDraft = state.draft != null;
+    final queued =
+        ref
+            .watch(mealPhotoQueueControllerProvider(clientId))
+            .value
+            ?.entries
+            .any((entry) => entry.upload.meal == meal) ??
+        false;
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TextButton.icon(
+          onPressed: queued && !hasDraft
+              ? null
+              : () => showFitSheet<void>(
+                  context,
+                  dismissible: false,
+                  builder: (_) =>
+                      _MealPhotoPickerSheet(target: target, mealName: mealName),
+                ),
+          icon: Icon(
+            hasDraft ? Icons.photo_outlined : Icons.add_a_photo_outlined,
+          ),
+          label: Text(
+            hasDraft
+                ? 'Review meal photo'
+                : queued
+                ? 'Photo in upload queue'
+                : 'Add meal photo',
+          ),
+        ),
+        if (state.result.value != null)
+          Semantics(
+            liveRegion: true,
+            child: const StatusChip(
+              label: 'Photo uploaded',
+              tone: FitTone.success,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MealPhotoPickerSheet extends ConsumerStatefulWidget {
+  const _MealPhotoPickerSheet({required this.target, required this.mealName});
+
+  final MealPhotoUploadTarget target;
+  final String mealName;
+
+  @override
+  ConsumerState<_MealPhotoPickerSheet> createState() =>
+      _MealPhotoPickerSheetState();
+}
+
+class _MealPhotoPickerSheetState extends ConsumerState<_MealPhotoPickerSheet> {
+  bool _picking = false;
+  String? _error;
+  MealPhotoUploadController get _controller =>
+      ref.read(mealPhotoUploadControllerProvider(widget.target).notifier);
+
+  Future<void> _pick(ImageSource source) async {
+    if (_picking) return;
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final photo = await ref
+          .read(mealPhotoPickerProvider)
+          .pick(widget.target.meal, source);
+      if (mounted && photo != null) _controller.select(photo);
+    } catch (error) {
+      if (mounted) setState(() => _error = mealPhotoPickerError(error));
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _upload() async {
+    if (_picking) return;
+    setState(() => _error = null);
+    final accepted = await _controller.upload(widget.mealName);
+    if (mounted && accepted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _remove(MealPhotoUpload photo) async {
+    setState(() => _error = null);
+    try {
+      final queue = mealPhotoQueueControllerProvider(widget.target.clientId);
+      if (ref
+              .read(queue)
+              .value
+              ?.entries
+              .any((entry) => entry.upload.id == photo.id) ==
+          true) {
+        await ref.read(queue.notifier).remove(photo.id);
+      }
+      if (mounted) _controller.select(null);
+    } on MealPhotoFailure catch (failure) {
+      if (mounted) setState(() => _error = failure.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final state = ref.watch(mealPhotoUploadControllerProvider(widget.target));
+    final photo = state.draft;
+    final queue = ref
+        .watch(mealPhotoQueueControllerProvider(widget.target.clientId))
+        .value;
+    final uploading =
+        state.result.isLoading || (queue?.sending.contains(photo?.id) ?? false);
+    final busy = uploading || _picking;
+    final queuedEntry = queue?.entries
+        .where((entry) => entry.upload.id == photo?.id)
+        .firstOrNull;
+    final queued = queuedEntry != null;
+    final failure = state.result.error;
+    final sharingRequired =
+        queuedEntry?.requiresMealPhotoSharing ??
+        (failure is MealPhotoFailure &&
+            failure.kind == MealPhotoFailureKind.sharingRequired);
+    final message =
+        _error ??
+        queuedEntry?.blockedMessage ??
+        switch (failure) {
+          MealPhotoFailure(kind: MealPhotoFailureKind.sharingRequired)
+              when !sharingRequired =>
+            null,
+          MealPhotoFailure(:final message) => message,
+          null => null,
+          _ => 'Could not upload this photo. Please try again.',
+        };
+    final date = DateTime.parse(
+      '${widget.target.meal.scheduledDate}T00:00:00Z',
+    );
+    return PopScope(
+      canPop: !busy,
+      child: FitSheetBody(
+        title: 'Meal photo',
+        trailing: IconButton(
+          tooltip: 'Close meal photo',
+          onPressed: busy ? null : () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.md,
+            children: [
+              Text(
+                '${widget.mealName} · ${MaterialLocalizations.of(context).formatMediumDate(date)}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (photo != null)
+                SelectedPhoto(
+                  bytes: photo.bytes,
+                  semanticLabel: 'Selected meal photo',
+                ),
+              if (busy)
+                LinearProgressIndicator(
+                  semanticsLabel: uploading
+                      ? 'Uploading photo'
+                      : 'Opening photo',
+                ),
+              if (message != null) FitErrorText(message),
+              if (sharingRequired && GoRouter.maybeOf(context) != null)
+                TextButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => context.push(AppRoutes.clientPrivacyPreferences),
+                  icon: const Icon(Icons.privacy_tip_outlined),
+                  label: const Text('Privacy preferences'),
+                ),
+              if (ref.watch(mealPhotoPickerProvider).supportsCamera)
+                OutlinedButton.icon(
+                  onPressed: busy || queued
+                      ? null
+                      : () => _pick(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: const Text('Take photo'),
+                ),
+              OutlinedButton.icon(
+                onPressed: busy || queued
+                    ? null
+                    : () => _pick(ImageSource.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Choose from gallery'),
+              ),
+              if (photo != null) ...[
+                FilledButton.icon(
+                  onPressed: busy ? null : _upload,
+                  icon: const Icon(Icons.cloud_upload_outlined),
+                  label: Text(
+                    uploading
+                        ? 'Uploading photo…'
+                        : queued || failure != null
+                        ? 'Retry upload'
+                        : 'Upload photo',
+                  ),
+                ),
+                TextButton(
+                  onPressed: busy ? null : () => _remove(photo),
+                  child: const Text('Remove photo'),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,5 +1,5 @@
-import 'package:fitnep/model/shared/nepal_time.dart';
-import 'package:fitnep/model/staff/staff_shift.dart';
+import 'package:fitnep/shared/nepal_time.dart';
+import 'package:fitnep/staff/models/staff_shift.dart';
 
 /// One shift as `GET /staff/shifts` returns it, at the official times.
 Map<String, dynamic> teamShiftJson(

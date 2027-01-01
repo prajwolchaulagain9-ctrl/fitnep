@@ -11,13 +11,17 @@ import { GooglePasswordService } from "./google_password_service";
 import { ClientAssignmentError, ClientAssignmentService } from "./client_assignment_service";
 import { AuditUnavailableError, AuditWriter } from "./audit";
 import { healthAuditTarget } from "./audited_health_reads";
-import { PlatformSessionService, platformSessionHeader } from "./platform_sessions";
+import { deletionSessionHeader, PlatformSessionService, platformSessionHeader } from "./platform_sessions";
 import { createSessionRouter } from "./session_routes";
 import { StaffAccountService } from "./staff_account_service";
 import { StaffAccountError, StaffAccountRepository } from "./staff_account_repository";
 import { StaffAccount } from "./domain";
 import { AuthVerifier, AuthenticationError } from "./auth";
 import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from "./account_service";
+import { WaterIntakeError } from "./water_intake_error";
+import { StepGoalConflictError } from "./step_goals";
+import { ActivityDaysBusyError } from "./activity_days";
+import { FoodSwapError } from "./food_swaps";
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
@@ -26,6 +30,7 @@ import { MealLibraryError } from "./meal_library";
 import { PlanTemplateError } from "./plan_templates";
 import { QuickReplyError } from "./support_chat_quick_replies";
 import { ExchangeListError } from "./exchange_lists";
+import { FoodAlternativeApprovalError } from "./food_alternative_approvals";
 import { StaffShiftError } from "./staff_shifts";
 import { StaffAttendanceError } from "./staff_attendance";
 import { PlanAlreadySubmittedError } from "./diet_plan_workflow";
@@ -64,6 +69,7 @@ import {
 import { supportChatAttachmentFilePath } from "./support_chat_attachment_download";
 import { SupportChatAttachmentError, type SupportChatAttachmentStorage } from "./support_chat_attachment_storage";
 import {
+  ActivityUploadClosedError,
   PrivateRecordsError,
   PrivateRecordsStore,
   parseRecordCategory,
@@ -198,7 +204,17 @@ export function createNotificationApp(
       throw new AuthenticationError("Change your temporary password before continuing.", 403);
     }
     if (dependencies.platformSessions && !prerequisites.includes(request.path)) {
-      await dependencies.platformSessions.verify(currentUser(response), request.header(platformSessionHeader));
+      // Only deleting one's own step history works without the current privacy policy (US47),
+      // and it is the only request a deletion-only session is ever looked at for.
+      const deletesActivity = request.method === "DELETE" &&
+        /^\/clients\/[^/]+\/activity-days\/?$/i.test(request.path);
+      const deletionSession = request.header(deletionSessionHeader);
+      if (deletesActivity && deletionSession !== undefined) {
+        await dependencies.platformSessions.verifyDeletion(currentUser(response), deletionSession);
+      } else {
+        await dependencies.platformSessions.verify(currentUser(response), request.header(platformSessionHeader),
+          { acceptanceRequired: !deletesActivity });
+      }
     }
     next();
   }));
@@ -902,6 +918,8 @@ export function createNotificationApp(
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareNutritionRecords";
         const mealAdherenceSharingRequired = error instanceof PrivateRecordAuthorizationError &&
           error.disabledSharingChoice === "shareMealAdherence";
+        const activitySharingRequired = error instanceof PrivateRecordAuthorizationError &&
+          error.disabledSharingChoice === "shareActivityData";
         const mealPhotoSharingRequired = request.route?.path === scheduledMealPhotoPath &&
           error instanceof PrivateRecordAuthorizationError && error.disabledSharingChoice === "shareMealPhotos";
         const chatSharingRequired = isSupportChatSharingRequired(user?.role, access?.permission, error);
@@ -919,6 +937,9 @@ export function createNotificationApp(
           } : mealAdherenceSharingRequired ? {
             code: "meal-adherence-sharing-required",
             error: "Ask the client to enable Share meal adherence in Privacy preferences.",
+          } : activitySharingRequired ? {
+            code: "activity-sharing-required",
+            error: "Ask the client to enable Share device activity in Privacy preferences.",
           } : mealPhotoSharingRequired ? {
             code: "meal-photo-sharing-required",
             error: "Enable Share meal photos in Privacy preferences to upload a meal photo.",
@@ -936,7 +957,12 @@ export function createNotificationApp(
       }
       if (error instanceof SupportChatAttachmentError) {
         const codes = { 400: "invalid-argument", 404: "not-found", 413: "payload-too-large", 503: "unavailable" };
-        response.status(error.status).json({ code: codes[error.status], error: error.message });
+        if (error.code) {
+          console.warn("Support Chat attachment storage unavailable", {
+            correlationId: response.locals.correlationId, code: error.code, providerStatus: error.providerStatus,
+          });
+        }
+        response.status(error.status).json({ code: error.code ?? codes[error.status], error: error.message });
         return;
       }
       if (error instanceof AuditUnavailableError) {
@@ -948,6 +974,10 @@ export function createNotificationApp(
       }
       if (error instanceof PlanAlreadySubmittedError) {
         response.status(409).json({ code: "plan-already-submitted", error: error.message });
+        return;
+      }
+      if (error instanceof FoodSwapError) {
+        response.status(400).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof AccountInputError) {
@@ -963,6 +993,22 @@ export function createNotificationApp(
         return;
       }
       if (error instanceof StaffShiftError || error instanceof StaffAttendanceError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof StepGoalConflictError) {
+        response.status(409).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof ActivityDaysBusyError || error instanceof ActivityUploadClosedError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof WaterIntakeError) {
+        response.status(error.statusCode).json({ code: error.code, error: error.message });
+        return;
+      }
+      if (error instanceof FoodAlternativeApprovalError) {
         response.status(error.statusCode).json({ code: error.code, error: error.message });
         return;
       }

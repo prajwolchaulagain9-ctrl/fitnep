@@ -41,7 +41,7 @@ URL scheme is configured. For other signing keys or configuration changes:
 
 1. Keep Google enabled in Firebase Authentication > Sign-in method.
 2. Register Android debug/release SHA-1 and SHA-256 signing fingerprints for
-   `com.example.fitnep`; download the updated `android/app/google-services.json`.
+   `com.fitnep.app`; download the updated `android/app/google-services.json`.
 3. Download the updated `ios/Runner/GoogleService-Info.plist`. It must include
    `CLIENT_ID` and `REVERSED_CLIENT_ID`. Set `GIDClientID` in
    `ios/Runner/Info.plist` to `CLIENT_ID` (or provide `GOOGLE_IOS_CLIENT_ID` below).

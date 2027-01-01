@@ -7,6 +7,48 @@ The app uses Riverpod and GoRouter, Firebase Auth and Firestore, and a
 TypeScript API hosted on Render. FitNep restores the user's light or dark
 appearance setting on startup.
 
+## GitHub releases
+
+[Flutter checks](.github/workflows/flutter-ci.yml) calls the
+[delivery workflow](.github/workflows/release.yml) after both Flutter and
+recovery-functions checks pass. Only pushes to these branches publish an APK
+and its SHA256SUMS file on GitHub Releases.
+
+| Branch | Delivery | Signing |
+| --- | --- | --- |
+| development | Prerelease | Temporary runner debug key in release mode |
+| main | Published release | Required android-release environment secrets |
+
+Preview builds use the same app ID as production. Different signing keys can
+require uninstalling the previous build, which clears local data. Google
+sign-in requires a registered signing fingerprint and may fail on previews.
+
+Use `version: X.Y.Z+N` in `pubspec.yaml` and increase N for each production
+build. Release tags include the version, channel, build number, run ID and
+attempt. Pull requests, manual checks and pushes to prajwol only run CI.
+
+### Production signing
+
+Before pushing to `main`, create the `android-release` GitHub Actions environment.
+Restrict it to the `main` branch and configure approval where available.
+Add these environment secrets, each containing the base64 encoding of the
+entire file.
+
+| Secret | File |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The app's private release keystore |
+| `ANDROID_KEY_PROPERTIES_BASE64` | Java properties file with LF line endings and the four entries below |
+
+```properties
+storeFile=release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Keep both files private. Missing signing secrets or a failed build block
+publication. The previous RELEASE_ANDROID variable is no longer required.
+
 ## Current app flow
 
 The app covers onboarding, consultations, meal planning and publication,
@@ -49,9 +91,10 @@ initial setup as a fallback. **Quick access → Progress** opens BMI, check-ins,
 and weight history. The first BMI check-in is due 15 days after the first
 verified meal plan publication. A new check-in opens every 15 days on the
 Nepal calendar. When it is due, select **Record check-in** on **Home** or
-**Progress**, confirm or update height and weight, and submit the saved intake.
-An unchanged measurement can count. **Progress** shows the saved check-in and
-the next due date. The optional weight reminder has its own schedule.
+**Progress**, enter your current weight, and select **Save check-in**. Clients
+under 18 also enter their height. Adults use their saved height. **Progress**
+shows the saved check-in, measurement history, and the next due date. The
+optional weight reminder has its own schedule.
 
 **Explore** opens the client stories page. **Wellness Essentials** shows a
 coming-soon screen, and **Workout Routine** is locked. Sleep and steps remain
@@ -98,8 +141,10 @@ an assignment and **Agenda** to manage consultations.
    Use the plan history to review prior versions. If staff return a plan,
    review the note, make the changes, and resubmit.
 
-The **Meal library** provides reusable meals, and **Exchange lists** provides
-alternatives in the day-wise editor. Published plans keep the saved nutrition
+The **Meal library** provides reusable meals, and the exchange lists
+under **Food Alternatives** provide alternatives in the day-wise editor. Dietitians also
+approve there which foods clients may swap. Clients use **Swap food** in **Meals** to
+replace one food on one day; the published plan does not change. Published plans keep the saved nutrition
 values and reference sizes for their version. Unscheduled portions appear
 separately from scheduled totals. Free-text meals remain readable and show
 nutrition totals as unavailable.
@@ -168,10 +213,9 @@ escalation workspace.
    that the meals and totals match that day.
 4. Open **Progress**. Check that the BMI uses the latest submitted height
    and weight. With a first publication at least 15 days ago and a check-in
-   due, select **Record check-in**, update or confirm the measurements, advance
-   through the saved intake, and select **Save check-in**. Verify **Recorded**
-   and the next check-in date. Another intake submission in the same cycle
-   replaces that cycle's reading.
+   due, select **Record check-in** and enter weight. Check that the pop-up also
+   asks clients under 18 for height. Select **Save check-in**, then verify
+   **Recorded**, the updated measurement history, and the next check-in date.
 
 ## Run the app
 
@@ -442,16 +486,15 @@ Cloudinary authenticated storage for supported private images when
 
 | Path | Purpose |
 | --- | --- |
-| `lib/model/` | Entities, data models, and validation |
-| `lib/view/` | Screens, feature widgets, routes, themes, and assets |
-| `lib/viewmodel/` | Riverpod providers, controllers, and UI state |
-| `lib/repo/` | Repositories, data sources, and shared API and Firebase clients |
-| `lib/widgets/` | Reusable UI components |
+| `lib/admin/`, `lib/client/`, `lib/dietitian/`, `lib/staff/` | What belongs to one role |
+| `lib/<feature>/` | Features several roles use, such as `nutrition/` and `support_chat/` |
+| `lib/shared/`, `lib/routes/` | Shared widgets, theme and API client; app routes |
+| `assets/` | Images, icons, and fonts |
 | `functions/src/` | Express routes, backend services, and Firebase Functions |
 | `firestore.rules`, `firestore.indexes.json` | Firestore permissions and query indexes |
-| `test/`, `integration_test/`, `functions/test/` | Flutter and backend tests |
+| `test/<feature>/`, `integration_test/`, `functions/test/` | Flutter and backend tests |
 
-Follow the existing MVVM feature subfolders when adding code.
+Put new code and its tests in the folder of their feature.
 [Flutter folder guide](lib/README.md)
 
 ## Checks and contributions
