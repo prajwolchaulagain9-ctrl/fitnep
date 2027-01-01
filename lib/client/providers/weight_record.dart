@@ -18,7 +18,7 @@ final weightRecordControllerProvider = Provider((ref) {
   }) async {
     final now = DateTime.now().toUtc();
     final record = WeightRecord(
-      id: weightRecordDateId(DateTime.parse(measurementDate)),
+      id: measurementDate,
       clientId: clientId,
       weightKg: weightKg,
       measurementDate: measurementDate,
@@ -50,7 +50,7 @@ final replaceWeightRecordControllerProvider = Provider((ref) {
   }) async {
     final now = DateTime.now().toUtc();
     final record = WeightRecord(
-      id: weightRecordDateId(DateTime.parse(measurementDate)),
+      id: measurementDate,
       clientId: clientId,
       weightKg: weightKg,
       measurementDate: measurementDate,

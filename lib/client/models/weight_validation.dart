@@ -1,5 +1,5 @@
-import '../../shared/nepal_time.dart';
 import 'weight_progress.dart' show maxWeightKg, minWeightKg;
+import 'weight_record.dart';
 
 /// Result of validating a weight or date input.
 class WeightInputValidation {
@@ -45,17 +45,18 @@ WeightInputValidation validateWeight(String? value) {
 }
 
 /// Validates that [dateIso] is not a future Nepal calendar date.
-WeightInputValidation validateMeasurementDate(String? dateIso) {
+WeightInputValidation validateMeasurementDate(
+  String? dateIso, {
+  DateTime? now,
+}) {
   if (dateIso == null || dateIso.isEmpty) {
     return const WeightInputValidation.invalid('Measurement date is required.');
   }
-  final parsed = DateTime.tryParse(dateIso);
-  if (parsed == null) {
+  final parsed = DateTime.tryParse('${dateIso}T00:00:00Z');
+  if (parsed == null || weightCalendarDateId(parsed) != dateIso) {
     return const WeightInputValidation.invalid('Enter a valid date.');
   }
-  final todayNepal = nepalWallClock(DateTime.now());
-  final selectedNepal = nepalWallClock(parsed);
-  if (selectedNepal.isAfter(todayNepal)) {
+  if (dateIso.compareTo(weightRecordDateId(now ?? DateTime.now())) > 0) {
     return const WeightInputValidation.invalid(
       'Measurement date cannot be in the future.',
     );

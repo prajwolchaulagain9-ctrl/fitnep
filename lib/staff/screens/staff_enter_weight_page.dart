@@ -190,15 +190,16 @@ class _StaffEnterWeightPageState extends ConsumerState<StaffEnterWeightPage> {
   }
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
+    final now = nepalWallClock(DateTime.now());
     final picked = await showDatePicker(
       context: context,
-      initialDate: nepalWallClock(now),
+      initialDate: now,
+      currentDate: now,
       firstDate: DateTime(now.year - 5),
       lastDate: now,
     );
     if (picked != null && mounted) {
-      setState(() => _selectedDate = weightRecordDateId(picked));
+      setState(() => _selectedDate = weightCalendarDateId(picked));
     }
   }
 

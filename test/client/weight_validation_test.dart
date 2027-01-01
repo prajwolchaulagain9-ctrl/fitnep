@@ -27,4 +27,30 @@ void main() {
       expect(result.message, message ?? isEmpty, reason: name);
     }
   });
+
+  // The day is Nepal's, whatever the phone's time zone, and changes at 18:15 UTC.
+  test('Given each date, when it is validated, then only real Nepal days up to today are accepted', () {
+    final midnight = DateTime.utc(2026, 12, 31, 18, 15);
+    final before = midnight.subtract(const Duration(seconds: 1));
+    const future = 'Measurement date cannot be in the future.';
+    for (final (name, input, now, message) in [
+      ('today from Nepal midnight', '2027-01-01', midnight, null),
+      ('a past date', '2026-12-01', midnight, null),
+      ('tomorrow', '2027-01-02', midnight, future),
+      ('tomorrow just before midnight', '2027-01-01', before, future),
+      (
+        'a day that does not exist',
+        '2026-02-29',
+        midnight,
+        'Enter a valid date.',
+      ),
+      ('not a date', 'not-a-date', midnight, 'Enter a valid date.'),
+      ('an empty date', '', midnight, 'Measurement date is required.'),
+      ('no date', null, midnight, 'Measurement date is required.'),
+    ]) {
+      final result = validateMeasurementDate(input, now: now);
+      expect(result.isValid, message == null, reason: name);
+      expect(result.message, message ?? isEmpty, reason: name);
+    }
+  });
 }
