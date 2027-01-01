@@ -72,7 +72,7 @@ jobs:
           base64 --decode <<< "${KEYSTORE:?Missing ANDROID_KEYSTORE_BASE64}" > android/release.jks
           base64 --decode <<< "${PROPERTIES:?Missing ANDROID_KEY_PROPERTIES_BASE64}" > android/key.properties
           unset KEYSTORE PROPERTIES
-          test -s android/release.jks
+          java scripts/CheckAndroidSigning.java android/release.jks android/key.properties
           # Use the runner's filename regardless of the local keystore path or Windows line endings.
           sed -i -E 's/\r$//; s/^[[:space:]]*storeFile[[:space:]]*=.*/storeFile=release.jks/' android/key.properties
           grep -Fxq 'storeFile=release.jks' android/key.properties

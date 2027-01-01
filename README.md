@@ -49,6 +49,20 @@ keyPassword=YOUR_KEY_PASSWORD
 Keep both files private. Missing signing secrets or a failed build block
 publication. The previous RELEASE_ANDROID variable is no longer required.
 
+If a release reports an incorrect keystore password, ask the signing key
+owner to verify the original pair locally with Java 17 or newer.
+
+```sh
+java scripts/CheckAndroidSigning.java /path/to/release.jks /path/to/key.properties
+```
+
+The first path selects the keystore, just as CI overrides `storeFile`.
+Use Java properties syntax without surrounding quotes. Escape literal
+backslashes as `\\` and avoid unintended trailing spaces in passwords.
+After verification, update both Base64 secrets together under Settings →
+Environments → android-release. Environment secrets override repository
+secrets of the same name. Keep the original signing key for app updates.
+
 ## Current app flow
 
 The app covers onboarding, consultations, meal planning and publication,
