@@ -21,7 +21,7 @@ import { listAuditEvents } from "./audit_reader";
 import { onboarding, saveOnboarding } from "./client_measurement_setup";
 import { readClientOnboardingProgress, readOnboardingRecords } from "./client_onboarding_progress";
 import { isScheduledMealDate, readClientMealAdherence, readDailyMeals, readMealReminderPlan,
-  saveDailyMealStatus } from "./client_daily_meals";
+  swapDailyFood, saveDailyMealStatus } from "./client_daily_meals";
 import { FirestorePrivacyPreferencesRepository } from "./firestore_privacy_preferences_repository";
 import { readBmiCheckIn, recordBmiCheckIn } from "./client_bmi_check_ins";
 import { readMeasurementHistory } from "./client_measurement_history";
@@ -43,7 +43,9 @@ import { ClientIntakeError } from "./client_intake_service";
 import { parseIntake } from "./firestore_client_intake_repository";
 import { clientFoodRestrictions, foodCatalog, foodOption } from "./meal_plan_foods";
 import { searchFoodCatalogue } from "./food_catalogue";
-import { foodAlternatives } from "./food_alternatives";
+import { discoverAlternatives } from "./approved_alternatives";
+import { listApprovalConfiguration, listApprovalHistory, listClientApprovalHistory, readClientApprovalDecisions,
+  setApprovalStatus } from "./food_alternative_approvals";
 import { createCustomFood, listCustomFoods } from "./custom_foods";
 import { createLibraryMeal, listLibraryMeals, parseMealId, setLibraryMealStatus,
   updateLibraryMeal } from "./meal_library";
@@ -510,6 +512,23 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       response.json({ data: { meal } });
     }));
   }
+  router.get("/food-alternative-approvals", wrap(async (request, response) => {
+    response.json({ data: await listApprovalConfiguration(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/history", wrap(async (request, response) => {
+    response.json({ data: await listApprovalHistory(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/client-history", wrap(async (request, response) => {
+    response.json({ data: await listClientApprovalHistory(store(), actor(response), request.query) });
+  }));
+  router.get("/food-alternative-approvals/eligibility", wrap(async (request, response) => {
+    response.json({ data: await readClientApprovalDecisions(store(), actor(response), request.query) });
+  }));
+  router.put("/food-alternative-approvals", wrap(async (request, response) => {
+    if (Object.keys(request.query).length) throw new AccountInputError("Supply the approval change in the request body.");
+    const approval = await setApprovalStatus(store(), actor(response), body(request));
+    response.json({ data: { approval } });
+  }));
   // A dietitian's own exchange lists (dietitian-chosen alternatives only).
   router.get("/exchange-lists", wrap(async (request, response) => {
     const data = await listExchangeLists(store().firestore, actor(response), request.query);
@@ -590,15 +609,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
   }));
   router.post("/food-alternatives", wrap(async (request, response) => {
     const clientId = actor(response).uid;
-    const { name, portion } = body(request);
+    const { name, portion, food_id } = body(request);
     if (typeof name !== "string" || !name.trim() || name.length > 300) {
       throw new AccountInputError("Choose a planned food.");
     }
     const data = await readHealth(response, { clientId, category: "intakes", ownerOnly: true }, async transaction => {
-      const snapshot = await transaction.get(store().firestore.doc(`client_intakes/${clientId}`));
-      const raw = snapshot.data();
-      const intake = raw && raw.status !== "draft" ? parseIntake(clientId, raw) : undefined;
-      return { data: foodAlternatives(name, portion, intake, raw?.answers?.dietary_preference) };
+      return { data: await discoverAlternatives(store().firestore, transaction, clientId, name, portion, food_id) };
     });
     response.json({ data });
   }));
@@ -629,6 +645,12 @@ export function createRbacRouter(accounts?: FirestoreAccountService, audit?: Fir
       return { data: schedule,
         recordIds: schedule.plan ? [`${schedule.plan.id}:${schedule.plan.version}`] : [] };
     });
+    response.json({ data });
+  }));
+  router.post("/clients/:id/daily-meals/swaps", wrap(async (request, response) => {
+    const db = store().firestore;
+    const clientId = identifier(request.params.id);
+    const data = await db.runTransaction(tx => swapDailyFood(db, tx, actor(response), clientId, body(request)));
     response.json({ data });
   }));
   router.put("/clients/:id/daily-meals", wrap(async (request, response) => {

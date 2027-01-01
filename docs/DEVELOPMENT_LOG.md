@@ -2,6 +2,34 @@
 
 Newest entries first.
 
+## 2027-01-01 — Merge of `development`: food alternatives and swaps
+
+`origin/development` (`0a96ceb2`) merged into `integrate-development-dec31`. 27 conflicts.
+
+- **New:** food alternative approvals with history, and client food swaps (US51). See
+  `docs/PROJECT_CONTEXT.md`.
+- **Moved:** `development` still used the old folders. Its new code is now in `lib/nutrition/`
+  and `lib/client/`, and its tests in `test/nutrition/`, `test/client/`, `test/dietitian/` and
+  `test/shared/`.
+- **Health data:** our Health Connect rules stay. Daily Activity takes the simpler layout from
+  `development`. Its debug logs were left out because they printed health readings.
+- **Also from `development`:** new splash images, Skip on the welcome page opens sign-in,
+  archived custom foods cannot be added to exchange lists, and changes to the release workflow.
+
+| Suite | Before | After | Result |
+|---|---|---|---|
+| Flutter (`test/`) | 112 | 163 | passed |
+| Backend, no emulator | 25 | 28 | passed |
+| Backend emulator | 87 | 128 | passed |
+| Package emulator | 3 | 3 | passed |
+| Integration (`integration_test/`) | 10 | 11 | not run |
+| **Distinct tests** | **235** | **330** | 322 run, all passed |
+
+- Three integration tests repeat Flutter ones, so "distinct" counts them once.
+- Flutter analysis, formatting, type check and backend build are clean. A release APK was
+  built, without the release signing key.
+- **Open:** testing on a phone, the integration tests, and deployment.
+
 ## 2026-12-31 — Test suite cut to 235 tests
 
 Team leader's decision: keep about 200 meaningful tests. Only tests, test scripts and

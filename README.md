@@ -141,8 +141,10 @@ an assignment and **Agenda** to manage consultations.
    Use the plan history to review prior versions. If staff return a plan,
    review the note, make the changes, and resubmit.
 
-The **Meal library** provides reusable meals, and **Exchange lists** provides
-alternatives in the day-wise editor. Published plans keep the saved nutrition
+The **Meal library** provides reusable meals, and the exchange lists
+under **Food Alternatives** provide alternatives in the day-wise editor. Dietitians also
+approve there which foods clients may swap. Clients use **Swap food** in **Meals** to
+replace one food on one day; the published plan does not change. Published plans keep the saved nutrition
 values and reference sizes for their version. Unscheduled portions appear
 separately from scheduled totals. Free-text meals remain readable and show
 nutrition totals as unavailable.

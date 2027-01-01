@@ -28,6 +28,7 @@ class AppConstants {
 
   /// A dietitian's own exchange lists (US21).
   static const exchangeListsEndpoint = 'exchange-lists';
+  static const foodAlternativeApprovalsEndpoint = 'food-alternative-approvals';
 
   static String exchangeListEndpoint(String listId) =>
       '$exchangeListsEndpoint/${Uri.encodeComponent(listId)}';

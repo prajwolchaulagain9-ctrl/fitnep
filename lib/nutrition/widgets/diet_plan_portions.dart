@@ -202,7 +202,7 @@ class DietPlanPortions extends StatelessWidget {
   });
 
   final List<DietPlanFood> foods;
-  final Widget Function(String, String?)? foodAction;
+  final Widget Function(String, String?, {String? foodId})? foodAction;
 
   /// Only the editor supplies catalogue references for legacy draft portions.
   final Map<String, FoodCatalogueItem> draftCatalogue;
@@ -312,7 +312,7 @@ class DietPlanPortions extends StatelessWidget {
         ),
         if (food.preparation case final preparation?)
           Text('Preparation: $preparation'),
-        ?foodAction?.call(food.name, food.portionLabel),
+        ?foodAction?.call(food.name, food.portionLabel, foodId: food.foodId),
         if (food.isManual) ...[
           if (showFoodSource)
             Text(switch (food.enteredNutrition) {

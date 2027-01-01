@@ -72,7 +72,7 @@ class _AppStartupViewState extends State<AppStartupView> {
             child: MotionEntrance(
               duration: AppMotion.medium,
               offset: Offset.zero,
-              child: const FitNepWordmark(width: 148),
+              child: const FitNepWordmark.transparent(width: 148),
             ),
           ),
           const SizedBox(height: AppSpacing.xxl),

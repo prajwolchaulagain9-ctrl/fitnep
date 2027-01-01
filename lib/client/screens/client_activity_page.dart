@@ -32,13 +32,6 @@ class ClientActivityPage extends ConsumerWidget {
         },
         children: [
           const SizedBox(height: AppSpacing.lg),
-          SectionHeader(
-            title: 'Daily Activity',
-            subtitle:
-                'Steps, distance, active minutes and estimated calories '
-                'from your device.',
-          ),
-          const SizedBox(height: AppSpacing.md),
           _DataSourceBanner(today: today),
           const SizedBox(height: AppSpacing.section),
           _MetricGrid(today: today),
@@ -75,11 +68,8 @@ class _DataSourceBanner extends ConsumerWidget {
             : Icons.phone_android_rounded,
       ),
       loading: () => const FitLoadingState(label: 'Loading…'),
-      error: (error, _) => FitInlineError(
-        title: 'Could not load data source',
-        message: friendlyErrorMessage(error, action: 'load your activity'),
-        onRetry: () => ref.invalidate(healthDataRecordsProvider),
-      ),
+      // The metric grid owns the shared load error and retry action.
+      error: (_, _) => const SizedBox.shrink(),
     );
   }
 }
@@ -102,58 +92,65 @@ class _MetricGrid extends ConsumerWidget {
         ? 'Nothing recorded yet today'
         : 'Not allowed in Health Connect';
     return today.when(
-      data: (todayData) => FitTileGrid(
+      data: (todayData) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _ActivityCard(
-            icon: Icons.directions_walk_rounded,
-            label: 'Steps',
-            value: todayData.totalSteps?.toString() ?? '—',
-            unit: 'steps',
-            sourceLabel: todayData.sourceDisplayLabel,
-            isMock: todayData.isMock,
-            missing: missing(todayData.totalSteps, HealthPermission.steps),
-          ),
-          _ActivityCard(
-            icon: Icons.route_rounded,
-            label: 'Distance',
-            value: switch (todayData.totalDistanceMeters) {
-              final metres? => formatDistance(metres),
-              null => '—',
-            },
-            unit: 'distance',
-            sourceLabel: todayData.sourceDisplayLabel,
-            isMock: todayData.isMock,
-            missing: missing(
-              todayData.totalDistanceMeters,
-              HealthPermission.distance,
+          if (todayData.hasData) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _SourceLabel(
+                label: todayData.sourceDisplayLabel,
+                isMock: todayData.isMock,
+              ),
             ),
-          ),
-          _ActivityCard(
-            icon: Icons.fitness_center_rounded,
-            label: 'Active Minutes',
-            value: todayData.totalActiveMinutes?.toString() ?? '—',
-            unit: 'minutes',
-            sourceLabel: todayData.sourceDisplayLabel,
-            isMock: todayData.isMock,
-            missing: missing(
-              todayData.totalActiveMinutes,
-              HealthPermission.activity,
-            ),
-          ),
-          _ActivityCard(
-            icon: Icons.local_fire_department_rounded,
-            label: 'Estimated Calories',
-            value: switch (todayData.totalActiveCaloriesKcal) {
-              final kcal? => '${formatMeasurement(kcal)} kcal',
-              null => '—',
-            },
-            unit: 'calories',
-            sourceLabel: todayData.sourceDisplayLabel,
-            isMock: todayData.isMock,
-            missing: missing(
-              todayData.totalActiveCaloriesKcal,
-              HealthPermission.calories,
-            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          FitTileGrid(
+            children: [
+              _ActivityCard(
+                icon: Icons.directions_walk_rounded,
+                label: 'Steps',
+                value: todayData.totalSteps?.toString() ?? '—',
+                unit: 'steps',
+                missing: missing(todayData.totalSteps, HealthPermission.steps),
+              ),
+              _ActivityCard(
+                icon: Icons.route_rounded,
+                label: 'Distance',
+                value: switch (todayData.totalDistanceMeters) {
+                  final metres? => formatDistance(metres),
+                  null => '—',
+                },
+                unit: 'distance',
+                missing: missing(
+                  todayData.totalDistanceMeters,
+                  HealthPermission.distance,
+                ),
+              ),
+              _ActivityCard(
+                icon: Icons.fitness_center_rounded,
+                label: 'Active Minutes',
+                value: todayData.totalActiveMinutes?.toString() ?? '—',
+                unit: 'minutes',
+                missing: missing(
+                  todayData.totalActiveMinutes,
+                  HealthPermission.activity,
+                ),
+              ),
+              _ActivityCard(
+                icon: Icons.local_fire_department_rounded,
+                label: 'Estimated Calories',
+                value: switch (todayData.totalActiveCaloriesKcal) {
+                  final kcal? => '${formatMeasurement(kcal)} kcal',
+                  null => '—',
+                },
+                unit: 'calories',
+                missing: missing(
+                  todayData.totalActiveCaloriesKcal,
+                  HealthPermission.calories,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -185,8 +182,6 @@ class _ActivityCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.unit,
-    required this.sourceLabel,
-    required this.isMock,
     this.missing,
   });
 
@@ -195,16 +190,12 @@ class _ActivityCard extends StatelessWidget {
     : icon = Icons.directions_walk_rounded,
       value = '—',
       unit = '',
-      sourceLabel = '—',
-      isMock = false,
       missing = null;
 
   final IconData icon;
   final String label;
   final String value;
   final String unit;
-  final String sourceLabel;
-  final bool isMock;
 
   /// Why there is no value. Null when there is one.
   final String? missing;
@@ -258,48 +249,12 @@ class _ActivityCard extends StatelessWidget {
               ),
             )
           else
-            Wrap(
-              spacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  value,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (unit.isNotEmpty)
-                  Text(
-                    unit,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-              ],
-            ),
-          const SizedBox(height: AppSpacing.xs),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: AppSpacing.xxs,
-            ),
-            decoration: BoxDecoration(
-              color: isMock
-                  ? theme.colorScheme.primaryContainer
-                  : theme.colorScheme.secondaryContainer,
-              borderRadius: AppRadius.medium,
-            ),
-            child: Text(
-              sourceLabel,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: isMock
-                    ? theme.colorScheme.onPrimaryContainer
-                    : theme.colorScheme.onSecondaryContainer,
-                fontWeight: FontWeight.w600,
+            Text(
+              value,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ),
           if (missing case final missing?)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
@@ -311,6 +266,39 @@ class _ActivityCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Says where figures come from, so demo data never looks like real readings.
+class _SourceLabel extends StatelessWidget {
+  const _SourceLabel({required this.label, required this.isMock});
+
+  final String label;
+  final bool isMock;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: AppSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: isMock ? colors.primaryContainer : colors.secondaryContainer,
+        borderRadius: AppRadius.medium,
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: isMock
+              ? colors.onPrimaryContainer
+              : colors.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -399,26 +387,9 @@ class _RecordTile extends StatelessWidget {
             runSpacing: AppSpacing.xxs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxs,
-                ),
-                decoration: BoxDecoration(
-                  color: record.isMock
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.secondaryContainer,
-                  borderRadius: AppRadius.medium,
-                ),
-                child: Text(
-                  record.sourceDisplayLabel,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: record.isMock
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              _SourceLabel(
+                label: record.sourceDisplayLabel,
+                isMock: record.isMock,
               ),
               Text(
                 'isMock: ${record.isMock}',

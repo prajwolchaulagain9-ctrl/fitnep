@@ -56,8 +56,8 @@ on. Name a file after what it tests. Fakes used by several files are in `test/su
 - Test each behaviour once. Put similar inputs in a list, and use `testWidgetsForEach`
   (`test/support/each_case.dart`) for both colour modes or several sizes.
 - Do not write a test only because a class exists.
-- Keep the suite small: about 235 tests in the whole project (team leader's decision,
-  2026-12-31). Extend a test before adding one, and do not bring back removed tests from
+- Keep the suite small (team leader's decision, 2026-12-31). It was cut to 235 tests and has
+  330 since the food alternatives merge of 2027-01-01. Extend a test before adding one, and do not bring back removed tests from
   old branches or stashes.
 
 | When | Command |

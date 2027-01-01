@@ -58,6 +58,7 @@ class LibraryItemCard extends StatelessWidget {
     required this.chips,
     required this.caption,
     this.onTap,
+    this.trailing,
     super.key,
   });
 
@@ -65,6 +66,7 @@ class LibraryItemCard extends StatelessWidget {
   final List<Widget> chips;
   final String caption;
   final VoidCallback? onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +77,17 @@ class LibraryItemCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: AppSpacing.sm,
         children: [
-          Text(title, style: theme.textTheme.titleMedium),
+          if (trailing case final action?)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
+                action,
+              ],
+            )
+          else
+            Text(title, style: theme.textTheme.titleMedium),
           _Chips(chips),
           Text(caption, style: theme.textTheme.bodyMedium),
         ],

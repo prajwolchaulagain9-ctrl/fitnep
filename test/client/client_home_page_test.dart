@@ -4,6 +4,7 @@ import 'package:fitnep/nutrition/models/diet_plan.dart';
 import 'package:fitnep/shared/data/authorization_repository.dart';
 
 import 'package:fitnep/client/screens/client_meals_page.dart';
+import 'package:fitnep/client/widgets/food_alternatives.dart';
 import 'package:fitnep/shared/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +65,57 @@ void main() {
       expect(find.text('Pending meals: 2'), findsOneWidget);
       expect(find.text('Adherence: 0%'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  // Two foods can share a name, so alternatives must be looked up by the ID the
+  // dietitian planned, also for their own custom foods.
+  testWidgets(
+    'Given a planned custom food, when meal details open, then alternatives use its ID',
+    (tester) async {
+      final customId = 'custom-${'a' * 64}';
+      final repository = _MealPlanRepository(
+        schedule: {
+          'scheduled_date': _mealToday,
+          'today': _mealToday,
+          'day': 1,
+          'plan_period': {'start': _mealToday, 'end': _mealToday},
+          'statuses': <String, dynamic>{},
+          'plan': {
+            'id': 'tracking-plan',
+            'version': 2,
+            'days': [
+              {
+                'meals': [
+                  {
+                    'title': 'Lunch',
+                    'items': [
+                      {
+                        'food_id': customId,
+                        'name': 'Oats',
+                        'amount': 60,
+                        'unit': 'g',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      );
+      await _openDailyMeals(tester, repository);
+      await tester.pumpAndSettle();
+
+      final card = find.byKey(const ValueKey('meal_card_meal-0'));
+      await tester.ensureVisible(card);
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      final button = tester.widget<FoodAlternativesButton>(
+        find.byType(FoodAlternativesButton),
+      );
+      expect(button.name, 'Oats');
+      expect(button.foodId, customId);
     },
   );
 }
@@ -169,6 +221,10 @@ Map<String, dynamic> _dailyMealsResponse(
 };
 
 class _MealPlanRepository extends Fake implements AuthorizationRepository {
+  _MealPlanRepository({this.schedule});
+
+  /// Replaces the usual sample plan.
+  final Map<String, dynamic>? schedule;
   final writes = <Map<String, dynamic>>[];
   final statusesByDate = <String, Map<String, String>>{_mealToday: {}};
   final recordsByDate = <String, Map<String, Map<String, dynamic>>>{
@@ -259,6 +315,6 @@ class _MealPlanRepository extends Fake implements AuthorizationRepository {
     expect(method, 'GET');
     final date = query?['date'] as String?;
     dates.add(date);
-    return _response(date ?? _mealToday);
+    return schedule ?? _response(date ?? _mealToday);
   }
 }

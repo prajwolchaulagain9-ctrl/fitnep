@@ -1,7 +1,9 @@
 import '../support/offline_hosted_session.dart';
 
 import 'package:fitnep/app.dart';
+import 'package:fitnep/authentication/screens/login_page.dart';
 import 'package:fitnep/shared/data/firebase_providers.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +37,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('We couldn’t connect.'), findsNothing);
       expect(find.text('Learn about FitNep'), findsOneWidget);
+
+      // Skip is for people who already have an account.
+      final skip = find.byKey(const Key('welcome_skip_button'));
+      await tester.ensureVisible(skip);
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginPage), findsOneWidget);
     },
   );
 }

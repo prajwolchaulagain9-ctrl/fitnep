@@ -96,31 +96,43 @@ function restrictionTerms(intake: ClientIntakeRecord, preference: unknown) {
     .filter(term => term && !["none", "no restrictions", "no allergies", "nil", "restrictions", "allergies"].includes(term));
 }
 
-export function foodAlternatives(name: string, portion: unknown, intake?: ClientIntakeRecord, preference?: unknown) {
-  const empty = { group: "", foods: [] };
-  if (!intake) return empty;
+export function alternativeSource(name: string) {
   const key = normalizeFoodName(name);
-  const planned = foodCatalogueSeed.find(food => food.id === commonNames[key] || names(food).includes(key));
-  const group = Object.entries(groups).find(([, ids]) => planned && ids.includes(planned.id));
-  if (!planned || !group) return empty;
+  const matches = foodCatalogueSeed.filter(food => food.id === commonNames[key] || names(food).includes(key));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function alternativeFilter(intake: ClientIntakeRecord, preference: unknown) {
   const terms = restrictionTerms(intake, preference);
   if (terms.some(term => !knownTerms.has(term) && !dietTerms.has(term) &&
-      !ingredientTerms.has(term) && !Object.hasOwn(exclusions, term))) return empty;
+      !ingredientTerms.has(term) && !Object.hasOwn(exclusions, term))) return () => false;
 
   const check = dietPlanChecks(intake);
-  const grams = typeof portion === "string" ? Number(/^(\d+(?:\.\d+)?)\s*(?:g|grams?)$/i.exec(portion.trim())?.[1]) : NaN;
-  const foods = foodCatalogueSeed.filter(food => {
-    if (!group[1].includes(food.id) || food.id === planned.id) return false;
+  return (food: FoodCatalogueEntry) => {
     const item = { food_id: food.id, name: food.name, unit: "g", amount: 100 };
     const diet = planFoodDietaryTag(item);
     if (diet && terms.includes("vegan")) return false;
     if ((diet === "non_vegetarian" || food.id === "egg-hard-boiled") && terms.includes("vegetarian")) return false;
     if (check({ name: food.name, portion: "100 g", dietary_tag: diet, allergen_tags: [...food.allergen_tags] }).size ||
         foodsMatchingReportedAllergies([item], terms).length) return false;
-    const text = ingredients(food) + (group[0] === "Prepared legumes" || group[0] === "Dry pulses" ? " legumes" : "");
+    const text = ingredients(food) + (groups["Prepared legumes"].includes(food.id) || groups["Dry pulses"].includes(food.id) ? " legumes" : "");
     if (food.id === "dal-cooked" && terms.some(term => !dietTerms.has(term))) return false;
     return !terms.some(term => exclusions[term]?.test(text) ||
       (" " + text + " ").includes(" " + term + " "));
+  };
+}
+
+export function foodAlternatives(name: string, portion: unknown, intake?: ClientIntakeRecord, preference?: unknown) {
+  const empty = { group: "", foods: [] };
+  if (!intake) return empty;
+  const planned = alternativeSource(name);
+  const group = Object.entries(groups).find(([, ids]) => planned && ids.includes(planned.id));
+  if (!planned || !group) return empty;
+  const allowed = alternativeFilter(intake, preference);
+  const grams = typeof portion === "string" ? Number(/^(\d+(?:\.\d+)?)\s*(?:g|grams?)$/i.exec(portion.trim())?.[1]) : NaN;
+  const foods = foodCatalogueSeed.filter(food => {
+    if (!group[1].includes(food.id) || food.id === planned.id) return false;
+    return allowed(food);
   }).flatMap(food => {
     const size = grams > 0 && grams <= 1000
       ? Math.max(1, Math.round(grams * planned.calories_kcal / food.calories_kcal))

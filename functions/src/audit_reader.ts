@@ -25,15 +25,23 @@ function nepalDay(value: unknown): number | undefined {
   return midnight;
 }
 
+export function auditDateRange(fromValue: unknown, throughValue: unknown) {
+  const from = nepalDay(fromValue);
+  const through = nepalDay(throughValue);
+  if (from !== undefined && through !== undefined && from > through) {
+    throw new AccountInputError("The start date must come before or equal the end date.");
+  }
+  return {
+    from: from === undefined ? undefined : Timestamp.fromMillis(from),
+    until: through === undefined ? undefined : Timestamp.fromMillis(through + dayMs),
+  };
+}
+
 export async function listAuditEvents(db: Firestore, filters: Record<string, unknown>) {
   const allowed = ["actor_id", "action", "client_id", "dietitian_id", "status", "from", "through", "plan_id", "after"];
   if (Object.keys(filters).some(key => !allowed.includes(key))) throw new AccountInputError("Unknown audit filter.");
   const { action, status, after, plan_id: plan } = filters;
-  const from = nepalDay(filters.from);
-  const through = nepalDay(filters.through);
-  if (from !== undefined && through !== undefined && from > through) {
-    throw new AccountInputError("The start date must come before or equal the end date.");
-  }
+  const { from, until } = auditDateRange(filters.from, filters.through);
   if (action !== undefined && !auditActions.includes(action as AuditAction)) {
     throw new AccountInputError("Unknown audit action.");
   }
@@ -56,8 +64,8 @@ export async function listAuditEvents(db: Firestore, filters: Record<string, unk
   // filters need one index per field. Cap each request and page through sparse matches.
   const [indexed, ...remaining] = equality;
   if (indexed) query = query.where(indexed[0], "==", indexed[1]);
-  if (from !== undefined) query = query.where("occurred_at", ">=", Timestamp.fromMillis(from));
-  if (through !== undefined) query = query.where("occurred_at", "<", Timestamp.fromMillis(through + dayMs));
+  if (from !== undefined) query = query.where("occurred_at", ">=", from);
+  if (until !== undefined) query = query.where("occurred_at", "<", until);
   if (after !== undefined) {
     const cursor = await collection.doc(identifier(after)).get();
     if (!(cursor.get("occurred_at") instanceof Timestamp)) throw new AccountInputError("Invalid audit cursor.");

@@ -8,7 +8,12 @@ import '../../shared/data/friendly_error.dart';
 import '../providers/exchange_lists.dart';
 import '../../shared/widgets/ui/fitnep_ui.dart';
 import '../../shared/widgets/status_badges.dart';
+import '../providers/food_alternatives.dart';
+import '../models/food_alternative_approval.dart';
 import '../widgets/library_widgets.dart';
+import '../widgets/alternative_controls.dart';
+import '../widgets/approval_settings_sheet.dart';
+import 'manage_food_alternatives_page.dart';
 import 'exchange_list_form_page.dart';
 
 /// Shown wherever alternatives are listed: FitNEP stores the dietitian's
@@ -45,6 +50,8 @@ class _ExchangeListDetailsPageState
     );
     if (saved == null || !mounted) return;
     ref.invalidate(exchangeListsProvider);
+    ref.invalidate(approvalConfigurationProvider(exchangeApprovalScope));
+    ref.invalidate(approvalConfigurationProvider(generalApprovalScope));
     setState(() {
       _list = saved;
       _error = null;
@@ -78,6 +85,8 @@ class _ExchangeListDetailsPageState
           : await repository.restore(_list);
       if (!mounted) return;
       ref.invalidate(exchangeListsProvider);
+      ref.invalidate(approvalConfigurationProvider(exchangeApprovalScope));
+      ref.invalidate(approvalConfigurationProvider(generalApprovalScope));
       setState(() => _list = updated);
       ScaffoldMessenger.of(context).showMessage(
         archiving ? 'List archived.' : 'List restored.',
@@ -130,6 +139,8 @@ class _ExchangeListDetailsPageState
             key: const Key('exchange_list_description'),
             child: Text(list.description),
           ),
+          const SizedBox(height: AppSpacing.section),
+          _ListSubstitutionSettings(list: list, enabled: !_busy),
           const SizedBox(height: AppSpacing.section),
           const SectionHeader(
             title: 'Alternatives',
@@ -201,6 +212,103 @@ class ExchangeFoodRow extends StatelessWidget {
       ],
       trailing: trailing,
       onTap: onTap,
+    );
+  }
+}
+
+class _ListSubstitutionSettings extends ConsumerWidget {
+  const _ListSubstitutionSettings({required this.list, required this.enabled});
+  final ExchangeList list;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(exchangeApprovalIndexProvider);
+    final approval = state.asData?.value[list.id];
+    final archived = list.isArchived;
+    final active = approval != null && isActiveApproval(approval);
+    final available =
+        !archived && (approval == null || isAvailableApproval(approval));
+    final status = approvalStatus(approval, list: list);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: AppSpacing.sm,
+      children: [
+        const SectionHeader(title: 'Client substitutions'),
+        if (state.isLoading)
+          const AlternativeProgress(
+            label: 'Loading client substitution settings',
+          )
+        else if (state.hasError)
+          FitInlineError(
+            message: 'Could not load client substitution settings.',
+            onRetry: () => ref.invalidate(
+              approvalConfigurationProvider(exchangeApprovalScope),
+            ),
+          )
+        else ...[
+          Text(
+            active && available ? 'Approved · $status' : status,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          Text(
+            archived
+                ? 'Archived lists cannot grant swap approval.'
+                : !available
+                ? 'The list or its food references are unavailable for swaps.'
+                : active
+                ? 'Eligible foods in this list can be used as alternatives for the configured clients.'
+                : 'This list is available for planning. Approve it to allow eligible foods as client swaps.',
+          ),
+          if (archived && active)
+            Text('Saved audience · ${audienceLabel(approval.audience)}'),
+          if ((approval?.audience?.obsoleteCount ?? 0) > 0)
+            const Text('Some previous client selections require review.'),
+        ],
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            if (state.asData != null && available)
+              OutlinedButton(
+                onPressed: enabled
+                    ? () => showApprovalSettings(
+                        context,
+                        ref,
+                        list: list,
+                        change: (
+                          kind:
+                              FoodAlternativeApprovalKind.exchangeListApproval,
+                          exchangeListId: list.id,
+                          clientId: null,
+                          originalFoodId: null,
+                          alternativeFoodId: null,
+                        ),
+                      )
+                    : null,
+                child: const Text('Manage approval'),
+              ),
+            if (active)
+              TextButton(
+                onPressed: enabled
+                    ? () => showApprovalSettings(
+                        context,
+                        ref,
+                        change: approvalChangeFor(approval),
+                        list: list,
+                        revoke: true,
+                      )
+                    : null,
+                child: const Text('Revoke approval'),
+              ),
+            TextButton(
+              onPressed: () =>
+                  openApprovalHistory(context, exchangeListId: list.id),
+              child: const Text('View history'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

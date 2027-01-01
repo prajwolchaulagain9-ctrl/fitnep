@@ -1,6 +1,6 @@
 # FitNEP project context
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 ## Code organisation (team decision, 2026-12-31)
 
@@ -9,10 +9,28 @@ was removed and no other formal architecture replaces it. Folders and convention
 [lib/README.md](../lib/README.md). Sections below may describe earlier work with old folder
 names.
 
+## Food alternatives and swaps (US51, merged from `development`, 2027-01-01)
+
+Automated tests pass. Not tested on a phone and not deployed from this branch.
+
+- **Dietitian:** "Food Alternatives" on Home (`/dietitian/exchange-lists`) holds the exchange
+  lists, approvals and history. A client's page opens the same screen for that client. An
+  approval covers one food for another, in one direction, or a whole exchange list, for all
+  clients, all except some, or selected ones. Exclusions always win.
+- **Client:** "Swap food" on Meals shows the approved alternatives with a serving that matches
+  the calories of the planned food. After the client confirms, the server checks the approval
+  again and saves the swap for that food, meal and date. The published plan does not change.
+- **Flutter:** `lib/nutrition/` (approvals, history and their screens) and `lib/client/`
+  (`providers/food_swap.dart`, `widgets/food_swap_sheet.dart`).
+- **Backend:** `food_alternative_approvals.ts`, `approved_alternatives.ts`, `food_swaps.ts` and
+  `food_swap_serving.ts`. Routes and rules: `functions/README.md`. Client history contract:
+  `docs/food-alternative-client-history.md`.
+- **Still to do:** a phone test, and deploying the backend before the app.
+
 ## US47: activity goals (in progress)
 
-**Test suite (2026-12-31):** cut from 2,567 to 235 distinct tests, on the team leader's
-decision. Older test counts and test file names in this document are history. Details and
+**Test suite:** cut from 2,567 to 235 distinct tests on 2026-12-31, on the team leader's
+decision, and 330 since the food alternatives merge. Older test counts and test file names in this document are history. Details and
 known gaps: `docs/DEVELOPMENT_LOG.md`.
 
 **Validation (2026-12-30):** all US47 work, merged with `development`, passed its automated
@@ -1185,7 +1203,8 @@ Owner decisions (2026-12-08): D1 dedicated permissions; D2 libraries
 private to the owning dietitian (no admin access); D3 archive/restore, no
 permanent delete; D4 dietitian-owned exchange lists only; D5 no automatic
 nutritional equivalence (dietitians define alternatives); D6 no
-client-visible alternatives (US20 client plan format unchanged); D7 US20
+client-visible alternatives (US20 client plan format unchanged; since 2027-01-01 clients
+see approved alternatives, see "Food alternatives and swaps"); D7 US20
 day-wise plans only; D8 save from the day-wise editor copies only meal
 content; D9 meal-type filter, per-dietitian limits, audited changes.
 Phases (each approved before the next): 1 backend meal library (**done,

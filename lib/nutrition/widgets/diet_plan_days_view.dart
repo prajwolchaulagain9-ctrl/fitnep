@@ -103,7 +103,7 @@ class DietPlanMealView extends StatelessWidget {
   });
 
   final DietPlanMeal meal;
-  final Widget Function(String, String?)? foodAction;
+  final Widget Function(String, String?, {String? foodId})? foodAction;
   final NutritionTotal? nutrition;
 
   /// For dietitians and staff: where each food's nutrition comes from.

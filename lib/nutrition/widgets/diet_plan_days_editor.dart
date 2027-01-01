@@ -1,3 +1,5 @@
+import '../models/food_catalogue_item.dart';
+
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -53,11 +55,13 @@ class DietPlanDaysEditor extends StatefulWidget {
     this.onDayCountChanged,
     this.allowManualFoods = false,
     this.foodChecks,
+    this.onManageAlternatives,
     super.key,
   });
 
   final List<DietPlanDay> initialDays;
   final bool enabled;
+  final ValueChanged<FoodCatalogueItem>? onManageAlternatives;
 
   /// The Diet Plan Builder layout: the whole day's schedule on one screen,
   /// each meal with its own Add food and actions, a Review day step, meal
@@ -526,6 +530,7 @@ class DietPlanDaysEditorState extends State<DietPlanDaysEditor> {
               for (final food in meal.foods) food.foodId: food,
           },
           replacing: replacing,
+          onManageAlternatives: widget.onManageAlternatives,
           allowScheduling: false,
           allowPreparation: widget.planTools,
         ),

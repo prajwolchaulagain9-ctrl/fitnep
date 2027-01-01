@@ -10,6 +10,7 @@ import '../data/food_catalogue_repository.dart';
 import '../../health_assessment/providers/client_intake_controller.dart';
 import '../../shared/widgets/ui/fitnep_ui.dart';
 import '../../routes/route_access_gate.dart';
+import '../screens/manage_food_alternatives_page.dart';
 import 'diet_plan_days_editor.dart';
 import 'diet_plan_portions.dart';
 import 'exchange_substitution.dart';
@@ -27,6 +28,7 @@ class DietPlanEditor extends ConsumerStatefulWidget {
     required this.onSave,
     this.revisionContext,
     this.clientId,
+    this.clientName,
     this.viewerId,
     super.key,
   });
@@ -35,6 +37,7 @@ class DietPlanEditor extends ConsumerStatefulWidget {
   final ReturnedPlanRevisionContext? revisionContext;
   final Future<String?> Function(Map<String, dynamic>) onSave;
   final String? clientId;
+  final String? clientName;
   final String? viewerId;
 
   @override
@@ -144,12 +147,37 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
     super.dispose();
   }
 
+  void _manageAlternatives(FoodCatalogueItem food) {
+    final clientId = widget.clientId;
+    openFoodAlternativeManagement(
+      context,
+      foodId: food.id,
+      food: food,
+      client: clientId == null
+          ? null
+          : (
+              id: clientId,
+              name: widget.clientName ?? widget.revisionContext?.clientName,
+            ),
+    );
+  }
+
   Future<DietPlanFood?> _pickFood({
     DietPlanMealSlot? slot,
     DietPlanFood? replacing,
   }) => showDialog<DietPlanFood>(
     context: context,
     builder: (_) => FoodCataloguePicker(
+      onManageAlternatives:
+          ref
+                  .read(routeSessionProvider)
+                  .asData
+                  ?.value
+                  ?.authorization
+                  .hasPermission('manage_exchange_lists') ==
+              true
+          ? _manageAlternatives
+          : null,
       savedFoods: {
         for (final food in _savedFoods) food.foodId: food,
         for (final food in _foods)
@@ -472,6 +500,9 @@ class _DietPlanEditorState extends ConsumerState<DietPlanEditor> {
                     return DietPlanDaysEditor(
                       key: _daysKey,
                       initialDays: _dayDraft,
+                      onManageAlternatives: exchangeLists
+                          ? _manageAlternatives
+                          : null,
                       enabled: !_saving,
                       conflictsFor: _canCheckIntake
                           ? (food) => _conflictsFor(food, checks)

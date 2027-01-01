@@ -17,6 +17,7 @@ import '../widgets/plan_changes_requested.dart';
 import '../widgets/plan_editor_frame.dart';
 import '../widgets/plan_meal_library_actions.dart';
 import '../widgets/unconfirmed_tags_notice.dart';
+import 'manage_food_alternatives_page.dart';
 
 /// What the builder hands to its owner when the dietitian saves.
 typedef DietPlanBuilderResult = ({
@@ -73,6 +74,7 @@ class DietPlanBuilderPage extends ConsumerStatefulWidget {
     this.description = '',
     this.initialDays,
     this.clientId,
+    this.clientName,
     this.viewerId,
     this.plan,
     this.sourceTemplateTitle,
@@ -92,6 +94,7 @@ class DietPlanBuilderPage extends ConsumerStatefulWidget {
 
   /// The client a plan is for; shows their intake beside the editor.
   final String? clientId;
+  final String? clientName;
   final String? viewerId;
 
   /// The stored plan being edited, if any.
@@ -484,6 +487,21 @@ class _DietPlanBuilderPageState extends ConsumerState<DietPlanBuilderPage> {
               DietPlanDaysEditor(
                 key: _daysKey,
                 initialDays: _initialDays,
+                onManageAlternatives: exchangeLists
+                    ? (food) => openFoodAlternativeManagement(
+                        context,
+                        foodId: food.id,
+                        food: food,
+                        client: clientId == null
+                            ? null
+                            : (
+                                id: clientId,
+                                name:
+                                    widget.clientName ??
+                                    widget.revisionContext?.clientName,
+                              ),
+                      )
+                    : null,
                 enabled: !_saving,
                 planTools: true,
                 allowManualFoods: !widget.isTemplate,

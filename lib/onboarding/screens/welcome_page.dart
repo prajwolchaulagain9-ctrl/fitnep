@@ -164,7 +164,7 @@ class _WelcomePageState extends State<WelcomePage> {
                 maintainSize: true,
                 child: TextButton(
                   key: const Key('welcome_skip_button'),
-                  onPressed: () => context.pushPublicNamed(AppRoutes.signup),
+                  onPressed: () => context.pushPublicNamed(AppRoutes.login),
                   child: const Text('Skip'),
                 ),
               ),

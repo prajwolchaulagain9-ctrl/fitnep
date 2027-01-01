@@ -25,7 +25,7 @@ typedef ClientMeal = ({
   String? reminderKey,
   String name,
   String? time,
-  List<({String name, String? portion})> foods,
+  List<({String name, String? portion, String? foodId})> foods,
 });
 
 typedef ClientMealDay = ({
@@ -249,11 +249,23 @@ ClientMealDay? clientMealDayFromJson(Map<String, dynamic> json) {
   final plan = json['plan'] as Map<String, dynamic>?;
   if (plan == null) return null;
   final rawRecords = json['records'] as Map<String, dynamic>?;
+  // Apply only to the date-specific view. The published snapshot is also
+  // used for offline storage and must stay unchanged.
+  final meals = _mealsForDay(plan, json['day'] as int);
+  for (final swap in json['food_swaps'] as List? ?? const []) {
+    final meal = meals.singleWhere((meal) => meal.key == swap['meal_key']);
+    final food = catalogue.DietPlanFood.readList([swap['replacement']]).single;
+    meal.foods[swap['index'] as int] = (
+      name: food.name,
+      portion: food.portionLabel,
+      foodId: food.foodId,
+    );
+  }
   return (
     planId: plan['id'] as String,
     version: plan['version'] as int,
     date: json['scheduled_date'] as String,
-    meals: _mealsForDay(plan, json['day'] as int),
+    meals: meals,
     statuses: {
       for (final entry in (json['statuses'] as Map<String, dynamic>).entries)
         entry.key: ClientMealStatus.readSaved(entry.value),
@@ -358,7 +370,7 @@ List<ClientMeal> _timedMeals(timed.DietPlanDay day) {
         time: meal.time.isEmpty ? null : meal.time,
         foods: [
           for (final food in meal.foods)
-            (name: food.name, portion: food.portion),
+            (name: food.name, portion: food.portion, foodId: null),
         ],
       ),
   ];
@@ -390,7 +402,11 @@ List<ClientMeal> _legacyMeals(Map<String, dynamic> plan, int dayIndex) {
         reminderKey: null,
         name: 'Meal ${index + 1}',
         time: null,
-        foods: [for (final id in ids) (name: names[id] ?? id, portion: null)],
+        // These IDs refer to the legacy food_catalog, not the nutrition catalogue.
+        foods: [
+          for (final id in ids)
+            (name: names[id] ?? id, portion: null, foodId: null),
+        ],
       ),
   ];
 }
@@ -407,6 +423,7 @@ ClientMeal _catalogueMeal(
   name: name,
   time: time,
   foods: [
-    for (final food in foods) (name: food.name, portion: food.portionLabel),
+    for (final food in foods)
+      (name: food.name, portion: food.portionLabel, foodId: food.foodId),
   ],
 );

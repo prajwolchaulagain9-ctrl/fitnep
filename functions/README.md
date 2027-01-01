@@ -232,6 +232,33 @@ Assigned staff decide on a submitted plan in one step. Every action uses `PATCH 
 - Starting a revision from a returned, approved or published plan requires `revision_reason`. It is stored on that draft version, carried through later draft saves, and shown in version history and staff review. Publishing clears it from the working plan; older versions keep their own reasons.
 - `GET /diet-plans/:id` includes `client_id` for assigned staff only, so the app can open the review screen from a notification.
 
+## Food alternative approvals and swaps
+
+A client can swap a planned food only for an alternative their current dietitian approved.
+
+| Route | Permission | Use |
+|---|---|---|
+| `GET /food-alternative-approvals` | `manage_exchange_lists` | The dietitian's approvals and exclusions |
+| `GET /food-alternative-approvals/history` | `manage_exchange_lists` | General history |
+| `GET /food-alternative-approvals/client-history` | `manage_exchange_lists` | One assigned client's history ([contract](../docs/food-alternative-client-history.md)) |
+| `GET /food-alternative-approvals/eligibility` | `manage_exchange_lists` | Which foods one assigned client may use, and why not |
+| `PUT /food-alternative-approvals` | `manage_exchange_lists` | Change one approval or exclusion |
+| `POST /clients/:id/daily-meals/swaps` | `collect_own_records` | The client's own swap: `action` is `preview` or `confirm` |
+
+- An approval covers one food for another, in one direction, or a whole exchange list. It is
+  for all clients, all except some, or selected ones. Exclusions win over approvals.
+- `preview` returns the options, each with a `token`. `confirm` sends one token back, and the
+  server checks the assignment, approval and serving again before it saves.
+- The server sets the new amount to match the calories of the published food, rounded to
+  0.01. A food is left out if rounding moves the calories by more than
+  `FOOD_SWAP_TOLERANCE_PERCENT` (default 5).
+- Foods that conflict with the client's submitted intake are left out.
+- A swap is saved for one food in one meal on one date, with a history. The published plan
+  does not change.
+
+Code: `food_alternative_approvals.ts`, `approved_alternatives.ts`, `food_swaps.ts` and
+`food_swap_serving.ts` in `src/`.
+
 ## Diet plan versions
 
 New drafts use `meal_days`, an ordered array of day objects. Each day has a `meals` array, and each meal has nonempty catalog `food_ids`. Drafts can have empty or missing days, but the existing `submit` action requires exactly 15 days with at least one meal on each. Submission checks the selected ingredients against the latest intake and rejects conflicts without a current acknowledgement. Existing flat `food_ids` remain readable but do not count as scheduled meals.
@@ -357,8 +384,8 @@ Every test file runs in at least one of these commands (exact lists:
 
 | Command | What it runs | Emulators |
 |---|---|---|
-| `npm test` | Type check, test build, then the 25 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks and the Support Chat limits | None |
-| `npm run test:emulator` | 19 emulator test files with 87 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
+| `npm test` | Type check, test build, then the 28 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks, food swap servings and the Support Chat limits | None |
+| `npm run test:emulator` | 22 emulator test files with 128 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, exchange lists, food alternative approvals and swaps, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
 | `npm run test:packages:emulator` | `package_emulator.test.ts` only: 3 tests for packages and payments | Auth, Firestore |
 
 No test runs in two of these commands, so run all three. CI does. The suite was
@@ -378,6 +405,10 @@ turns on the trigger tests and runs `test:emulator`. If you call
 `emulators:exec` yourself, do the same: with only `auth,firestore` the
 password-reset test fails, because it calls `checkSession` on the Functions
 emulator (port 5001), and that emulator loads the last build in `functions/lib`.
+
+While working on food swaps, `npm --prefix functions run test:food-swaps` runs only
+`food_swap_serving` and `food_swaps`. The second needs the Firestore emulator. Both files
+also run in the commands above.
 
 Without `FITNEP_RUN_TRIGGER_TESTS`, the workflow trigger tests are skipped. With
 it, no test is skipped. The script also gives the backend 60 seconds to load.
