@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constants/app_constants.dart';
 import '../../model/authorization/account.dart';
 import '../../model/nutrition/food_catalogue_item.dart';
+import '../../model/nutrition/food_restriction_reason.dart';
 import '../authorization/authorization_repository.dart';
 
 final foodCatalogueRepositoryProvider = Provider<FoodCatalogueRepository>(
@@ -12,6 +13,8 @@ final foodCatalogueRepositoryProvider = Provider<FoodCatalogueRepository>(
 typedef FoodAlternatives = ({
   String group,
   List<({FoodCatalogueItem item, int grams, String search})> foods,
+  FoodRestrictionReason? emptyReason,
+  bool restrictionsChecked,
 });
 
 class FoodCatalogueRepository {
@@ -43,7 +46,15 @@ class FoodCatalogueRepository {
       ].join(' ').toLowerCase();
       return (item: item, grams: grams, search: search);
     }).toList();
-    return (group: data['group'] as String, foods: foods);
+    return (
+      group: data['group'] as String,
+      foods: foods,
+      emptyReason: foods.isEmpty
+          ? FoodRestrictionReason.fromApi(data['empty_reason'])
+          : null,
+      restrictionsChecked:
+          foods.isNotEmpty && data['restrictions_checked'] == true,
+    );
   }
 
   Future<FoodCatalogueItem> createCustom(Map<String, dynamic> details) async {

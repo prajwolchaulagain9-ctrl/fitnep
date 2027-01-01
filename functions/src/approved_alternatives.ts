@@ -49,9 +49,10 @@ export async function approvedAlternatives(db: Firestore, tx: Transaction, clien
   return results;
 }
 
-export function emptyAlternativeReason(count: number, rejections: readonly AlternativeRejection[]):
-  { empty_reason?: AlternativeRejection } {
-  if (count || !rejections.length) return {};
+export function alternativeScreeningMetadata(count: number, rejections: readonly AlternativeRejection[]):
+  { restrictions_checked?: true; empty_reason?: AlternativeRejection } {
+  if (count) return { restrictions_checked: true };
+  if (!rejections.length) return {};
   return { empty_reason: rejections.includes("restriction-information-required")
     ? "restriction-information-required" : "restrictions-conflict" };
 }
@@ -96,5 +97,5 @@ export async function discoverAlternatives(db: Firestore, tx: Transaction, clien
     return [{ id, name, standard_portion_unit, standard_portion_size, calories_kcal, protein_g,
       carbohydrates_g, fat_g, allergen_tags, is_custom, aliases: aliases[id] ?? [], suggested_grams: size }];
   });
-  return { ...empty, foods, ...emptyAlternativeReason(foods.length, rejections) };
+  return { ...empty, foods, ...alternativeScreeningMetadata(foods.length, rejections) };
 }

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { FieldValue, Firestore, Transaction } from "firebase-admin/firestore";
 import { AccountInputError } from "./account_service";
 import { isCataloguePlanDays } from "./diet_plan_days";
-import { approvedAlternatives, emptyAlternativeReason } from "./approved_alternatives";
+import { alternativeScreeningMetadata, approvedAlternatives } from "./approved_alternatives";
 import type { AlternativeRejection } from "./food_alternatives";
 import type { PlanFoodItem } from "./food_catalogue";
 import type { DatedPlan, ScheduledMealIdentity } from "./client_daily_meals";
@@ -80,5 +80,5 @@ export async function foodSwap(db: Firestore, tx: Transaction, client: string, d
   }
   if (input.action !== "preview") throw unavailable();
   return { original: { ...original, kcal: caloriesPerUnit(original) * original.amount! }, options,
-    ...emptyAlternativeReason(options.length, rejections) };
+    ...alternativeScreeningMetadata(options.length, rejections) };
 }

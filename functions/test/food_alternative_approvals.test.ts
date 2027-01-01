@@ -1503,14 +1503,18 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const blocked = (await discover()).body.data;
     assert.deepEqual(blocked.foods, []);
     assert.equal(blocked.empty_reason, "restrictions-conflict");
+    assert.equal(blocked.restrictions_checked, undefined);
     await change(block, 1, "revoked", undefined, flowDietitian).expect(200);
-    assert.deepEqual((await discover()).body.data.foods.map((food: DocumentData) => [food.id, food.suggested_grams]), [[quinoa, 215]]);
+    const discovery = (await discover()).body.data;
+    assert.equal(discovery.restrictions_checked, true);
+    assert.deepEqual(discovery.foods.map((food: DocumentData) => [food.id, food.suggested_grams]), [[quinoa, 215]]);
     assert.deepEqual(new Set((await discover(flowPeer)).body.data.foods.map((food: DocumentData) => food.id)),
       new Set([quinoa, "dahi-plain", "chicken-breast-roasted"]));
     await swap(undefined, anotherClient).expect(403);
     await get(path, anotherClient, { date }).expect(403);
 
     const preview = (await swap().expect(200)).body.data;
+    assert.equal(preview.restrictions_checked, true);
     assert.deepEqual(preview.options.map((row: DocumentData) => row.replacement.food_id), [quinoa]);
     assert.equal((await readDay()).food_swaps, undefined);
     const token: string = preview.options[0].token;
@@ -1586,6 +1590,13 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.partialDeepStrictEqual((await swap(undefined, flowClient, "meal-1").expect(200)).body.data,
       { options: [], empty_reason: "restrictions-conflict" });
     assert.equal((await swap(customOption.token, flowClient, "meal-1").expect(400)).body.code, "restrictions-conflict");
+    await submit(8, "Unclassified fixture allergen", "None");
+    assert.partialDeepStrictEqual((await discover()).body.data,
+      { foods: [], empty_reason: "restriction-information-required" });
+    assert.partialDeepStrictEqual((await swap(undefined, flowClient, "meal-1").expect(200)).body.data,
+      { options: [], empty_reason: "restriction-information-required" });
+    assert.equal((await swap(customOption.token, flowClient, "meal-1").expect(400)).body.code,
+      "restriction-information-required");
     const dinnerSwap = swapDay!.collection("items").doc("meal-1-0");
     assert.equal((await dinnerSwap.get()).exists, false);
     assert.equal((await dinnerSwap.collection("history").get()).empty, true);

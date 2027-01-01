@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../model/authorization/account.dart';
 import '../../../model/client/client_meals.dart';
+import '../../../model/nutrition/food_restriction_reason.dart';
+import '../../../viewmodel/client/client_daily_meals.dart';
 import '../../../viewmodel/client/food_swap.dart';
 import '../../../widgets/ui/fitnep_ui.dart';
+import 'food_restriction_feedback.dart';
 
 class FoodSwapButton extends StatelessWidget {
   const FoodSwapButton({
@@ -42,7 +46,8 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
   late Future<SwapPreview?> preview = request();
   SwapOption? selected;
   bool saving = false;
-  bool failed = false;
+  Object? confirmationError;
+  bool refreshMealOnRetry = false;
   String query = '';
 
   Future<SwapPreview?> request([String? token]) {
@@ -57,34 +62,68 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
   }
 
   Future<void> confirm() async {
-    if (saving) return;
+    final choice = selected;
+    if (saving || choice == null) return;
     setState(() => saving = true);
     try {
-      await request(selected!.token);
-      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+      await request(choice.token);
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route?.isCurrent == true) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
         messenger.showMessage(
-          '${selected!.serving.name} saved for ${widget.target.meal.name}.',
+          '${choice.serving.name} saved for ${widget.target.meal.name}.',
           tone: FitTone.success,
         );
+      } else if (route?.isActive == true) {
+        saving = false;
+        reload(preview);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           saving = false;
-          failed = true;
+          selected = null;
+          confirmationError = error;
+          preview = Future.value();
         });
       }
     }
   }
 
-  void reload() => setState(() {
-    selected = null;
-    query = '';
-    failed = false;
-    preview = request();
-  });
+  Future<SwapPreview?> reloadMeal() async {
+    final target = widget.target;
+    final schedule = await ref.refresh(
+      clientDailyMealsProvider(target.clientId).future,
+    );
+    if (!mounted || ModalRoute.of(context)?.isActive != true) return null;
+    refreshMealOnRetry = false;
+    final day = schedule.day;
+    // Meal keys and food positions are only stable within one published version.
+    if (day == null ||
+        day.date != target.day.date ||
+        day.planId != target.day.planId ||
+        day.version != target.day.version ||
+        !day.meals.any(
+          (meal) =>
+              meal.key == target.meal.key && meal.foods.length > target.index,
+        )) {
+      return null;
+    }
+    return request();
+  }
+
+  void reload(Future<SwapPreview?> shownPreview, {bool refreshMeal = false}) {
+    if (saving || !identical(shownPreview, preview)) return;
+    setState(() {
+      selected = null;
+      query = '';
+      confirmationError = null;
+      refreshMealOnRetry = refreshMeal;
+      preview = refreshMeal ? reloadMeal() : request();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,10 +131,14 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
     final food = target.meal.foods[target.index];
     final theme = Theme.of(context);
     final choice = selected;
+    final shownPreview = preview;
     return FutureBuilder<SwapPreview?>(
-      future: preview,
+      future: shownPreview,
       builder: (context, snapshot) {
         final data = snapshot.data;
+        final loaded = snapshot.connectionState == ConnectionState.done;
+        final error = confirmationError ?? (loaded ? snapshot.error : null);
+        final rejection = swapRestrictionRejection(confirmationError);
         final matches =
             data?.options
                 .where((o) => o.serving.name.toLowerCase().contains(query))
@@ -104,7 +147,7 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
         return FitSheetBody(
           title: choice == null ? 'Swap food' : 'Review swap',
           trailing: saving ? null : const CloseButton(),
-          footer: choice == null || failed
+          footer: choice == null
               ? null
               : FilledButton(
                   onPressed: saving ? null : confirm,
@@ -116,17 +159,72 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
               style: theme.textTheme.labelLarge,
             ),
             const SizedBox(height: AppSpacing.md),
-            if (snapshot.connectionState != ConnectionState.done)
-              const LinearProgressIndicator()
-            else if (snapshot.hasError || failed) ...[
-              const FitNotice(
-                message: 'We couldn’t verify this swap. Check your connection and reload the options.',
+            if (confirmationError == null && !loaded)
+              const LinearProgressIndicator(
+                semanticsLabel: 'Loading swap options',
+              )
+            else if (rejection != null)
+              Semantics(
+                liveRegion: true,
+                child: FitEmptyState(
+                  icon: rejection == FoodRestrictionReason.conflict
+                      ? Icons.shield_outlined
+                      : Icons.info_outline_rounded,
+                  title: switch (rejection) {
+                    FoodRestrictionReason.conflict =>
+                      'This alternative is no longer suitable',
+                    FoodRestrictionReason.informationRequired =>
+                      'Unable to verify this alternative',
+                  },
+                  message: switch (rejection) {
+                    FoodRestrictionReason.conflict => 'This food conflicts with your current allergies or dietary restrictions. Please choose another alternative.',
+                    FoodRestrictionReason.informationRequired => 'We couldn’t confirm that this food meets your current dietary requirements.',
+                  },
+                  action: FilledButton(
+                    onPressed: () => reload(shownPreview),
+                    child: const Text('Refresh alternatives'),
+                  ),
+                ),
+              )
+            else if (isSwapUnavailable(error))
+              Semantics(
+                liveRegion: true,
+                child: FitEmptyState(
+                  icon: Icons.info_outline_rounded,
+                  title: 'This swap is no longer available',
+                  message: 'Your meal or available alternatives may have changed. Refresh to see the latest options.',
+                  action: FilledButton(
+                    onPressed: () => reload(shownPreview, refreshMeal: true),
+                    child: const Text('Refresh'),
+                  ),
+                ),
+              )
+            else if (error != null) ...[
+              FitNotice(
+                message: switch (error) {
+                  AuthorizationFailure(:final message) => message,
+                  _ => 'We couldn’t verify this swap. Check your connection and reload the options.',
+                },
               ),
               TextButton(
-                onPressed: reload,
-                child: const Text('Reload options'),
+                onPressed: () =>
+                    reload(shownPreview, refreshMeal: refreshMealOnRetry),
+                child: Text(
+                  refreshMealOnRetry ? 'Refresh meals' : 'Reload options',
+                ),
               ),
-            ] else if (data == null || data.options.isEmpty) ...[
+            ] else if (data == null)
+              Semantics(
+                liveRegion: true,
+                child: const FitEmptyState(
+                  icon: Icons.info_outline_rounded,
+                  title: 'Your meal has changed',
+                  message: 'Close this sheet and choose a food from your updated meals.',
+                ),
+              )
+            else if (data.emptyReason case final reason?)
+              FoodRestrictionEmptyState(reason)
+            else if (data.options.isEmpty) ...[
               Text(food.name, style: theme.textTheme.titleMedium),
               const SizedBox(height: AppSpacing.sm),
               const Text(
@@ -169,12 +267,17 @@ class _SwapSheetState extends ConsumerState<_SwapSheet> {
                         setState(() => query = s.trim().toLowerCase()),
                   ),
                 if (matches.isEmpty)
-                  const Text('No matches. Try another food name.'),
+                  const Text('No matches. Try another food name.')
+                else if (data.restrictionsChecked)
+                  const FoodRestrictionsChecked(),
                 for (final option in matches) ...[
                   const SizedBox(height: AppSpacing.sm),
                   _ServingRow(
                     option.serving,
-                    onTap: () => setState(() => selected = option),
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      setState(() => selected = option);
+                    },
                   ),
                 ],
               ],
