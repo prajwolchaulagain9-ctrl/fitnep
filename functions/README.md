@@ -252,7 +252,17 @@ A client can swap a planned food only for an alternative their current dietitian
 - The server sets the new amount to match the calories of the published food, rounded to
   0.01. A food is left out if rounding moves the calories by more than
   `FOOD_SWAP_TOLERANCE_PERCENT` (default 5).
-- Foods that conflict with the client's submitted intake are left out.
+- Foods that conflict with the client's submitted intake are left out. The server checks
+  the saved allergies and dietary restrictions on every preview, search and confirmation,
+  and ignores any sent by the app.
+- A food is also left out when it cannot be checked: no submitted intake, a missing allergy
+  or restriction answer, wording the server does not know, or unclear ingredients or
+  allergen tags.
+- `preview` and `POST /food-alternatives` return `restrictions_checked: true` with options
+  that passed. When screening removed every option they return `empty_reason` instead:
+  `restrictions-conflict` or `restriction-information-required`.
+- A refused confirmation is a 400 whose `code` is one of those two, or `swap-unavailable` when
+  the plan, approval or serving changed. Nothing is saved.
 - A swap is saved for one food in one meal on one date, with a history. The published plan
   does not change.
 
@@ -384,7 +394,7 @@ Every test file runs in at least one of these commands (exact lists:
 
 | Command | What it runs | Emulators |
 |---|---|---|
-| `npm test` | Type check, test build, then the 28 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks, food swap servings and the Support Chat limits | None |
+| `npm test` | Type check, test build, then the 34 tests that need no emulator: role permissions, sign-in, sessions, reset and signup codes, onboarding rules, shift and attendance times, allergy checks, food swap servings, allergy and dietary screening of alternatives and the Support Chat limits | None |
 | `npm run test:emulator` | 22 emulator test files with 129 tests: security, roles and permissions, sessions, Support Chat, client care, diet plans, exchange lists, food alternative approvals and swaps, staff shifts and attendance, step goals and history, and the workflow triggers | Auth, Firestore, Functions |
 | `npm run test:packages:emulator` | `package_emulator.test.ts` only: 3 tests for packages and payments | Auth, Firestore |
 

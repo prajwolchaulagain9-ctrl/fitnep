@@ -51,6 +51,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   const timelineClient = "approval-timeline-client";
   const timelinePeer = "approval-timeline-peer";
   const flowClient = "approval-swap-client";
+  const flowPeer = "approval-swap-peer";
   const flowDietitian = "approval-swap-dietitian";
   const endpoint = "/food-alternative-approvals";
   const historyEndpoint = endpoint + "/history";
@@ -97,7 +98,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     const users: Record<string, UserRole> = {
       [owner.uid]: "dietitian", [other]: "dietitian", [client]: "client", [anotherClient]: "client",
       [peerClient]: "client", [newClient]: "client", [timelineClient]: "client", [timelinePeer]: "client",
-      [flowClient]: "client", [flowDietitian]: "dietitian",
+      [flowClient]: "client", [flowPeer]: "client", [flowDietitian]: "dietitian",
       "approval-staff": "staff", "approval-admin": "admin", "approval-unverified": "dietitian",
     };
     await Promise.all(Object.entries(users).map(async ([uid, role]) => {
@@ -141,11 +142,11 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     return result.body.data.list.id as string;
   }
 
-  async function createFood(uid: string, name = "Test rice patties") {
+  async function createFood(uid: string, name = "Test rice patties", allergen_tags: string[] = []) {
     const result = await request(api).post("/food-catalogue/custom").set("Authorization", "Bearer " + tokens[uid])
       .send({
         name, standard_portion_size: 100, standard_portion_unit: "g",
-        calories_kcal: 70, protein_g: 1, carbohydrates_g: 15, fat_g: 0.5, allergen_tags: [],
+        calories_kcal: 70, protein_g: 1, carbohydrates_g: 15, fat_g: 0.5, allergen_tags,
       }).expect(201);
     return result.body.data.food.id as string;
   }
@@ -1439,37 +1440,54 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
   });
 
   it("takes a managed exchange list through discovery, confirmation and both histories", async () => {
-    const now = Date.now();
-    const date = nepalCalendarDate(now);
-    const nextDate = nepalCalendarDate(now + 86_400_000);
     const quinoa = "quinoa-cooked";
     const foods = resolvePlanFoodItems([{ food_id: rice, amount: 200 }]);
     const meals = [{ title: "Lunch", items: foods }, { title: "Dinner", items: foods }];
     const plan = db.collection("diet_plans").doc();
-    const published = { client_id: flowClient, dietitian_id: flowDietitian, plan_id: plan.id,
-      status: "published", version: 1, title: "Fixture plan", published_at: Timestamp.fromMillis(now),
-      created_at: Timestamp.fromMillis(now), days: [{ day: 1, meals }, { day: 2, meals }] };
-    await Promise.all([
-      new FirestorePrivacyAcceptanceStore(db).recordForClient(flowClient, {
-        age: 20, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
+    const membershipStart = Date.now() - 60_000;
+    await Promise.all([flowClient, flowPeer].flatMap(uid => [
+      db.doc(`users/${uid}`).update({ date_of_birth: "1990-01-01" }),
+      new FirestorePrivacyAcceptanceStore(db).recordForClient(uid, {
+        age: 36, privacy_policy_accepted: true, privacy_policy_version: privacyPolicyVersion,
       }),
-      db.doc(`customer_purchases/${flowClient}/purchases/active`).set({
-        is_active: true, purchased_at: Timestamp.fromMillis(now - 60_000), expires_at: Timestamp.fromMillis(now + 86_400_000),
+      db.doc(`customer_purchases/${uid}/purchases/active`).set({
+        is_active: true, purchased_at: Timestamp.fromMillis(membershipStart),
+        expires_at: Timestamp.fromMillis(membershipStart + 86_400_000),
       }),
-      db.doc(`client_intakes/${flowClient}`).set({ client_id: flowClient, status: "submitted", version: 1,
-        submitted_at: Timestamp.fromMillis(now - 45_000), allergies: ["milk"], dietary_restrictions: "Vegetarian" }),
-      db.doc(`consultations/attended-${flowClient}`).set({ client_id: flowClient, status: "completed",
-        completed_by: flowDietitian, scheduled_at: Timestamp.fromMillis(now - 30_000), completed_at: Timestamp.fromMillis(now - 15_000) }),
-      plan.set(published), plan.collection("versions").doc("1").set(published),
-    ]);
+    ]));
     await assign(flowClient, flowDietitian);
+    await assign(flowPeer, flowDietitian);
 
     const listId = await createList("us55-swap-flow", [rice, quinoa, "dahi-plain", "chicken-breast-roasted"], flowDietitian);
     const relationship = { kind: "exchange_list_approval", exchange_list_id: listId } as const;
     const path = `/clients/${flowClient}/daily-meals`;
     const post = (url: string, body: Record<string, unknown>, uid = flowClient) =>
       request(api).post(url).set("Authorization", "Bearer " + tokens[uid]).send(body);
-    const discover = () => post("/food-alternatives", { name: "Rice", portion: "200 g", food_id: rice }).expect(200);
+    const submit = (version: number, allergies: string, dietary_restrictions: string, uid = flowClient) =>
+      post("/intakes/me/submit", {
+        expected_client_id: uid, expected_version: version, expected_draft_revision: 0,
+        request_id: "us52-intake-version-" + version, guardian_consent_confirmed: false,
+        answers: {
+          height_cm: "175", weight_kg: "70", dietary_preference: "Non-vegetarian", disliked_foods: "Quinoa",
+          medical_history: "None", medications: "None", diabetes: "No", allergies, dietary_restrictions,
+        },
+      }, uid).expect(response => assert.equal(response.status, 200, response.body.error));
+    await submit(0, "Milk", "Vegetarian");
+    await submit(0, "None", "None", flowPeer);
+    const now = Date.now();
+    const date = nepalCalendarDate(now);
+    const nextDate = nepalCalendarDate(now + 86_400_000);
+    const publishedAt = Timestamp.fromMillis(now);
+    const published = { client_id: flowClient, dietitian_id: flowDietitian, plan_id: plan.id,
+      status: "published", version: 1, title: "Fixture plan", published_at: publishedAt,
+      created_at: publishedAt, days: [{ day: 1, meals }, { day: 2, meals }] };
+    await Promise.all([
+      db.doc(`consultations/attended-${flowClient}`).set({ client_id: flowClient, status: "completed",
+        completed_by: flowDietitian, scheduled_at: publishedAt, completed_at: publishedAt }),
+      plan.set(published), plan.collection("versions").doc("1").set(published),
+    ]);
+    const discover = (uid = flowClient) =>
+      post("/food-alternatives", { name: "Rice", portion: "200 g", food_id: rice }, uid).expect(200);
     const swap = (token?: string, uid = flowClient, meal = "meal-0") => post(path + "/swaps", {
       plan_id: plan.id, plan_version: 1, scheduled_date: date, meal_key: meal, index: 0,
       action: token ? "confirm" : "preview", token,
@@ -1478,15 +1496,52 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual((await discover()).body.data.foods, []);
     await change(relationship, 0, "active", undefined, flowClient).expect(403);
     await change(relationship, 0, "active", undefined, flowDietitian).expect(200);
-    assert.deepEqual((await discover()).body.data.foods.map((food: DocumentData) => [food.id, food.suggested_grams]), [[quinoa, 215]]);
+    const dairy = { kind: "food_approval", original_food_id: rice, alternative_food_id: "dahi-plain" } as const;
+    await change(dairy, 0, "active", undefined, flowDietitian).expect(200);
+    const block = { kind: "food_pair_exclusion", original_food_id: rice, alternative_food_id: quinoa } as const;
+    await change(block, 0, "active", undefined, flowDietitian).expect(200);
+    const blocked = (await discover()).body.data;
+    assert.deepEqual(blocked.foods, []);
+    assert.equal(blocked.empty_reason, "restrictions-conflict");
+    assert.equal(blocked.restrictions_checked, undefined);
+    await change(block, 1, "revoked", undefined, flowDietitian).expect(200);
+    const discovery = (await discover()).body.data;
+    assert.equal(discovery.restrictions_checked, true);
+    assert.deepEqual(discovery.foods.map((food: DocumentData) => [food.id, food.suggested_grams]), [[quinoa, 215]]);
+    assert.deepEqual(new Set((await discover(flowPeer)).body.data.foods.map((food: DocumentData) => food.id)),
+      new Set([quinoa, "dahi-plain", "chicken-breast-roasted"]));
     await swap(undefined, anotherClient).expect(403);
     await get(path, anotherClient, { date }).expect(403);
 
     const preview = (await swap().expect(200)).body.data;
+    assert.equal(preview.restrictions_checked, true);
     assert.deepEqual(preview.options.map((row: DocumentData) => row.replacement.food_id), [quinoa]);
     assert.equal((await readDay()).food_swaps, undefined);
     const token: string = preview.options[0].token;
-    const confirmations = await Promise.all([swap(token), swap(token)]);
+    await submit(1, " Milk and QUINOA ", "Vegetarian");
+    assert.deepEqual((await swap().expect(200)).body.data.options, []);
+    assert.equal((await discover()).body.data.empty_reason, "restrictions-conflict");
+    const forgedRestrictions = await post(path + "/swaps", {
+      plan_id: plan.id, plan_version: 1, scheduled_date: date, meal_key: "meal-0", index: 0,
+      action: "confirm", token, allergies: [], dietary_restrictions: "None", allergen_tags: [],
+    }).expect(400);
+    assert.equal(forgedRestrictions.body.code, "restrictions-conflict");
+    assert.equal((await readDay()).food_swaps, undefined);
+    const swapDays = db.collection(`users/${flowClient}/food_swap_days`);
+    assert.deepEqual(await swapDays.listDocuments(), []);
+
+    await submit(2, "Milk", "Vegetarian");
+    const refreshed = (await swap().expect(200)).body.data.options[0].token;
+    await submit(3, "Milk", "Vegetarian; no quinoa");
+    assert.equal((await swap(refreshed).expect(400)).body.code, "restrictions-conflict");
+    assert.deepEqual(await swapDays.listDocuments(), []);
+    assert.equal((await readDay()).food_swaps, undefined);
+    assert.equal((await discover(flowPeer)).body.data.foods.length, 3);
+
+    await submit(4, "Milk", "Vegetarian");
+    const compatible = (await swap().expect(200)).body.data.options[0].token;
+    await submit(5, "Milk", "Vegetarian and no sesame");
+    const confirmations = await Promise.all([swap(compatible), swap(compatible)]);
     assert.deepEqual(confirmations.map(response => response.status).sort(), [200, 400]);
     const updated = await readDay();
     assert.deepEqual(updated.food_swaps.map((row: DocumentData) => [row.meal_key, row.index, row.replacement.food_id]), [["meal-0", 0, quinoa]]);
@@ -1498,7 +1553,7 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     await change(exclusion, 0, "active", undefined, owner.uid).expect(403);
     await change(exclusion, 0, "active", undefined, flowDietitian).expect(200);
     assert.deepEqual((await discover()).body.data.foods, []);
-    await swap(dinner, flowClient, "meal-1").expect(400);
+    assert.equal((await swap(dinner, flowClient, "meal-1").expect(400)).body.code, "swap-unavailable");
     await change(exclusion, 1, "revoked", undefined, flowDietitian).expect(200);
     assert.equal((await discover()).body.data.foods[0].id, quinoa);
     await assign(flowClient, other);
@@ -1520,6 +1575,32 @@ const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST;
     assert.deepEqual(events.docs[0]!.get("list_ids"), [listId]);
     const history = (await get(historyEndpoint, flowDietitian, { exchange_list_id: listId }).expect(200)).body.data.entries;
     assert.deepEqual(history.map((row: DocumentData) => row.action), ["exchange_list_approval_removed", "exchange_list_approval_added"]);
+
+    await submit(6, "None", "None");
+    const custom = await createFood(flowDietitian, "Snack", ["Paneer"]);
+    await change({ kind: "food_approval", original_food_id: rice, alternative_food_id: custom },
+      0, "active", undefined, flowDietitian).expect(200);
+    assert.ok((await discover()).body.data.foods.some((food: DocumentData) => food.id === custom));
+    const customOption = (await swap(undefined, flowClient, "meal-1").expect(200)).body.data.options
+      .find((option: DocumentData) => option.replacement.food_id === custom);
+    assert.ok(customOption);
+
+    await submit(7, "Milk", "None");
+    assert.partialDeepStrictEqual((await discover()).body.data, { foods: [], empty_reason: "restrictions-conflict" });
+    assert.partialDeepStrictEqual((await swap(undefined, flowClient, "meal-1").expect(200)).body.data,
+      { options: [], empty_reason: "restrictions-conflict" });
+    assert.equal((await swap(customOption.token, flowClient, "meal-1").expect(400)).body.code, "restrictions-conflict");
+    await submit(8, "Unclassified fixture allergen", "None");
+    assert.partialDeepStrictEqual((await discover()).body.data,
+      { foods: [], empty_reason: "restriction-information-required" });
+    assert.partialDeepStrictEqual((await swap(undefined, flowClient, "meal-1").expect(200)).body.data,
+      { options: [], empty_reason: "restriction-information-required" });
+    assert.equal((await swap(customOption.token, flowClient, "meal-1").expect(400)).body.code,
+      "restriction-information-required");
+    const dinnerSwap = swapDay!.collection("items").doc("meal-1-0");
+    assert.equal((await dinnerSwap.get()).exists, false);
+    assert.equal((await dinnerSwap.collection("history").get()).empty, true);
+    assert.deepEqual((await readDay()).food_swaps, updated.food_swaps);
   });
 
 });

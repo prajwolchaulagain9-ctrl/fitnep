@@ -1,4 +1,4 @@
-import { dailyReplacements, foodSwap } from "./food_swaps";
+import { dailyReplacements, foodSwap, FoodSwapError } from "./food_swaps";
 import { randomUUID } from "node:crypto";
 import { DocumentData, FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
 import { accountFrom, AccountInputError, accountMatchesActor, identifier } from "./account_service";
@@ -550,7 +550,7 @@ export async function swapDailyFood(db: Firestore, tx: Transaction, actor: Authe
   await assertCurrentMealClient(db, tx, actor, clientId);
   const { daily } = await planForDate(db, tx, clientId, identity.scheduled_date);
   if (!daily || !matchesScheduledMeal(daily, identity)) {
-    throw new AccountInputError("Reload your published meal schedule.");
+    throw new FoodSwapError("swap-unavailable");
   }
   return foodSwap(db, tx, clientId, daily, identity, input);
 }

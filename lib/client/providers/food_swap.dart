@@ -2,12 +2,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/client_meals.dart';
 import '../../nutrition/models/diet_plan_food.dart';
+import '../../nutrition/models/food_restriction_reason.dart';
 import '../../shared/data/authorization_repository.dart';
 import 'client_daily_meals.dart';
 
 typedef SwapServing = ({String name, String portion, double calories});
 typedef SwapOption = ({String token, SwapServing serving});
-typedef SwapPreview = ({SwapServing? current, List<SwapOption> options});
+typedef SwapPreview = ({
+  SwapServing? current,
+  List<SwapOption> options,
+  FoodRestrictionReason? emptyReason,
+  bool restrictionsChecked,
+});
+
+String? _swapErrorCode(Object? error) => switch (error) {
+  AuthorizationRequestFailure(statusCode: 400, :final apiCode) => apiCode,
+  _ => null,
+};
+
+bool isSwapUnavailable(Object? error) =>
+    _swapErrorCode(error) == 'swap-unavailable';
+
+FoodRestrictionReason? swapRestrictionRejection(Object? error) =>
+    FoodRestrictionReason.fromApi(_swapErrorCode(error));
 
 SwapServing _serving(Map data) {
   final food = DietPlanFood.readList([data]).single;
@@ -47,17 +64,24 @@ final foodSwapProvider = Provider((ref) {
       if (ref.mounted) ref.invalidate(clientDailyMealsProvider(clientId));
       return null;
     }
+    final options = [
+      for (final entry in response['options'] as List)
+        (
+          token: entry['token'] as String,
+          serving: _serving(entry['replacement'] as Map),
+        ),
+    ];
+    final original = response['original'];
     return (
-      current: response['original'] == null
+      current: original == null && options.isEmpty
           ? null
-          : _serving(response['original'] as Map),
-      options: [
-        for (final entry in response['options'] as List)
-          (
-            token: entry['token'] as String,
-            serving: _serving(entry['replacement'] as Map),
-          ),
-      ],
+          : _serving(original as Map),
+      options: options,
+      emptyReason: options.isEmpty
+          ? FoodRestrictionReason.fromApi(response['empty_reason'])
+          : null,
+      restrictionsChecked:
+          options.isNotEmpty && response['restrictions_checked'] == true,
     );
   };
 });

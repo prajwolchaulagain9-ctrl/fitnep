@@ -2,6 +2,31 @@
 
 Newest entries first.
 
+## 2027-01-01 — Merge of `development`: allergy and dietary checks for food swaps
+
+`origin/development` (`65ac7f6e`) merged into `integrate-development-dec31`. 11 conflicts.
+
+- **New:** the server screens food alternatives against the client's saved allergies and dietary
+  restrictions, and the app explains why there is nothing to offer or why a swap was refused.
+  Rules and response codes: `functions/README.md`.
+- **Moved:** the new Flutter files are in `lib/client/widgets/` and `lib/nutrition/models/`.
+  Nothing returned to the old folders.
+- **`exchange_lists.test.ts` stays deleted.** Its six new groups of screening cases are now in
+  `food_swap_serving.test.ts`. A seventh, for paneer, became a row in one of them.
+- **Kept:** our test that foods from the old catalogue send no ID, and the background step
+  saving, which this merge does not touch.
+
+| Suite | Before | After | Result |
+|---|---|---|---|
+| Flutter (`test/`) | 174 | 187 | passed |
+| Backend, no emulator | 28 | 34 | passed |
+| Backend emulator | 129 | 129 | passed |
+| Package emulator | 3 | 3 | passed |
+| Integration (`integration_test/`) | 11 | 13 | not run on a device |
+
+- The two new integration tests repeat Flutter ones.
+- **Open:** testing on a phone, and deploying the backend before the app.
+
 ## 2027-01-01 — Background step saving, from `origin/dilochan`
 
 Ported by hand from `origin/dilochan` (`43d8ef82`) into the feature folders; no merge. How it

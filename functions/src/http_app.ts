@@ -21,6 +21,7 @@ import { AccountInputError, FirestoreAccountService, FirestoreAuditStore } from 
 import { WaterIntakeError } from "./water_intake_error";
 import { StepGoalConflictError } from "./step_goals";
 import { ActivityDaysBusyError } from "./activity_days";
+import { FoodSwapError } from "./food_swaps";
 import { PermissionDeniedError, requirePermission } from "./authorization_policy";
 import { endpointAccess } from "./endpoint_access";
 import { BackendUnavailableError, createRbacRouter } from "./rbac_http";
@@ -973,6 +974,10 @@ export function createNotificationApp(
       }
       if (error instanceof PlanAlreadySubmittedError) {
         response.status(409).json({ code: "plan-already-submitted", error: error.message });
+        return;
+      }
+      if (error instanceof FoodSwapError) {
+        response.status(400).json({ code: error.code, error: error.message });
         return;
       }
       if (error instanceof AccountInputError) {

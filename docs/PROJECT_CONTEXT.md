@@ -20,8 +20,14 @@ Automated tests pass. Not tested on a phone and not deployed from this branch.
 - **Client:** "Swap food" on Meals shows the approved alternatives with a serving that matches
   the calories of the planned food. After the client confirms, the server checks the approval
   again and saves the swap for that food, meal and date. The published plan does not change.
+- **Allergies and diet:** the server checks every alternative against the client's latest
+  submitted intake, also on confirmation. Foods that conflict, or cannot be checked, are never
+  offered. The app only explains the server's answer: "Checked against your recorded
+  allergies…", "No compatible alternatives" or "More information needed". Unusual wording in
+  the allergy or restriction answer therefore gives a client no swaps until it is clarified.
 - **Flutter:** `lib/nutrition/` (approvals, history and their screens) and `lib/client/`
-  (`providers/food_swap.dart`, `widgets/food_swap_sheet.dart`).
+  (`providers/food_swap.dart`, `widgets/food_swap_sheet.dart`,
+  `widgets/food_restriction_feedback.dart`).
 - **Backend:** `food_alternative_approvals.ts`, `approved_alternatives.ts`, `food_swaps.ts` and
   `food_swap_serving.ts`. Routes and rules: `functions/README.md`. Client history contract:
   `docs/food-alternative-client-history.md`.
@@ -32,9 +38,9 @@ Automated tests pass. Not tested on a phone and not deployed from this branch.
 **Test suite:** cut from 2,567 to 235 distinct tests on 2026-12-31, on the team leader's
 decision. Counts on 2027-01-01:
 
-- Flutter (`test/`): 174.
-- Backend: 28 without an emulator, 129 with emulators and 3 for packages with emulators.
-- Integration (`integration_test/`): 11. Some repeat Flutter tests.
+- Flutter (`test/`): 187.
+- Backend: 34 without an emulator, 129 with emulators and 3 for packages with emulators.
+- Integration (`integration_test/`): 13. Some repeat Flutter tests.
 
 Older test counts and test file names in this document are history. Details and known gaps:
 `docs/DEVELOPMENT_LOG.md`.

@@ -39,7 +39,8 @@ it("revalidates approval, scopes changes, and preserves both servings in history
         created_at: new Date(), published_at: new Date(), days: [{ day: 1, meals: [{ title: "Lunch", items: [rice] }] }] };
       const version = plan.collection("versions").doc("1");
       await version.set(snapshot);
-      await db.doc("client_intakes/" + client).set({ status: "submitted", allergies: ["milk"] });
+      const intake = db.doc("client_intakes/" + client);
+      await intake.set({ status: "submitted", allergies: ["milk"], dietary_restrictions: "None" });
       const lists = db.collection("users/" + owner + "/exchange_lists");
       const approved = lists.doc();
       const list = { name: "Grains", owner_id: owner, revision: 1, status: "active", items: [rice, quinoa, food("dahi-plain")] };
@@ -89,6 +90,21 @@ it("revalidates approval, scopes changes, and preserves both servings in history
       const read = (date = day.scheduled_date) => db.runTransaction(tx =>
         dailyReplacements(db, tx, client, { ...day, scheduled_date: date }));
       assert.deepEqual(await read(), []);
+      for (const incomplete of [undefined, { status: "draft", allergies: [], dietary_restrictions: [] },
+        { status: "submitted", allergies: ["milk"] }, { status: "submitted", dietary_restrictions: [] }]) {
+        if (incomplete) await intake.set(incomplete);
+        else await intake.delete();
+        const discovery = await discover();
+        const preview = await run();
+        assert.deepEqual(discovery.foods, []);
+        assert.deepEqual(preview.options, []);
+        assert.partialDeepStrictEqual(discovery, { empty_reason: "restriction-information-required" });
+        assert.partialDeepStrictEqual(preview, { empty_reason: "restriction-information-required" });
+        assert.equal("empty_reason" in await discover(rice.food_id, "0.1 g"), false);
+        await assert.rejects(run(token), { code: "restriction-information-required" });
+        assert.deepEqual(await read(), []);
+      }
+      await intake.set({ status: "submitted", allergies: ["milk"], dietary_restrictions: "None" });
       await assert.rejects(run("forged"));
       const exclusion = await save({ kind: "client_exclusion", client_id: client, alternative_food_id: quinoa.food_id });
       assert.deepEqual((await discover()).foods, []);
@@ -112,8 +128,18 @@ it("revalidates approval, scopes changes, and preserves both servings in history
       // preview uses their actual unit and still targets the published 258 kcal.
       await save({ kind: "food_approval", original_food_id: rice.food_id, alternative_food_id: custom.id });
       assert.deepEqual((await discover()).foods.map(food => food.id), [quinoa.food_id]);
+      await customRef.update({ allergen_tags: ["दूध", "wheat"] });
+      assert.deepEqual((await run()).options, []);
+      assert.partialDeepStrictEqual(await run(), { empty_reason: "restrictions-conflict" });
+      await customRef.update({ allergen_tags: "malformed" });
+      assert.partialDeepStrictEqual(await run(), { empty_reason: "restriction-information-required" });
+      await customRef.update({ allergen_tags: [] });
       const repeat = (await run()).options![0]!;
       assert.deepEqual(repeat.replacement, { food_id: custom.id, amount: 2.15, kcal: 258, ...planFoodDetails(custom) });
+      await customRef.update({ status: "archived" });
+      await assert.rejects(run(repeat.token), { code: "swap-unavailable" });
+      assert.deepEqual((await run()).options, []);
+      await customRef.update({ status: "active" });
       await db.doc("client_assignments/" + client).update({ version: 2 });
       await assert.rejects(run(repeat.token), /no longer available/);
       await run((await run()).options![0]!.token);

@@ -38,6 +38,10 @@ const categories = new Map(Object.entries({
 const phrases = [...aliases.keys()].sort((a, b) => b.length - a.length).join("|");
 const mentions = new RegExp(`(?<!\\S)(?:${phrases})(?!\\S)`, "gu");
 
+export function reportedAllergenKey(value: string): string | undefined {
+  return aliases.get(normalizeFoodName(value));
+}
+
 export function foodsMatchingReportedAllergies(foods: readonly PlanFoodItem[], reported: unknown): string[] {
   const answers = (Array.isArray(reported) ? reported : [reported])
     .filter((answer): answer is string => typeof answer === "string")

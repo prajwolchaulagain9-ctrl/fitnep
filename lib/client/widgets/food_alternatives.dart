@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../account/models/account.dart';
 import '../../nutrition/models/food_catalogue_item.dart';
 import '../../nutrition/data/food_catalogue_repository.dart';
 import '../../shared/widgets/ui/fitnep_ui.dart';
 import '../../routes/app_routes.dart';
+import 'food_restriction_feedback.dart';
 
 class FoodAlternativesButton extends StatelessWidget {
   const FoodAlternativesButton(
@@ -54,8 +56,9 @@ class _AlternativesSheetState extends ConsumerState<_AlternativesSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final request = results;
     return FutureBuilder<FoodAlternatives>(
-      future: results,
+      future: request,
       builder: (context, snapshot) {
         final data = snapshot.data;
         final matches =
@@ -65,23 +68,33 @@ class _AlternativesSheetState extends ConsumerState<_AlternativesSheet> {
             [];
         return FitSheetBody(
           title: 'Alternatives for ${widget.name}',
+          trailing: const CloseButton(),
           children: [
             if (widget.portion case final portion?)
               Text('Planned serving · $portion'),
             const SizedBox(height: 16),
             if (snapshot.connectionState != ConnectionState.done)
-              const LinearProgressIndicator()
+              const LinearProgressIndicator(
+                semanticsLabel: 'Loading alternatives',
+              )
+            else if (data?.emptyReason case final reason?)
+              FoodRestrictionEmptyState(reason)
             else if (data == null || data.foods.isEmpty) ...[
-              Text(
-                data == null
-                    ? 'Unable to check your food restrictions.'
-                    : 'No suitable alternative found.',
-              ),
               if (data == null)
-                TextButton(
-                  onPressed: () => setState(() => results = load()),
-                  child: const Text('Try again'),
-                ),
+                FitInlineError(
+                  message: switch (snapshot.error) {
+                    AuthorizationFailure(:final message) => message,
+                    _ => 'Unable to load alternatives. Please try again.',
+                  },
+                  onRetry: () {
+                    if (!identical(results, request)) return;
+                    setState(() {
+                      results = load();
+                    });
+                  },
+                )
+              else
+                const Text('No suitable alternative found.'),
               const SizedBox(height: 8),
               Text(
                 'Tell Staff Support that ${widget.name} is unavailable and ask them to forward your concern to your assigned dietitian.',
@@ -109,7 +122,11 @@ class _AlternativesSheetState extends ConsumerState<_AlternativesSheet> {
               ),
               const SizedBox(height: 16),
               if (matches.isEmpty)
-                const Text('No matches. Try another food name.'),
+                const Text('No matches. Try another food name.')
+              else if (data.restrictionsChecked) ...[
+                const FoodRestrictionsChecked(),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               for (final entry in matches) ...[
                 _Serving(entry.item, entry.grams),
                 const Divider(height: 28),
